@@ -13,7 +13,9 @@ Prepared 2026-11-03. Everything you enter in App Store Connect for the first sub
 - [ ] Auth → Users → **Add user**: `appreview@graceflare.com`, with a strong password and **Auto-confirm** on.
 - [ ] SQL editor: run `supabase/seed/app-review-demo.sql` (it seeds a sample baby and a week of logs).
 - [ ] Sign in to TestFlight as that user. Check that Home, logging, Milestones and a briefing all work.
-- [ ] Confirm the three VPC email steps in CLAUDE.md are done (Resend secrets, verified domain, "Confirm email" on). Real parents can't add a child without them.
+- [x] Confirm the three VPC email steps in CLAUDE.md are done (Resend secrets, verified domain, "Confirm email" on). Real parents can't add a child without them. *Verified live 2026-11-28: a test signup received both emails and added a child.*
+- [ ] Auth → **Rate Limits** → "Rate limit for sending emails": raise it to at least 100/hour and press Save. On 2026-11-28 the third test signup within five minutes was refused with `over_email_send_rate_limit`, and the parent just sees the raw error. Afterwards, ask Claude to rerun the signup test to confirm the new limit holds.
+- [ ] **Resend plan:** the account is on the free plan (100 emails/day, 3,000/month), and Signalbase sends from the same account. Each Grace Flare signup uses 2 emails (confirmation + parental consent), so the free plan caps new parents at about 50 a day. Upgrade to Pro, or move Signalbase to its own Resend account, before any launch push.
 
 **Apple Developer / App Store Connect**
 - [ ] Bump the marketing version to `1.0.0` if it isn't already. Codemagic sets the build number automatically.
