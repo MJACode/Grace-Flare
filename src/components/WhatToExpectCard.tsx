@@ -30,7 +30,7 @@ export function WhatToExpectCard({ activeChild }: { activeChild: ChildLite | nul
       <CardContent className="p-4">
         <div className="flex items-center gap-2 mb-2">
           <BookOpen className="w-3.5 h-3.5 text-milestones" />
-          <span className="text-[11px] font-mono uppercase tracking-wider text-milestones">
+          <span className="label-caps text-milestones">
             This Week
           </span>
           <Badge variant="secondary" className="ml-auto">{entry.ageLabel}</Badge>

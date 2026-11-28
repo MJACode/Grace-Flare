@@ -39,7 +39,7 @@ export function FamilyMomentsCard({ childId }: { childId: string | undefined }) 
     <Card className="border-0 bg-card">
       <CardContent className="p-4">
         <div className="flex items-center justify-between mb-3">
-          <p className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground">
+          <p className="label-caps text-muted-foreground">
             Family moments
           </p>
           <span className="relative flex h-2 w-2" aria-hidden>

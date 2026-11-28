@@ -50,7 +50,7 @@ export function CaregiverNotePanel({ childId }: { childId: string }) {
   return (
     <Card>
       <CardContent className="p-4 space-y-3">
-        <p className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground">
+        <p className="label-caps text-muted-foreground">
           Notes for parent
         </p>
         <Textarea

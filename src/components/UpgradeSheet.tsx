@@ -78,7 +78,7 @@ export function UpgradeSheet({ open, onOpenChange, feature = "predictions" }: Up
     <Drawer open={open} onOpenChange={onOpenChange}>
       <DrawerContent>
         <div className="px-5 pt-2 pb-8 max-w-lg mx-auto">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-foreground text-warning text-[10px] font-bold uppercase tracking-wider font-mono mb-3">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-foreground text-warning label-caps font-bold mb-3">
             <Sparkles className="w-3 h-3" strokeWidth={2.5} />
             Flare+
           </div>

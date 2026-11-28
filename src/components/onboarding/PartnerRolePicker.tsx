@@ -73,7 +73,7 @@ export function PartnerRolePicker({ value, onChange, babyName }: Props) {
               <p className="text-xs text-muted-foreground leading-snug">
                 {copy.desc}
               </p>
-              <p className="text-[10px] font-mono text-muted-foreground/80 mt-1.5 uppercase tracking-wide">
+              <p className="label-caps text-muted-foreground/80 mt-1.5">
                 {copy.sub}
               </p>
             </div>
@@ -95,7 +95,7 @@ export function PartnerRolePicker({ value, onChange, babyName }: Props) {
       </button>
 
       {skipped && (
-        <p className="text-[11px] text-muted-foreground px-1">
+        <p className="text-xs text-muted-foreground px-1">
           You can invite anyone later from {babyName}'s family page.
         </p>
       )}

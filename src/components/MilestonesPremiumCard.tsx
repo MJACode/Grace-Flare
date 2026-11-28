@@ -40,7 +40,7 @@ export function MilestonesPremiumCard() {
   return (
     <Card className="border border-primary/20 bg-primary/5">
       <CardContent className="p-4 space-y-3">
-        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-foreground text-warning text-[10px] font-bold uppercase tracking-wider font-mono">
+        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-foreground text-warning label-caps font-bold">
           <Sparkles className="w-3 h-3" strokeWidth={2.5} />
           Flare+
         </div>

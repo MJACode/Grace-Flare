@@ -74,7 +74,7 @@ export default function SignsPage() {
         <h1 className="font-display text-2xl font-bold flex items-center gap-2">
           <Hand className="w-7 h-7 text-milestones" /> Sign Language
           {SIGNS_PROGRAM_ENABLED ? (
-            <Badge variant="secondary" className="text-[10px] uppercase tracking-wider font-mono">
+            <Badge variant="secondary" className="label-caps">
               <Sparkles className="w-3 h-3 mr-1" />
               Flare+
             </Badge>
