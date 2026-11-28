@@ -12,6 +12,7 @@ import { TodayCard } from "@/components/TodayCard";
 import { CustomizeHomeSheet } from "@/components/CustomizeHomeSheet";
 import { FamilyNamePrompt } from "@/components/FamilyNamePrompt";
 import { usePartnerLogToast } from "@/hooks/usePartnerLogToast";
+import { useOnboardingInProgress } from "@/hooks/useOnboardingInProgress";
 
 
 export default function Dashboard() {
@@ -20,7 +21,8 @@ export default function Dashboard() {
   const { prefs, setPrefs } = usePreferences();
   const [customizeOpen, setCustomizeOpen] = useState(false);
 
-  const isNewUser = !childrenLoading && (!children || children.length === 0);
+  const onboardingInProgress = useOnboardingInProgress();
+  const isNewUser = onboardingInProgress || (!childrenLoading && (!children || children.length === 0));
 
   const isVisible = (id: string) => !prefs.hiddenHomeSections.includes(id);
   const showCoaches = isVisible("sleepCoach") || isVisible("feedCoach");

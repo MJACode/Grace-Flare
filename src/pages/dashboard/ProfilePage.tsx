@@ -122,8 +122,13 @@ export default function ProfilePage() {
       });
       if (error) throw error;
       await signOut();
-    } catch {
-      toast({ title: "Deletion failed", description: "Contact support@babysteps.app if this continues.", variant: "destructive" });
+    } catch (err) {
+      console.error("Account deletion failed", err);
+      toast({
+        title: "We couldn't delete your account",
+        description: "Check your connection and try again. If it keeps happening, email support@graceflare.com and we'll help.",
+        variant: "destructive",
+      });
     } finally {
       setDeletingAccount(false);
     }

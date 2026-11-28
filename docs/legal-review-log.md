@@ -3528,3 +3528,28 @@ Founder confirmed Connect to Claude is not in service yet. Verified read-only on
 - **Follow-up 1** (Settings notice for pre-existing grants): closed, not needed.
 - **Follow-up 4(a)** (outside counsel on adding a tool to existing grants): closed for this change. Founder decision: no counsel review needed. Revisit only if a tool is ever added after connections are live.
 - Still open, unchanged: follow-up 3 (direct-notice reconciliation, pre-existing) and 4(b) (state health-data laws), for whenever outside counsel is commissioned per the CLAUDE.md triggers.
+
+---
+
+## 2026-11-28 — P0 closed: account-deletion Storage purge verified end-to-end (production)
+
+**Files:** none changed in code. `CLAUDE.md` (P0 list), `docs/app-store-launch.md` (founder checklist). **Reviewer:** in-house (parent Claude, driving the app with Playwright at the founder's request). **Risk:** Low. Closes the "Account-deletion Storage purge end-to-end test" P0 opened at the May 2026 badge flip.
+
+**What was tested:** the deletion promise in PrivacyPage § 8. There is no separate dev project (the only Supabase project is production), so the test ran on production with throwaway accounts, created and deleted within the session.
+
+1. Two test accounts were created through the real signup → confirmation email → typed-name COPPA direct notice → second consent email → `/vpc-confirm` flow, and each added a child.
+2. A 1×1 PNG was uploaded to account A's `milestone-photos/{uid}/purge-test.png` using that account's own session (Storage RLS allowed the owner upload). Account B held a pending co-parent `partner_invitations` row.
+3. Read-only SQL before deletion: A had 1 child and 1 Storage object; B had 1 child and 1 invite.
+4. Each account was deleted from the UI (Profile → Delete Account → confirm), which calls the `delete-account` edge function. Both were signed out to `/auth`.
+5. Read-only SQL after deletion: `auth.users` 0, `profiles` 0, `children` 0, `partner_invitations` 0, and `storage.objects` 0 for both uids.
+
+**Conclusion:** the Storage purge works on the project's current tier. PrivacyPage § 8 deletion language stands, unchanged. `feedback-screenshots/{uid}/*` goes through the same edge-function code path but had no object in this test, so it was not exercised directly.
+
+**Also verified (VPC, 16 CFR § 312.5(b)(2)(ii)):** the three manual "before VPC gates production traffic" steps in CLAUDE.md are in effect. "Confirm email" is on (signup returned no session), the Resend domain `graceflare.com` is verified, and `send-vpc-email` sent email #2 immediately after the typed-name attestation. The child INSERT was unlocked only after `/vpc-confirm`.
+
+**Side findings (not legal changes, tracked elsewhere):**
+- The delete-account failure toast pointed users at `support@babysteps.app` (old brand, wrong domain). Being fixed to `support@graceflare.com` in the onboarding-fix PR. A deletion-request user hitting an error must be given a working contact, so this matters for the § 7/§ 8 rights promises.
+- Supabase Auth's email rate limit refused a third signup within about five minutes (`over_email_send_rate_limit`). The refused signups were rolled back (no auth.users row), so no unconfirmed-account data was retained. The founder is raising the limit; tracked in `docs/app-store-launch.md` § 1.
+- The test emails went to a plus-alias of the founder's own inbox. No third-party personal data was involved.
+
+**Still open (unchanged):** confirmation with Supabase support that SECURITY DEFINER `auth.users` deletion is supported on the project's tier (deletion did succeed in this test); email confirmation of deletion completion (Privacy § 8 promise) via a Resend step.

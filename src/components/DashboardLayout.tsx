@@ -5,6 +5,7 @@ import { ChildSwitcher } from "@/components/ChildSwitcher";
 import { useChildren } from "@/hooks/useChildren";
 import { useCurrentRole } from "@/hooks/useCurrentRole";
 import { usePreferences } from "@/hooks/usePreferences";
+import { useOnboardingInProgress } from "@/hooks/useOnboardingInProgress";
 import { UserCircle, Stethoscope, CalendarDays, ChevronLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { NotificationBell } from "@/components/NotificationBell";
@@ -41,7 +42,8 @@ export default function DashboardLayout() {
   const location = useLocation();
   const role = useCurrentRole(activeChild?.id);
 
-  const isOnboarding = !childrenLoading && (!children || children.length === 0);
+  const onboardingInProgress = useOnboardingInProgress();
+  const isOnboarding = onboardingInProgress || (!childrenLoading && (!children || children.length === 0));
 
   if (loading || childrenLoading) {
     return (
