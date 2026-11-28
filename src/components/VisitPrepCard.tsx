@@ -412,7 +412,7 @@ export function VisitPrepCard({ activeChild, hideTrigger = false }: VisitPrepCar
           <div className="space-y-3">
             <div className="flex items-center gap-2">
               <label className="text-xs font-semibold">Not sure what to ask?</label>
-              <Badge variant="secondary" className="text-[10px] uppercase tracking-wider font-mono">
+              <Badge variant="secondary" className="label-caps">
                 <Sparkles className="w-3 h-3 mr-1" />
                 Flare+
               </Badge>
@@ -455,7 +455,7 @@ export function VisitPrepCard({ activeChild, hideTrigger = false }: VisitPrepCar
                         <div className="flex-1 min-w-0 space-y-1">
                           <Badge
                             variant="outline"
-                            className={cn("text-[10px] uppercase tracking-wider font-mono", meta.className)}
+                            className={cn("label-caps", meta.className)}
                           >
                             {meta.label}
                           </Badge>

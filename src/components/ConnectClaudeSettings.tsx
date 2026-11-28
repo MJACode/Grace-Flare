@@ -111,6 +111,7 @@ export default function ConnectClaudeSettings() {
             aria-label={locked ? "Server URL — Flare+ only" : undefined}
           >
             <Plug className="w-4 h-4 text-primary shrink-0" />
+            {/* Monospace on purpose: a copyable URL needs l/1/I to stay distinguishable. */}
             <p className="text-xs truncate flex-1 font-mono">{MCP_SERVER_URL}</p>
             <Button
               variant="ghost"
@@ -194,7 +195,7 @@ export default function ConnectClaudeSettings() {
                     <p className="text-sm flex items-center gap-2 truncate">
                       {conn.client_name ?? "Claude"}
                       {isRevoked && (
-                        <span className="text-[10px] font-mono uppercase text-muted-foreground">Revoked</span>
+                        <span className="label-caps text-muted-foreground">Revoked</span>
                       )}
                     </p>
                     <p className="text-[10px] text-muted-foreground">

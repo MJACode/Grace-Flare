@@ -73,7 +73,7 @@ export function PremiumGate({
       <>
         <button
           onClick={() => setOpen(true)}
-          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-foreground/90 text-[10px] font-bold tracking-wider text-warning uppercase font-mono"
+          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-foreground/90 label-caps font-bold text-warning"
         >
           <Lock className="w-2.5 h-2.5" strokeWidth={2.5} />
           Pro
@@ -124,7 +124,7 @@ export function PremiumGate({
         </div>
         <div className="absolute inset-0 flex items-center justify-center p-4 bg-background/40 backdrop-blur-[2px]">
           <div className="text-center">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-foreground text-warning text-[10px] font-bold uppercase tracking-wider font-mono mb-2">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-foreground text-warning label-caps font-bold mb-2">
               <Lock className="w-3 h-3" strokeWidth={2.5} />
               Flare+
             </div>

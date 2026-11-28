@@ -112,7 +112,7 @@ function Paywall() {
         </div>
 
         <div className="pt-10">
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-warning text-foreground text-[10px] font-bold uppercase tracking-wider font-mono">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-warning text-foreground label-caps font-bold">
             <Crown className="w-3 h-3" strokeWidth={2.5} />
             Flare+
           </span>
@@ -207,11 +207,11 @@ function PlanCard({
       )}
     >
       {badge && (
-        <div className="absolute -top-2.5 right-3 bg-warning text-foreground text-[9px] font-bold tracking-wider px-2 py-0.5 rounded font-mono">
+        <div className="absolute -top-2.5 right-3 bg-warning text-foreground label-caps font-bold px-2 py-0.5 rounded">
           {badge}
         </div>
       )}
-      <div className="text-[10px] font-mono opacity-60 uppercase tracking-wider">
+      <div className="label-caps opacity-60">
         {label}
       </div>
       <div className="font-display text-2xl font-bold mt-1">{price}</div>

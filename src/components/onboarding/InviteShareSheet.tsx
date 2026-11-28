@@ -197,6 +197,7 @@ export function InviteShareSheet({
                 className="w-full flex items-center gap-3 rounded-xl border border-border bg-card px-3 py-3 text-left disabled:opacity-50"
               >
                 <Link2 className="w-4 h-4 text-muted-foreground shrink-0" />
+                {/* Monospace on purpose: a copyable link needs l/1/I to stay distinguishable. */}
                 <span className="flex-1 text-xs font-mono text-muted-foreground truncate">
                   {url ?? "Copy invite link"}
                 </span>

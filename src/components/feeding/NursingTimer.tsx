@@ -567,7 +567,7 @@ function SideButton({ label, icon, accent, isActive, seconds, onClick, disabled,
         {label}
         {accent === "right" ? "▶" : null}
       </span>
-      <span className="font-mono text-xs tabular-nums opacity-90">{formatTime(seconds)}</span>
+      <span className="font-sans text-xs tabular-nums opacity-90">{formatTime(seconds)}</span>
     </Button>
   );
 }

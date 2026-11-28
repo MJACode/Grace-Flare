@@ -106,7 +106,7 @@ export function WeekTimeline({ anchorDate, events, onSelectDay }: Props) {
       <WeekSummary total={weekTotal} />
 
       {/* Hour scale */}
-      <div className="relative h-3 ml-16 mr-2 text-[10px] font-mono text-muted-foreground">
+      <div className="relative h-4 ml-16 mr-2 font-sans text-xs tabular-nums text-muted-foreground">
         {HOUR_LABELS.map(({ h, label }) => (
           <span
             key={h}
@@ -222,7 +222,7 @@ function DayRow({ day, events, stats, onSelect }: DayRowProps) {
       <div className="w-12 shrink-0 flex flex-col items-start justify-center">
         <span
           className={cn(
-            "text-[10px] font-mono uppercase tracking-wider",
+            "label-caps",
             today ? "text-primary font-bold" : "text-muted-foreground"
           )}
         >
