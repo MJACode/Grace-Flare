@@ -260,7 +260,7 @@ function ShareTile({
       </span>
       <span className="mt-auto">
         <div className="text-sm font-semibold">{title}</div>
-        <div className="text-[11px] opacity-70">{sub}</div>
+        <div className="text-xs opacity-70">{sub}</div>
       </span>
     </button>
   );

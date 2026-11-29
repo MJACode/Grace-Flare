@@ -378,7 +378,7 @@ export function VisitPrepCard({ activeChild, hideTrigger = false }: VisitPrepCar
 
             {questions.length > 0 && (
               <div className="space-y-2 pt-2 border-t border-border">
-                <p className="text-[10px] text-muted-foreground">Check to include in PDF report</p>
+                <p className="text-xs text-muted-foreground">Check to include in PDF report</p>
                 {questions.map((r) => (
                   <div key={r.id} className="flex items-start gap-2 group">
                     <Checkbox
@@ -390,7 +390,7 @@ export function VisitPrepCard({ activeChild, hideTrigger = false }: VisitPrepCar
                     />
                     <div className="flex-1 min-w-0">
                       <p className="text-sm">{r.text}</p>
-                      <p className="text-[10px] text-muted-foreground">
+                      <p className="text-xs text-muted-foreground">
                         {format(new Date(r.created_at), "MMM d, yyyy")}
                       </p>
                     </div>
@@ -439,7 +439,7 @@ export function VisitPrepCard({ activeChild, hideTrigger = false }: VisitPrepCar
                   )}
                 </Button>
                 {!isPremium && (
-                  <p className="text-[10px] text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     Your first draft for each visit is on us — unlimited drafting comes with Flare+.
                   </p>
                 )}
@@ -485,7 +485,7 @@ export function VisitPrepCard({ activeChild, hideTrigger = false }: VisitPrepCar
                   })}
                 </div>
 
-                <p className="text-[10px] text-muted-foreground leading-snug">
+                <p className="text-xs text-muted-foreground leading-snug">
                   {generateQuestions.data.disclaimer}
                 </p>
 
@@ -554,7 +554,7 @@ export function VisitPrepCard({ activeChild, hideTrigger = false }: VisitPrepCar
 
             {topics.length > 0 && (
               <div className="space-y-2 pt-2 border-t border-border">
-                <p className="text-[10px] text-muted-foreground">Check to include in PDF report</p>
+                <p className="text-xs text-muted-foreground">Check to include in PDF report</p>
                 {topics.map((r) => (
                   <div key={r.id} className="flex items-start gap-2 group">
                     <Checkbox
@@ -572,7 +572,7 @@ export function VisitPrepCard({ activeChild, hideTrigger = false }: VisitPrepCar
                             {TOPIC_CATEGORY_LABELS[r.category] ?? r.category}
                           </Badge>
                         )}
-                        <p className="text-[10px] text-muted-foreground">
+                        <p className="text-xs text-muted-foreground">
                           {format(new Date(r.created_at), "MMM d, yyyy")}
                         </p>
                       </div>

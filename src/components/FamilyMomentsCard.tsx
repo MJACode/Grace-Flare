@@ -64,7 +64,7 @@ export function FamilyMomentsCard({ childId }: { childId: string | undefined }) 
                     <span className="text-muted-foreground">·</span>{" "}
                     <span>{describe(m)}</span>
                   </p>
-                  <p className="text-[11px] text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     {formatDistanceToNowStrict(new Date(m.occurred_at), { addSuffix: true })}
                   </p>
                 </div>

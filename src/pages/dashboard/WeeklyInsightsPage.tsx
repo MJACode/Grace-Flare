@@ -236,7 +236,7 @@ export default function WeeklyInsightsPage() {
       {/* Insight sections */}
       {digest && (
         <div className="space-y-3">
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             AI-generated summary — for informational purposes only. Not a substitute for professional advice.{" "}
             <Link to="/dashboard/child-context" className="underline underline-offset-2">
               What Grace Flare remembers
@@ -249,7 +249,7 @@ export default function WeeklyInsightsPage() {
                   <Icon className={`w-4 h-4 ${color} shrink-0`} />
                   <h3 className="font-semibold text-sm">{label}</h3>
                   {key === "tip" && (
-                    <Badge variant="outline" className="text-[10px] ml-auto">AI Tip</Badge>
+                    <Badge variant="outline" className="ml-auto">AI Tip</Badge>
                   )}
                 </div>
                 <p className="text-sm text-foreground/80 leading-relaxed">

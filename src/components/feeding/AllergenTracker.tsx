@@ -1245,7 +1245,7 @@ export default function AllergenTracker() {
           <div className="flex items-center justify-between">
             <div>
               <p className="font-bold text-sm">{introducedCount} of {totalAllergens} introduced</p>
-              <p className="text-[10px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 {inProgressCount > 0 && `${inProgressCount} in progress`}
                 {inProgressCount > 0 && reactionCount > 0 && " · "}
                 {reactionCount > 0 && `${reactionCount} with reactions`}
@@ -1263,7 +1263,7 @@ export default function AllergenTracker() {
           const cfg = getStatusConfig(s);
           const count = allergens?.filter((a) => getAllergenStatus(getIntro(a.id)) === s).length ?? 0;
           return (
-            <Badge key={s} variant="outline" className={cn("text-[10px] gap-1", count === 0 && "opacity-40")}>
+            <Badge key={s} variant="outline" className={cn("gap-1", count === 0 && "opacity-40")}>
               <span className={cn("w-2 h-2 rounded-full", cfg.dotColor)} />
               {cfg.label} ({count})
             </Badge>
@@ -1304,7 +1304,7 @@ export default function AllergenTracker() {
                     <div>
                       <p className="text-sm font-bold leading-tight">{allergen.name}</p>
                       {isHighRisk && (
-                        <span className="text-[10px] text-warning font-semibold flex items-center gap-0.5">
+                        <span className="text-xs text-warning font-semibold flex items-center gap-0.5">
                           <AlertCircle className="w-3 h-3" /> High Risk
                         </span>
                       )}
@@ -1314,12 +1314,12 @@ export default function AllergenTracker() {
                 </div>
 
                 <div className="flex items-center justify-between">
-                  <Badge className={cn("text-[10px]", statusCfg.className)}>
+                  <Badge className={statusCfg.className}>
                     <span className={cn("w-1.5 h-1.5 rounded-full mr-1", statusCfg.dotColor)} />
                     {statusCfg.label}
                   </Badge>
                   {intro?.first_introduced_at && (
-                    <p className="text-[10px] text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                       Started {format(new Date(intro.first_introduced_at), "MMM d")}
                     </p>
                   )}

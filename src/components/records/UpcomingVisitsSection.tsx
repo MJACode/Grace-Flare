@@ -262,7 +262,7 @@ export function UpcomingVisitsSection({ childId, parentId }: Props) {
                         {v.location && <p className="text-xs text-muted-foreground">{v.location}</p>}
                         {v.notes && <p className="text-xs text-foreground/80">{v.notes}</p>}
                         {v.email_reminders_enabled && (
-                          <p className="text-[10px] text-muted-foreground italic">Email reminders on</p>
+                          <p className="text-xs text-muted-foreground italic">Email reminders on</p>
                         )}
                       </div>
                     </div>

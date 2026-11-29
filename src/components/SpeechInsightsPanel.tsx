@@ -131,15 +131,15 @@ export function SpeechInsightsPanel({ entries, totalCount, ageMonths, childId }:
         <div className="grid grid-cols-3 gap-2">
           <div className="text-center">
             <p className="text-lg font-bold text-foreground">{totalCount}</p>
-            <p className="text-[10px] text-muted-foreground leading-tight">Total words</p>
+            <p className="text-xs text-muted-foreground leading-tight">Total words</p>
           </div>
           <div className="text-center">
             <p className="text-lg font-bold text-foreground">{stats?.recentCount ?? 0}</p>
-            <p className="text-[10px] text-muted-foreground leading-tight">This week</p>
+            <p className="text-xs text-muted-foreground leading-tight">This week</p>
           </div>
           <div className="text-center">
             <p className="text-lg font-bold text-foreground">{stats?.weeklyRate ?? 0}</p>
-            <p className="text-[10px] text-muted-foreground leading-tight">Per week avg</p>
+            <p className="text-xs text-muted-foreground leading-tight">Per week avg</p>
           </div>
         </div>
 
@@ -162,7 +162,7 @@ export function SpeechInsightsPanel({ entries, totalCount, ageMonths, childId }:
         {aiInsight ? (
           <div className="rounded-lg bg-background/60 p-3 space-y-2">
             <p className="text-xs leading-relaxed">{aiInsight}</p>
-            <p className="text-[10px] text-muted-foreground">AI-generated — for informational purposes only. Consult a speech-language pathologist for professional assessment.</p>
+            <p className="text-xs text-muted-foreground">AI-generated — for informational purposes only. Consult a speech-language pathologist for professional assessment.</p>
           </div>
         ) : !online && !loadingInsight ? (
           <OfflineAiNotice />
