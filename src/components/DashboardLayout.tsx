@@ -121,7 +121,7 @@ export default function DashboardLayout() {
       {/* Top header — single row */}
       <header className="shrink-0 z-40 bg-card/90 backdrop-blur-lg border-b border-border safe-area-top">
         <div className="flex items-center justify-between h-14 px-4 max-w-lg mx-auto">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             <Link to="/dashboard" aria-label="Home" className="shrink-0">
               <img src="/app-icon.png" alt="Grace Flare" className="w-7 h-7 rounded-md" />
             </Link>

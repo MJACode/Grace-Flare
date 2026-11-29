@@ -96,7 +96,7 @@ export default function ConnectClaudeSettings() {
           <p className="text-xs font-semibold flex items-center gap-1.5">
             Server URL
             {locked && (
-              <span className="inline-flex items-center gap-1 text-[10px] font-normal text-muted-foreground">
+              <span className="inline-flex items-center gap-1 text-xs font-normal text-muted-foreground">
                 <Lock className="w-3 h-3" /> Flare+
               </span>
             )}
@@ -127,7 +127,7 @@ export default function ConnectClaudeSettings() {
               <Copy className="w-3.5 h-3.5" />
             </Button>
           </div>
-          <p className="text-[10px] text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             {locked
               ? FLARE_PLUS_EARLY_ACCESS
                 ? "Available with Flare+, free during early access."
@@ -198,7 +198,7 @@ export default function ConnectClaudeSettings() {
                         <span className="label-caps text-muted-foreground">Revoked</span>
                       )}
                     </p>
-                    <p className="text-[10px] text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                       Connected {format(new Date(conn.created_at), "MMM d, yyyy")}
                       {" · "}
                       {conn.last_used_at
@@ -224,7 +224,7 @@ export default function ConnectClaudeSettings() {
         </div>
 
         {/* LEGAL: MCP Stage 2 — pending review */}
-        <p className="text-[10px] text-muted-foreground leading-relaxed">
+        <p className="text-xs text-muted-foreground leading-relaxed">
           When you connect your own Claude, your child's data is sent to that Claude product and handled under your own agreement with Anthropic — separate from how Grace Flare uses AI inside the app. Revoke access here any time.
         </p>
       </CardContent>

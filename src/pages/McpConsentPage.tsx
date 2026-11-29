@@ -248,7 +248,7 @@ export default function McpConsentPage() {
               {MCP_READ_CATEGORIES.map((cat) => (
                 <span
                   key={cat.label}
-                  className="text-[10px] font-semibold bg-background rounded-full px-2 py-1 text-foreground/80"
+                  className="text-xs font-semibold bg-background rounded-full px-2 py-1 text-foreground/80"
                 >
                   {cat.label}
                 </span>

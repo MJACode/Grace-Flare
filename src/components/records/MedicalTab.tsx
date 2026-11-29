@@ -288,7 +288,7 @@ function VaccinationsSection({ childId, parentId, ageMonths }: { childId: string
                   <span className="text-muted-foreground">{s.vaccines.join(", ")}</span>
                 </div>
               ))}
-              <p className="text-[10px] text-muted-foreground italic pt-1">Always confirm the current schedule with your pediatrician.</p>
+              <p className="text-xs text-muted-foreground italic pt-1">Always confirm the current schedule with your pediatrician.</p>
             </CardContent>
           </Card>
         )}

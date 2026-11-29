@@ -70,7 +70,7 @@ export function CaregiverNotePanel({ childId }: { childId: string }) {
           {notes.map((n) => (
             <li key={n.id} className="text-sm">
               <p>{n.body}</p>
-              <p className="text-[10px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 {new Date(n.created_at).toLocaleString()}
               </p>
             </li>

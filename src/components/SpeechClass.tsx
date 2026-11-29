@@ -226,7 +226,7 @@ export function SpeechClass({ childId, childName, ageMonths, isPremature, ageCor
                 {ageMonths}mo{ageCorrected ? " (adjusted)" : ""} · typical {plan.ageCheck.typicalWindow}
               </span>
             </div>
-            <p className="text-[10px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               Not a diagnosis — see a speech-language pathologist for assessment.
             </p>
           </div>
@@ -253,7 +253,7 @@ export function SpeechClass({ childId, childName, ageMonths, isPremature, ageCor
                     }`}
                   >
                     {done ? <Check className="w-4 h-4" /> : day}
-                    <span className="text-[9px] font-normal mt-0.5">Day {day}</span>
+                    <span className="text-xs font-normal mt-0.5">Day {day}</span>
                   </button>
                 );
               })}
@@ -333,7 +333,7 @@ export function SpeechClass({ childId, childName, ageMonths, isPremature, ageCor
             <span>{plan.howToLog}</span>
           </div>
 
-          <p className="text-[10px] text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             AI-generated — for informational purposes only. Consult a speech-language pathologist
             for professional assessment.
           </p>

@@ -191,7 +191,7 @@ function CryHistoryList({ childId }: { childId: string | undefined }) {
                   <p className="text-sm font-semibold truncate">
                     {meta.title.replace(/^Could be /, "")}
                     {row.user_correction && (
-                      <span className="ml-1.5 text-[10px] uppercase tracking-wide text-muted-foreground">
+                      <span className="ml-1.5 label-caps text-muted-foreground">
                         corrected
                       </span>
                     )}

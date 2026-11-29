@@ -215,7 +215,7 @@ function PlanCard({
         {label}
       </div>
       <div className="font-display text-2xl font-bold mt-1">{price}</div>
-      <div className="text-[10px] opacity-60 mt-1">{sub}</div>
+      <div className="text-xs opacity-60 mt-1">{sub}</div>
     </button>
   );
 }

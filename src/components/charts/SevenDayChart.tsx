@@ -24,12 +24,12 @@ export function SevenDayChart({ title, data, color, yLabel, formatValue }: Seven
           <BarChart data={data} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
             <XAxis
               dataKey="day"
-              tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
+              tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }}
               axisLine={false}
               tickLine={false}
             />
             <YAxis
-              tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
+              tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }}
               axisLine={false}
               tickLine={false}
               allowDecimals={false}
@@ -37,8 +37,8 @@ export function SevenDayChart({ title, data, color, yLabel, formatValue }: Seven
                 value: yLabel,
                 angle: -90,
                 position: "insideLeft",
-                offset: 20,
-                style: { fontSize: 10, fill: "hsl(var(--muted-foreground))" },
+                offset: 22,
+                style: { fontSize: 12, fill: "hsl(var(--muted-foreground))" },
               }}
             />
             <Tooltip

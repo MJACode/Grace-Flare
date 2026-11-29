@@ -271,7 +271,7 @@ export function ActivityPlan({
                     }`}
                   >
                     {done ? <Check className="w-4 h-4" /> : d.day}
-                    <span className="text-[10px] font-normal mt-0.5">Day</span>
+                    <span className="text-xs font-normal mt-0.5">Day</span>
                   </button>
                   <div className="min-w-0 space-y-1">
                     <p className="text-sm font-semibold leading-snug">{d.title}</p>

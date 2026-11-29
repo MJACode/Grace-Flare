@@ -41,17 +41,17 @@ export function ChildSwitcher({ externalOpen, onExternalOpenChange }: { external
         type="button"
         onClick={() => setOpen(true)}
         className={cn(
-          "flex items-center gap-2 rounded-full bg-secondary px-3 py-1.5 transition-colors hover:bg-secondary/80 active:scale-[0.97] cursor-pointer"
+          "flex min-w-0 overflow-hidden items-center gap-2 rounded-full bg-secondary px-3 py-1.5 transition-colors hover:bg-secondary/80 active:scale-[0.97] cursor-pointer"
         )}
       >
-        <Avatar className="h-6 w-6 text-[10px]">
+        <Avatar className="h-8 w-8 shrink-0">
           {activeChild.photo_url && <AvatarImage src={activeChild.photo_url} alt={activeChild.name} />}
-          <AvatarFallback className="bg-primary/20 text-primary text-[10px] font-bold">
+          <AvatarFallback className="bg-primary/20 text-primary text-xs font-bold">
             {getInitials(activeChild.name)}
           </AvatarFallback>
         </Avatar>
-        <span className="text-sm font-semibold">{activeChild.name}</span>
-        {children.length > 1 && <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />}
+        <span className="text-sm font-semibold leading-tight line-clamp-2 break-words text-left">{activeChild.name}</span>
+        {children.length > 1 && <ChevronDown className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />}
       </button>
 
       <Drawer open={open} onOpenChange={setOpen}>
