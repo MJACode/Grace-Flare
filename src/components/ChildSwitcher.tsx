@@ -35,23 +35,32 @@ export function ChildSwitcher({ externalOpen, onExternalOpenChange }: { external
 
   if (!activeChild) return null;
 
+  const hasSiblings = children.length > 1;
+
   return (
     <>
       <button
         type="button"
         onClick={() => setOpen(true)}
+        aria-label={hasSiblings ? `${activeChild.name}, switch child` : activeChild.name}
         className={cn(
-          "flex min-w-0 overflow-hidden items-center gap-2 rounded-full bg-secondary px-3 py-1.5 transition-colors hover:bg-secondary/80 active:scale-[0.97] cursor-pointer"
+          "flex min-h-12 min-w-0 overflow-hidden items-center gap-2 rounded-full bg-secondary px-3 max-[359px]:px-2 py-1.5 transition-colors hover:bg-secondary/80 active:scale-[0.97] cursor-pointer",
+          hasSiblings && "min-[360px]:max-[419px]:px-2"
         )}
       >
-        <Avatar className="h-8 w-8 shrink-0">
+        {/* From 360–419px the header can't fit the avatar and a whole word like
+            "Charlotte" (60px), so the name gets the avatar's space; below 360
+            there's no room for the name, so it stays screen-reader-only. */}
+        <Avatar className="h-8 w-8 shrink-0 min-[360px]:max-[419px]:hidden">
           {activeChild.photo_url && <AvatarImage src={activeChild.photo_url} alt={activeChild.name} />}
           <AvatarFallback className="bg-primary/20 text-primary text-xs font-bold">
             {getInitials(activeChild.name)}
           </AvatarFallback>
         </Avatar>
-        <span className="text-sm font-semibold leading-tight line-clamp-2 break-words text-left">{activeChild.name}</span>
-        {children.length > 1 && <ChevronDown className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />}
+        <span className="text-sm font-semibold leading-tight line-clamp-2 break-words text-left max-[359px]:sr-only">
+          {activeChild.name}
+        </span>
+        {hasSiblings && <ChevronDown className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />}
       </button>
 
       <Drawer open={open} onOpenChange={setOpen}>
