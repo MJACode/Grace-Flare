@@ -32,6 +32,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { bearerMatchesSecret } from "../_shared/serviceRoleAuth.ts";
+import { visitReminderEmailHtml } from "../_shared/emailTemplates.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -46,19 +47,6 @@ const VISIT_TYPE_LABELS: Record<string, string> = {
   follow_up: "follow-up",
   other: "",
 };
-
-// Escape user-controlled strings before interpolating into the HTML body.
-// Without this, a child/doctor/location name containing `<a href="...">tap me</a>`
-// would render as a real clickable link in the recipient's email client.
-// The plain-text body does not need escaping.
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
 
 interface ReminderPayload {
   email: string;
@@ -108,45 +96,25 @@ function buildSubject(p: ReminderPayload): string {
   return `Reminder: ${p.child_name}'s ${visitWord} on ${date}`;
 }
 
+// Branded HTML body (copy lives in _shared/emailTemplates.ts; keep it in
+// step with buildText below). The layout HTML-escapes every value, including
+// the user-controlled child / provider / location names.
 function buildHtml(p: ReminderPayload, recordsUrl: string): string {
   const { date, time } = formatScheduled(p.scheduled_at);
   const label = VISIT_TYPE_LABELS[p.visit_type] ?? "";
-  // `visitWord` is derived from the clamped VISIT_TYPE_LABELS enum (validated
-  // at the request boundary), so it is safe to interpolate raw. `date`/`time`
-  // come from Intl.DateTimeFormat output, also safe. Every other interpolated
-  // value below is user-controlled and goes through escapeHtml().
   const visitWord = label ? `${label} visit` : "visit";
   const window =
     p.days_until <= 1 ? "tomorrow" : `in ${p.days_until} days`;
-  const childNameSafe = escapeHtml(p.child_name);
-  const doctorLine = p.doctor_name
-    ? `<p style="margin: 0 0 8px;"><strong>Provider:</strong> ${escapeHtml(p.doctor_name)}</p>`
-    : "";
-  const locationLine = p.location
-    ? `<p style="margin: 0 0 8px;"><strong>Location:</strong> ${escapeHtml(p.location)}</p>`
-    : "";
-  return `<!doctype html>
-<html><body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; color: #1a1a1a;">
-  <h1 style="font-size: 20px; margin: 0 0 16px;">${childNameSafe}'s ${visitWord} is ${window}</h1>
-  <p style="font-size: 15px; line-height: 1.5; margin: 0 0 16px;">
-    A quick heads-up so you have time to prep your questions and gather any records the provider may need.
-  </p>
-  <div style="background: #f6f5f1; border-radius: 12px; padding: 16px 20px; margin: 16px 0; font-size: 14px; line-height: 1.6;">
-    <p style="margin: 0 0 8px;"><strong>Date:</strong> ${date}</p>
-    <p style="margin: 0 0 8px;"><strong>Time:</strong> ${time}</p>
-    ${doctorLine}
-    ${locationLine}
-  </div>
-  <p style="margin: 24px 0;">
-    <a href="${recordsUrl}" style="display: inline-block; padding: 12px 20px; background: #2563eb; color: white; text-decoration: none; border-radius: 8px; font-weight: 600;">Open visit prep</a>
-  </p>
-  <p style="font-size: 13px; color: #555; line-height: 1.5;">
-    You're getting this because you turned on email reminders for this visit. You can switch them off in the visit's row inside Records.
-  </p>
-  <p style="font-size: 12px; color: #888; margin-top: 32px;">
-    Grace Flare LLC — questions: hello@graceflare.com
-  </p>
-</body></html>`;
+  return visitReminderEmailHtml({
+    childName: p.child_name,
+    visitWord,
+    window,
+    date,
+    time,
+    doctorName: p.doctor_name,
+    location: p.location,
+    recordsUrl,
+  });
 }
 
 function buildText(p: ReminderPayload, recordsUrl: string): string {
