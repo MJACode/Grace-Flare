@@ -3553,3 +3553,29 @@ Founder confirmed Connect to Claude is not in service yet. Verified read-only on
 - The test emails went to a plus-alias of the founder's own inbox. No third-party personal data was involved.
 
 **Still open (unchanged):** confirmation with Supabase support that SECURITY DEFINER `auth.users` deletion is supported on the project's tier (deletion did succeed in this test); email confirmation of deletion completion (Privacy § 8 promise) via a Resend step.
+
+---
+
+## 2026-11-30 — Consent, inactivity and visit-reminder emails restyled to the Grace Flare template (copy unchanged)
+
+**Files:** `supabase/functions/_shared/emailLayout.ts` (new), `supabase/functions/_shared/emailTemplates.ts` (new), `supabase/functions/send-vpc-email/index.ts`, `supabase/functions/inactive-account-purge/index.ts`, `supabase/functions/send-visit-reminder-email/index.ts`, `src/test/emailLayout.server.test.ts`. **Reviewer:** in-house (parent Claude; backend agent built it, QA agent reviewed). **Risk:** Low.
+
+**Why:** the COPPA email-plus consent email (#2) was an unbranded white page with a blue button. It arrived about 30 seconds after the fully branded signup email (#1). At a mandatory consent step, a mismatched email looks like phishing and risks parents not completing verifiable parental consent. The founder approved matching all three edge-function emails to `supabase/email-templates/confirm-signup.html`.
+
+**What changed (HTML only):**
+- Layout and colours now match the signup email: app icon, white card on cream, teal button.
+- Subjects and plain-text bodies are unchanged.
+- The visible HTML wording is unchanged except:
+  - (a) Each email's footer now carries the entity's postal address, "Grace Flare LLC · 8 The Green, Suite A, Dover, DE 19901" (the same line the signup email already shows).
+  - (b) The "Grace Flare LLC — " prefix was dropped from each HTML footer contact line, because the entity is named on the address line directly above (founder-approved 2026-11-29). Nothing is removed:
+    - consent email: "Children's-privacy questions: coppa@graceflare.com";
+    - inactivity email: "Privacy questions: privacy@graceflare.com";
+    - visit reminder: "Questions: hello@graceflare.com".
+
+    The plain-text bodies keep their original lines.
+- No change to the COPPA notice language, the 72-hour expiry wording, the 30-day pending-account deletion statement, or the consent flow and tokens.
+- **Inactivity email (Privacy § 8 retention):** wording and warn/purge schedule unchanged. The new layout rejects non-http(s) link targets. If that ever happens (e.g. a misconfigured `APP_URL`), it counts as a failed send: the account is not stamped as warned, so it can't be purged without a warning, and the other accounts in the run are unaffected. The live `APP_URL` is `https://graceflare.com`; consent emails received on 2026-11-29 link there.
+
+**Privacy page check (read, not edited):** no new data is collected or sent. Resend's data categories on `/subprocessors` (account email, name, email body) still cover these emails. No Privacy, Terms or Subprocessors change is needed.
+
+**Security note:** every dynamic value is now HTML-escaped in one shared helper, and link targets must be http(s). Previously the visit reminder escaped user-controlled names only. Derived values (dates, the visit-type label, server-built URLs) are now escaped too.
