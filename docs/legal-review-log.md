@@ -3600,7 +3600,7 @@ Founder confirmed Connect to Claude is not in service yet. Verified read-only on
 
 **Follow-ups:**
 1. Purge or return the single legacy milestone-photos object (email owner, offer export), then drop the § 9 legacy-photo sentence. P2.
-2. Stamp a direct-notice version with the COPPA attestation, so records show which notice text a parent signed. P1.
+2. Stamp a direct-notice version with the COPPA attestation, so records show which notice text a parent signed. P1. **Closed by PR #300** (`coppa_direct_notice_version`).
 3. Historical chat rows with `child_id IS NULL` survive single-child deletion (removed on account deletion); copy says "records linked to that child". Decide whether to purge. P2.
 4. Optional courtesy email to existing parents with the corrected rights paths.
 
@@ -3625,7 +3625,7 @@ Founder confirmed Connect to Claude is not in service yet. Verified read-only on
 
 **Disclosures.** No change to Privacy, Terms, FAQ or `/subprocessors` wording. Privacy already describes the typed-name signature; recording the IP alongside it is evidence for that existing step, not a new purpose.
 
-**Closes** follow-up 4 of the 2026-10-12 entry, together with `20261014120000`.
+**Closes** follow-up 4 of the 2026-10-12 entry, together with `20261014120000`; and follow-up 2 of the 2026-12-06 single-child deletion entry above (direct-notice version stamped with the signature).
 
 **Code refs:** `supabase/migrations/20261206000000_coppa_attestation_rpc.sql`, `src/components/CoppaDirectNotice.tsx`, `src/lib/exportUserData.ts`, `src/components/AddChildDialog.tsx`, `src/components/OnboardingWizard.tsx`, `src/integrations/supabase/types.ts`, `src/components/__tests__/CoppaDirectNotice.test.tsx`. Fill in the merge hash.
 
