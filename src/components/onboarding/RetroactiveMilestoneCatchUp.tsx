@@ -58,11 +58,12 @@ export function RetroactiveMilestoneCatchUp({
   const achievedCount = Object.values(marks).filter((v) => v === "achieved").length;
 
   const setStatus = (milestoneId: string, status: string) => {
-    setMarks((prev) => {
-      const next = { ...prev, [milestoneId]: status as MilestoneStatus };
-      onMarksChange?.(next);
-      return next;
-    });
+    // Not inside a setMarks updater: updaters run during render, and calling
+    // the parent's setState from there is the "Cannot update a component while
+    // rendering a different component" warning.
+    const next = { ...marks, [milestoneId]: status as MilestoneStatus };
+    setMarks(next);
+    onMarksChange?.(next);
   };
 
   const submit = useMutation({

@@ -106,7 +106,7 @@ export function WeekTimeline({ anchorDate, events, onSelectDay }: Props) {
       <WeekSummary total={weekTotal} />
 
       {/* Hour scale */}
-      <div className="relative h-3 ml-16 mr-2 text-[10px] font-mono text-muted-foreground">
+      <div className="relative h-4 ml-16 mr-2 font-sans text-xs tabular-nums text-muted-foreground">
         {HOUR_LABELS.map(({ h, label }) => (
           <span
             key={h}
@@ -186,7 +186,7 @@ function SummaryChip({
         <Icon className="w-3.5 h-3.5" />
         <span className="text-base font-bold leading-none">{value}</span>
       </div>
-      <span className="text-[10px] font-semibold uppercase tracking-wider opacity-80 truncate">
+      <span className="text-xs font-semibold uppercase leading-tight break-words opacity-80">
         {label}
       </span>
     </div>
@@ -222,7 +222,7 @@ function DayRow({ day, events, stats, onSelect }: DayRowProps) {
       <div className="w-12 shrink-0 flex flex-col items-start justify-center">
         <span
           className={cn(
-            "text-[10px] font-mono uppercase tracking-wider",
+            "label-caps",
             today ? "text-primary font-bold" : "text-muted-foreground"
           )}
         >
@@ -236,7 +236,7 @@ function DayRow({ day, events, stats, onSelect }: DayRowProps) {
       <div className="flex-1 min-w-0 flex flex-col justify-center gap-1.5">
         <ActivityBar day={day} events={events} />
         {hasAny ? (
-          <div className="flex items-center gap-2 text-[11px] font-semibold">
+          <div className="flex items-center gap-2 text-xs font-semibold">
             {stats.sleepMin > 0 && (
               <span className="text-sleep flex items-center gap-1">
                 <Moon className="w-3 h-3" /> {formatHours(stats.sleepMin)}
@@ -254,7 +254,7 @@ function DayRow({ day, events, stats, onSelect }: DayRowProps) {
             )}
           </div>
         ) : (
-          <span className="text-[11px] text-muted-foreground">
+          <span className="text-xs text-muted-foreground">
             {future ? "—" : "Nothing logged"}
           </span>
         )}

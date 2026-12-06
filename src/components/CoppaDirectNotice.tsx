@@ -9,7 +9,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/hooks/use-toast";
 
 // Bump whenever the direct-notice text below changes; the server records which version was signed.
-export const COPPA_DIRECT_NOTICE_VERSION = "2026-10-14";
+export const COPPA_DIRECT_NOTICE_VERSION = "2026-12-06";
 
 interface Props {
   onAcknowledged: () => void;
@@ -62,10 +62,11 @@ export function CoppaDirectNotice({ onAcknowledged, onCancel }: Props) {
           <p className="text-foreground/80">
             Your child's name, date of birth, optional gender and photo, optional
             interests and temperament you choose from a fixed list, any tracking
-            data you log (sleep, feeding, diaper, allergens, milestones, play
-            activities you mark as tried, sign-language signs you choose to
-            focus on or mark as introduced or used, the days you mark a sign
-            as modeled, illnesses, medications, supplements), finance-planning
+            data you log (sleep, feeding, diaper, allergens, foods you're leaving
+            out and why, milestones, play activities you mark as tried,
+            sign-language signs you choose to focus on or mark as introduced or
+            used, the days you mark a sign as modeled, illnesses, medications,
+            supplements), finance-planning
             answers and which savings accounts you mark as opened,
             and short AI-generated notes
             about your child's likes, routines, and goals, which you can see
@@ -75,7 +76,7 @@ export function CoppaDirectNotice({ onAcknowledged, onCancel }: Props) {
         <div>
           <p className="font-medium text-foreground">How we use it</p>
           <p className="text-foreground/80">
-            To provide tracking features, generate AI-assisted briefings, insights, and weekly plans (like Sign Language plans),
+            To provide tracking features, generate AI-assisted briefings, insights, and weekly plans (like Sign Language and meal plans),
             produce charts and milestone progress, and send optional reminders (for
             example, about opening savings accounts for your child). We do not use
             your child's data to train AI models or to choose or target ads.

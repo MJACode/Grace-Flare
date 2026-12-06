@@ -2,7 +2,7 @@ import { ReactNode, useState } from "react";
 import { Lock, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { usePremium, useChildOwnerPremium, type PremiumFeature, PREMIUM_FEATURES } from "@/hooks/usePremium";
+import { usePremium, useChildOwnerPremium, type PremiumFeature, PREMIUM_FEATURES, FLARE_PLUS_CTA } from "@/hooks/usePremium";
 import { UpgradeSheet } from "@/components/UpgradeSheet";
 import { useChildren } from "@/hooks/useChildren";
 import { useCurrentRoleQuery } from "@/hooks/useCurrentRole";
@@ -40,13 +40,22 @@ export function PremiumGate({
   const { isPremium, isLoading } = usePremium();
   const [open, setOpen] = useState(false);
   const { activeChild } = useChildren();
-  const { role, isResolved } = useCurrentRoleQuery(activeChild?.id);
+  const { role, isResolved, caregiverCoach } = useCurrentRoleQuery(activeChild?.id);
   // Only predictions inherit the family's plan: they're local math. Every other
   // feature calls an AI edge function billed against the caller's own sub.
   const inheritsFamilyPlan = feature === "predictions";
+  // For a caregiver, predictions are the "sleep & feed coach": the owner turns
+  // it on per seat and it runs on the owner's Flare+. The caregiver's own sub
+  // doesn't count, so a parent who chose "Log only" gets log only.
+  const caregiverCoachGate = inheritsFamilyPlan && isResolved && role === "caregiver";
   const { isChildOwnerPremium, isLoading: familyLoading } = useChildOwnerPremium(activeChild?.id, {
-    enabled: inheritsFamilyPlan && !isLoading && !isPremium,
+    enabled: inheritsFamilyPlan && (caregiverCoachGate ? caregiverCoach : !isLoading && !isPremium),
   });
+
+  if (caregiverCoachGate) {
+    // Never pitched to a caregiver: no upsell, and nothing while the owner's plan loads.
+    return caregiverCoach && isChildOwnerPremium ? <>{children}</> : null;
+  }
 
   // Rendering children while loading keeps the layout fixed: a premium family
   // sees no flash, and a free one sees the same card simply blur in place.
@@ -64,7 +73,7 @@ export function PremiumGate({
       <>
         <button
           onClick={() => setOpen(true)}
-          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-foreground/90 text-[10px] font-bold tracking-wider text-warning uppercase font-mono"
+          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-foreground/90 label-caps font-bold text-warning"
         >
           <Lock className="w-2.5 h-2.5" strokeWidth={2.5} />
           Pro
@@ -91,7 +100,7 @@ export function PremiumGate({
             {description ?? "Unlock with Flare+ — predictive insights tailored to your baby."}
           </p>
           <div className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-primary">
-            Try free for 7 days <span aria-hidden>→</span>
+            {FLARE_PLUS_CTA} <span aria-hidden>→</span>
           </div>
         </button>
         <UpgradeSheet open={open} onOpenChange={setOpen} feature={feature} />
@@ -115,7 +124,7 @@ export function PremiumGate({
         </div>
         <div className="absolute inset-0 flex items-center justify-center p-4 bg-background/40 backdrop-blur-[2px]">
           <div className="text-center">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-foreground text-warning text-[10px] font-bold uppercase tracking-wider font-mono mb-2">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-foreground text-warning label-caps font-bold mb-2">
               <Lock className="w-3 h-3" strokeWidth={2.5} />
               Flare+
             </div>
@@ -127,7 +136,7 @@ export function PremiumGate({
               onClick={() => setOpen(true)}
               className="rounded-full"
             >
-              Try free for 7 days
+              {FLARE_PLUS_CTA}
             </Button>
           </div>
         </div>

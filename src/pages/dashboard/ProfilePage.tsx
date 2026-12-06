@@ -26,10 +26,14 @@ import ExportHistory from "@/components/ExportHistory";
 import PartnerManagement from "@/components/PartnerManagement";
 import ConnectClaudeSettings from "@/components/ConnectClaudeSettings";
 import { TrackingScheduleSettings } from "@/components/TrackingScheduleSettings";
+import { PushNotificationSetting } from "@/components/PushNotificationSetting";
 import { FeedbackDialog } from "@/components/FeedbackDialog";
+import { OwnNameField } from "@/components/OwnNameField";
 import { toast } from "@/hooks/use-toast";
 import { ToastAction } from "@/components/ui/toast";
 import { exportUserData, ExportReadError } from "@/lib/exportUserData";
+import { useQueryClient } from "@tanstack/react-query";
+import { countUnsyncedWrites } from "@/lib/offlineLogs";
 
 const MUTABLE_CATEGORIES = [
   {
@@ -72,6 +76,16 @@ export default function ProfilePage() {
   } = useNotificationPrefs();
   const [exportingData, setExportingData] = useState(false);
   const [deletingAccount, setDeletingAccount] = useState(false);
+  const queryClient = useQueryClient();
+  const [unsyncedOnSignOut, setUnsyncedOnSignOut] = useState(0);
+
+  // Signing out clears this phone's copy of everything, queued logs included,
+  // so say so before it happens.
+  const handleSignOut = () => {
+    const unsynced = countUnsyncedWrites(queryClient);
+    if (unsynced > 0) setUnsyncedOnSignOut(unsynced);
+    else void signOut();
+  };
 
   const handleExportData = async () => {
     if (!user) return;
@@ -108,8 +122,13 @@ export default function ProfilePage() {
       });
       if (error) throw error;
       await signOut();
-    } catch {
-      toast({ title: "Deletion failed", description: "Contact support@babysteps.app if this continues.", variant: "destructive" });
+    } catch (err) {
+      console.error("Account deletion failed", err);
+      toast({
+        title: "We couldn't delete your account",
+        description: "Check your connection and try again. If it keeps happening, email support@graceflare.com and we'll help.",
+        variant: "destructive",
+      });
     } finally {
       setDeletingAccount(false);
     }
@@ -160,7 +179,8 @@ export default function ProfilePage() {
       {/* Account info */}
       <Card className="border-0 bg-muted/50">
         <CardContent className="p-4 space-y-2">
-          <p className="text-sm font-semibold">{user?.email}</p>
+          <OwnNameField />
+          <p className="text-sm font-semibold pt-2">{user?.email}</p>
           {children.length > 0 && (
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <Baby className="w-4 h-4" />
@@ -269,6 +289,12 @@ export default function ProfilePage() {
       <Card className="border-0 bg-muted/50">
         <CardContent className="p-4 space-y-3">
           <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Notifications</p>
+
+          <PushNotificationSetting
+            pushEnabled={notifPrefs.push_enabled}
+            disabled={!notifPrefsReady}
+            onPushEnabledChange={(enabled) => saveNotifPrefs({ push_enabled: enabled })}
+          />
 
           <div className="space-y-2">
             <div>
@@ -423,9 +449,32 @@ export default function ProfilePage() {
       <FeedbackDialog />
 
       {/* Sign out */}
-      <Button variant="outline" onClick={signOut} className="w-full gap-2">
+      <Button variant="outline" onClick={handleSignOut} className="w-full gap-2 touch-target">
         <LogOut className="w-4 h-4" /> Sign Out
       </Button>
+      <AlertDialog open={unsyncedOnSignOut > 0} onOpenChange={(open) => !open && setUnsyncedOnSignOut(0)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="font-display">
+              {unsyncedOnSignOut} {unsyncedOnSignOut === 1 ? "log hasn't" : "logs haven't"} synced yet
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Signing out removes {unsyncedOnSignOut === 1 ? "it" : "them"} from this phone. To keep{" "}
+              {unsyncedOnSignOut === 1 ? "it" : "them"}, stay signed in until you're back online and the
+              banner says "All caught up".
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="touch-target">Stay signed in</AlertDialogCancel>
+            <AlertDialogAction
+              className="touch-target bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => void signOut()}
+            >
+              Sign out anyway
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Danger Zone */}
       <Card className="border border-destructive/30 bg-destructive/5">

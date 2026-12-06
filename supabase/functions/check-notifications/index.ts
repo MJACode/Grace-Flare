@@ -2,6 +2,7 @@ import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supa
 import {
   ALLERGEN_MAINTENANCE_TYPE,
   DEDUPE_DAYS as ALLERGEN_DEDUPE_DAYS,
+  dropViewerAllergenCopies,
   isMaintenanceAge,
   planAllergenMaintenance,
   type MaintenanceAllergen,
@@ -12,11 +13,23 @@ import {
   type MaintenanceSend,
 } from "../_shared/allergenMaintenance.ts";
 import { bearerMatchesSecret } from "../_shared/serviceRoleAuth.ts";
+import { countExistingToday } from "../_shared/notificationCap.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
+
+// Server push (APNs): see _shared/apns.ts and _shared/pushNotify.ts.
+import { readApnsConfig, sendApns, type ApnsEnvironment } from "../_shared/apns.ts";
+import {
+  fanOutPushes,
+  partnerRoleGetsPush,
+  recipientKey,
+  type InsertedNotification,
+  type PushDevice,
+  type PushFanoutStats,
+} from "../_shared/pushNotify.ts";
 
 // --- Helpers (shared across all sleep-plan notification types) ---------------
 
@@ -145,6 +158,9 @@ type NotificationPrefs = {
   quiet_end: string;
   muted_categories: string[];
   daily_cap: number;
+  // Server push (APNs) for rows that survive the filter. Default false; only an
+  // explicit `true` opts in. In-app rows are unaffected.
+  push_enabled: boolean;
 };
 
 /**
@@ -166,6 +182,10 @@ type NotificationPrefs = {
  *   reactivation — reactivation (created by reactivate-nudge/index.ts, not
  *                  here; listed so the category contract is complete and its
  *                  rows count toward the daily cap via the existing-today count)
+ *   caregiver_note — mapped to "reminders" for completeness only: written by
+ *                  the notify_caregiver_note DB trigger, never queued here, so
+ *                  mutes don't apply to it, and it is exempt from the daily
+ *                  cap count (_shared/notificationCap.ts)
  *
  * Unknown/future types default to "reminders" (see categoryOf) so a new type
  * added without a map entry is still mutable/cappable rather than unfiltered.
@@ -186,6 +206,11 @@ const TYPE_CATEGORY: Record<string, string> = {
   finance_529_newborn: "finance",
   finance_529_birthday: "finance",
   reactivation: "reactivation",
+  // Never produced by this function: the notify_caregiver_note DB trigger
+  // writes it when a family member leaves a note. Listed so the contract is
+  // complete. Unlike reactivation it does NOT count toward the daily cap
+  // (CAP_EXEMPT_TYPES in _shared/notificationCap.ts).
+  caregiver_note: "reminders",
 };
 
 function categoryOf(type: string): string {
@@ -237,6 +262,10 @@ function resolvePrefs(raw: unknown): NotificationPrefs {
         )
       : [],
     daily_cap: cap,
+    // Push is opt-in for every role (founder, 2026-10-14): only an explicit
+    // true from a "Turn on" tap counts. A missing key (new account, or an old
+    // app build that rebuilt the prefs object without it) means off.
+    push_enabled: p.push_enabled === true,
   };
 }
 
@@ -474,7 +503,7 @@ async function loadAllergenMaintenance(
         ...(await fetchAllPages<MaintenanceLog>((from, to) =>
           supabase
             .from("allergen_exposure_logs")
-            .select("id, allergen_introduction_id, logged_at, reaction_observed")
+            .select("id, allergen_introduction_id, exposure_number, logged_at, reaction_observed")
             .in("allergen_introduction_id", batch)
             .order("id")
             .range(from, to)
@@ -484,7 +513,7 @@ async function loadAllergenMaintenance(
 
     const { data: allergens, error: allergenErr } = await supabase
       .from("allergens")
-      .select("id, name, sort_order");
+      .select("id, slug, name, sort_order");
     if (allergenErr) throw new Error(allergenErr.code ?? "read_failed");
 
     return planAllergenMaintenance({
@@ -554,19 +583,24 @@ Deno.serve(async (req) => {
   // every partner RLS policy calls (partner_within_entitlement, EXECUTE granted
   // to service_role only) so push recipients match who can actually open the
   // child. Memoized per owner: the owner loop revisits the same user once per
-  // child.
-  const entitledPartnersByOwner = new Map<string, string[]>();
-  const entitledPartners = async (ownerId: string): Promise<string[]> => {
+  // child. `role` rides along so viewer copies can be held back from push
+  // (PUSH_ROLES in _shared/pushNotify.ts).
+  type EntitledPartner = { partner_id: string; role: string | null };
+  // (partner, child) pairs whose copies are in-app only: see the partner
+  // fan-out at the end of the child loop.
+  const noPushRecipients = new Set<string>();
+  const entitledPartnersByOwner = new Map<string, EntitledPartner[]>();
+  const entitledPartners = async (ownerId: string): Promise<EntitledPartner[]> => {
     const cached = entitledPartnersByOwner.get(ownerId);
     if (cached !== undefined) return cached;
     const { data: rows } = await supabase
       .from("partner_access")
-      .select("partner_id")
+      .select("partner_id, role")
       .eq("owner_id", ownerId)
       .eq("status", "active");
-    const candidates = (rows ?? []).map((p: { partner_id: string }) => p.partner_id);
+    const candidates = (rows ?? []) as EntitledPartner[];
     const checks = await Promise.all(
-      candidates.map(async (partnerId: string) => {
+      candidates.map(async ({ partner_id: partnerId }) => {
         const { data, error } = await supabase.rpc("partner_within_entitlement", {
           _owner_id: ownerId,
           _user_id: partnerId,
@@ -575,7 +609,7 @@ Deno.serve(async (req) => {
         return !error && data === true;
       }),
     );
-    const entitled = candidates.filter((_: string, i: number) => checks[i]);
+    const entitled = candidates.filter((_, i) => checks[i]);
     entitledPartnersByOwner.set(ownerId, entitled);
     return entitled;
   };
@@ -724,8 +758,9 @@ Deno.serve(async (req) => {
       }
     }
 
-    // 3c. Allergen maintenance — every signed-off allergen with no serving
-    // logged in 7+ days, batched into one message per child. The 7-day
+    // 3c. Allergen maintenance — every signed-off allergen under its weekly
+    // serving target with no exposure in 4+ days, batched into one message
+    // per child. Viewer copies are dropped after the loop. The 7-day
     // per-child dedupe (any recipient) was applied in the batched pre-load,
     // because the shared 24h `recent` pull can't see that far back.
     {
@@ -1044,13 +1079,16 @@ Deno.serve(async (req) => {
     // covers all 5 sleep-plan types plus the legacy 4 and the visit reminders.
     // Partners outside the owner's seat entitlement are skipped: RLS won't let
     // them open the child, so a push would just be a dead-end tap.
-    const partnerIds = await entitledPartners(userId);
-    const partners = partnerIds.length > 0
-      ? partnerIds.map((partner_id) => ({ partner_id }))
-      : null;
+    // Viewer copies still land in-app; they're only kept off push. Keyed by
+    // (partner, child) because the same person can be a coparent in one
+    // family and a viewer in another.
+    const partners = await entitledPartners(userId);
 
-    if (partners) {
+    if (partners.length > 0) {
       for (const partner of partners) {
+        if (!partnerRoleGetsPush(partner.role)) {
+          noPushRecipients.add(recipientKey(partner.partner_id, child.id));
+        }
         for (const notif of notifications.filter((n) => n.user_id === userId && n.child_id === child.id)) {
           notifications.push({
             ...notif,
@@ -1058,6 +1096,33 @@ Deno.serve(async (req) => {
           });
         }
       }
+    }
+  }
+
+  // Viewers never get allergen_maintenance, in-app or push: it asks for a
+  // serving they can't log. Only runs when a partner copy of that type was
+  // queued, and a failed role read drops every partner copy (fail closed).
+  {
+    const ownerByChild = new Map<string, string>(
+      (children as Array<{ id: string; parent_id: string }>).map((c) => [c.id, c.parent_id]),
+    );
+    const partnerAllergenCopies = notifications.filter(
+      (n) => n.type === ALLERGEN_MAINTENANCE_TYPE && n.user_id !== ownerByChild.get(n.child_id),
+    );
+    if (partnerAllergenCopies.length > 0) {
+      const owners = [...new Set(partnerAllergenCopies.map((n) => ownerByChild.get(n.child_id)!))];
+      const { data: viewerRows, error: viewerErr } = await supabase
+        .from("partner_access")
+        .select("owner_id, partner_id")
+        .in("owner_id", owners)
+        .eq("role", "viewer");
+      if (viewerErr) console.error("allergen_maintenance: viewer read failed", viewerErr.code ?? null);
+      const kept = dropViewerAllergenCopies(
+        notifications,
+        ownerByChild,
+        viewerErr ? null : (viewerRows ?? []) as Array<{ owner_id: string; partner_id: string }>,
+      );
+      notifications.splice(0, notifications.length, ...kept);
     }
   }
 
@@ -1114,7 +1179,9 @@ Deno.serve(async (req) => {
   // the last 24h of UTC `now`); +2h slack for clock skew. Used for the
   // daily cap ("existing today", recipient-local day). Note this counts rows from every producer —
   // including reactivate-nudge's `reactivation` type — so the cap reflects
-  // total daily volume, not just this function's output.
+  // total daily volume, not just this function's output. Cap-exempt types
+  // (caregiver_note, written by a DB trigger) are skipped by
+  // countExistingToday; see _shared/notificationCap.ts.
   const twentySixHoursAgo = new Date(now.getTime() - 26 * 60 * 60 * 1000).toISOString();
   const recentByUser = new Map<string, Array<{ type: string; created_at: string }>>();
   if (recipientIds.size > 0) {
@@ -1250,6 +1317,9 @@ Deno.serve(async (req) => {
 
   const toInsert: QueuedNotif[] = [];
   let suppressed = 0;
+  // Recipients inside their quiet hours this tick. Anything they still get
+  // (only appointment_reminder survives) is in-app only: no buzz at 2am.
+  const quietUsers = new Set<string>();
 
   for (const [uid, queued] of byUser) {
     const prefs = prefsFor(uid);
@@ -1262,12 +1332,16 @@ Deno.serve(async (req) => {
     );
 
     let kept = queued.filter((n) => !muted.has(categoryOf(n.type)));
-    if (quiet) kept = kept.filter((n) => n.type === "appointment_reminder");
+    if (quiet) {
+      quietUsers.add(uid);
+      kept = kept.filter((n) => n.type === "appointment_reminder");
+    }
     suppressed += queued.length - kept.length;
 
-    const existingToday = (recentByUser.get(uid) || []).filter(
-      (r) => localParts(new Date(r.created_at), prefs.tz).dateKey === local.dateKey,
-    ).length;
+    const existingToday = countExistingToday(
+      recentByUser.get(uid) || [],
+      (createdAt) => localParts(new Date(createdAt), prefs.tz).dateKey === local.dateKey,
+    );
 
     // Stable priority order: tier first, then original queue position.
     const ordered = kept
@@ -1290,12 +1364,46 @@ Deno.serve(async (req) => {
     }
   }
 
-  // Insert all surviving notifications
+  // Insert all surviving notifications, then push exactly the rows that
+  // landed (so pushes inherit mutes, quiet hours and the cap), minus viewer
+  // copies and quiet-hours survivors, which stay in-app only. Push copy is
+  // fixed per type and never carries the child's name: see _shared/pushNotify.ts.
+  let push: PushFanoutStats | null = null;
   if (toInsert.length > 0) {
-    await supabase.from("notifications").insert(toInsert);
+    const { data: inserted, error: insertErr } = await supabase
+      .from("notifications")
+      .insert(toInsert)
+      .select("id, user_id, child_id, type");
+    if (insertErr) {
+      console.error("notifications insert failed", insertErr.code ?? null);
+    } else {
+      const apnsConfig = readApnsConfig();
+      if (!apnsConfig) console.log("push: APNS_* secrets not set, in-app only");
+      push = await fanOutPushes((inserted ?? []) as InsertedNotification[], {
+        enabled: apnsConfig !== null,
+        pushEnabled: (uid) => prefsFor(uid).push_enabled,
+        holdPush: (row) =>
+          quietUsers.has(row.user_id) || noPushRecipients.has(recipientKey(row.user_id, row.child_id)),
+        loadDevices: async (userIds) => {
+          const { data, error } = await supabase
+            .from("push_devices")
+            .select("user_id, token, environment")
+            .in("user_id", userIds);
+          if (error) throw new Error(error.code ?? "read_failed");
+          return (data ?? []) as PushDevice[];
+        },
+        pruneTokens: async (tokens) => {
+          const { error } = await supabase.from("push_devices").delete().in("token", tokens);
+          if (error) throw new Error(error.code ?? "delete_failed");
+        },
+        send: (token, env: ApnsEnvironment, payload) => sendApns(token, env, payload, { config: apnsConfig }),
+      });
+      // Counts only: never tokens, user ids or copy.
+      console.log("push", JSON.stringify(push));
+    }
   }
 
-  return new Response(JSON.stringify({ processed: toInsert.length, suppressed }), {
+  return new Response(JSON.stringify({ processed: toInsert.length, suppressed, push }), {
     headers: { ...corsHeaders, "Content-Type": "application/json" },
   });
 });

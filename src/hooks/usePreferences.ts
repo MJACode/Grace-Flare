@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import { useAuth } from "./useAuth";
+import { isMilkFeedType, type MilkFeedType } from "@/lib/feedTypeOrder";
 
 export type ThemePreference = "light" | "dark" | "system";
 
@@ -9,18 +10,23 @@ export interface Preferences {
   showNotifications: boolean;
   calendarView: "day" | "week";
   sleepPlanCollapsed: boolean;
-  lastFeedingType: "bottle" | "breast" | "solid";
+  /** Milk feed type the parent asked to keep first in Log a Feed (per device). */
+  pinnedFeedType: MilkFeedType | null;
   lastBottleOz: string;
   calmMode: boolean;
   hiddenHomeSections: string[];
   homeQuickTiles: string[];
   homeSectionsMigrated: boolean;
   signsPromoDismissed: boolean;
+  pushSoftAskDismissed: boolean;
   /** ISO timestamp the Sign Language comeback nudge is hidden until. */
   signsNudgeSnoozedUntil: string | null;
   /** `${childId}:${trackingDayKey}` the Home allergen nudge was hidden for. */
   allergenNudgeDismissedFor: string | null;
   theme: ThemePreference;
+  familyNamePromptDismissed: boolean;
+  /** Feature keys this user has asked for early access to (useRequestFeature). */
+  requestedFeatures: string[];
 }
 
 export type SetPreferences = (updates: Partial<Preferences>) => void;
@@ -30,22 +36,26 @@ const defaults: Preferences = {
   showNotifications: true,
   calendarView: "day",
   sleepPlanCollapsed: false,
-  lastFeedingType: "bottle",
+  pinnedFeedType: null,
   lastBottleOz: "",
   calmMode: false,
   hiddenHomeSections: [],
   homeQuickTiles: ["food", "sleep", "diaper", "milestone"],
   homeSectionsMigrated: false,
   signsPromoDismissed: false,
+  pushSoftAskDismissed: false,
   signsNudgeSnoozedUntil: null,
   allergenNudgeDismissedFor: null,
   theme: "system",
+  familyNamePromptDismissed: false,
+  requestedFeatures: [],
 };
 // Frozen so an accidental in-place mutation of a default value (e.g. pushing
 // into hiddenHomeSections) throws instead of silently poisoning every caller.
 Object.freeze(defaults);
 Object.freeze(defaults.hiddenHomeSections);
 Object.freeze(defaults.homeQuickTiles);
+Object.freeze(defaults.requestedFeatures);
 
 function loadPrefs(key: string): Preferences {
   try {
@@ -64,6 +74,10 @@ function loadPrefs(key: string): Preferences {
         merged.hiddenHomeSections = [...merged.hiddenHomeSections, "briefing"];
       }
       merged.homeSectionsMigrated = true;
+    }
+
+    if (merged.pinnedFeedType !== null && !isMilkFeedType(merged.pinnedFeedType)) {
+      merged.pinnedFeedType = null;
     }
 
     return merged;

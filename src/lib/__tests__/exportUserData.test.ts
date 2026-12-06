@@ -1,6 +1,6 @@
 import { EXPORT_TABLES, ExportReadError, collectUserData, exportUserData } from "@/lib/exportUserData";
 
-type Result = { data: unknown[] | null; error: { message: string } | null };
+type Result = { data: unknown[] | null; error: { message: string; code?: string } | null };
 
 const queried: { table: string; select: string; eq: [string, string][]; range: [number, number] }[] = [];
 let respond: (table: string, from: number) => Result = () => ({ data: [], error: null });
@@ -52,8 +52,16 @@ describe("EXPORT_TABLES", () => {
   it("never includes credential or token tables or columns", () => {
     for (const entry of EXPORT_TABLES) {
       expect(entry.table).not.toMatch(/token|secret/i);
-      expect(entry.select ?? "").not.toMatch(/token|secret|invite_code/i);
+      // An APNs device token is the parent's own device identifier, not a
+      // credential: it can't sign anyone in, and only our APNs key can push to it.
+      const select = entry.table === "push_devices" ? entry.select?.replace(/\btoken\b/, "") : entry.select;
+      expect(select ?? "").not.toMatch(/token|secret|invite_code/i);
     }
+    expect(EXPORT_TABLES.find((e) => e.table === "push_devices")).toMatchObject({
+      key: "pushDevices",
+      userColumn: "user_id",
+      select: "platform, environment, created_at, last_seen_at, token",
+    });
     // These two tables hold credentials, so they must use an explicit column list, never "*".
     expect(EXPORT_TABLES.find((e) => e.table === "profiles")?.select).toBeDefined();
     expect(EXPORT_TABLES.find((e) => e.table === "partner_invitations")?.select).toBeDefined();
@@ -108,5 +116,29 @@ describe("exportUserData", () => {
     expect(err.message).toContain("allergen reactions");
     expect(createObjectURL).not.toHaveBeenCalled();
     expect(click).not.toHaveBeenCalled();
+  });
+
+  it.each(["PGRST205", "42P01"])(
+    "exports a not-yet-migrated table (%s) as an empty list instead of failing",
+    async (code) => {
+      respond = (table) =>
+        table === "meal_plans"
+          ? { data: null, error: { code, message: `relation "public.meal_plans" does not exist` } }
+          : { data: [], error: null };
+
+      const payload = await collectUserData(user);
+
+      expect(payload.mealPlans).toEqual([]);
+      expect(Object.keys(payload)).toEqual(expect.arrayContaining(EXPORT_TABLES.map((t) => t.key)));
+    },
+  );
+
+  it("still fails on other errors that carry a code", async () => {
+    respond = (table) =>
+      table === "meal_plans"
+        ? { data: null, error: { code: "42501", message: "permission denied for table meal_plans" } }
+        : { data: [], error: null };
+
+    await expect(collectUserData(user)).rejects.toBeInstanceOf(ExportReadError);
   });
 });

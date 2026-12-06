@@ -2,10 +2,11 @@ import { useState } from "react";
 import { GraduationCap, Hand, Sparkles, ToyBrick } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { usePremium } from "@/hooks/usePremium";
+import { usePremium, FLARE_PLUS_EARLY_ACCESS } from "@/hooks/usePremium";
 import { UpgradeSheet } from "@/components/UpgradeSheet";
+import { SIGNS_PROGRAM_ENABLED } from "@/lib/signsPromo";
 
-const PERKS = [
+const ALL_PERKS = [
   {
     icon: GraduationCap,
     title: "Speech Class: guided weekly practice",
@@ -20,8 +21,11 @@ const PERKS = [
     icon: Hand,
     title: "Sign Language: ASL-based sign program",
     sub: "20 signs in 5 stages — communicate before words come, with per-sign progress tracking.",
+    signsProgram: true,
   },
 ];
+
+const PERKS = ALL_PERKS.filter((perk) => SIGNS_PROGRAM_ENABLED || !("signsProgram" in perk));
 
 /**
  * Free-tier-only card that shows what Flare+ adds to the Milestones surface.
@@ -36,7 +40,7 @@ export function MilestonesPremiumCard() {
   return (
     <Card className="border border-primary/20 bg-primary/5">
       <CardContent className="p-4 space-y-3">
-        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-foreground text-warning text-[10px] font-bold uppercase tracking-wider font-mono">
+        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-foreground text-warning label-caps font-bold">
           <Sparkles className="w-3 h-3" strokeWidth={2.5} />
           Flare+
         </div>
@@ -63,7 +67,7 @@ export function MilestonesPremiumCard() {
           className="w-full touch-target rounded-2xl font-bold"
           onClick={() => setOpen(true)}
         >
-          Try Flare+ free for 7 days
+          {FLARE_PLUS_EARLY_ACCESS ? "See Flare+" : "Try Flare+ free for 7 days"}
         </Button>
       </CardContent>
       <UpgradeSheet open={open} onOpenChange={setOpen} feature="speech-class" />

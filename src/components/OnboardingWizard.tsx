@@ -15,6 +15,7 @@ import { VpcGateMessage } from "@/components/VpcGateMessage";
 import { CoppaDirectNotice } from "@/components/CoppaDirectNotice";
 import { RetroactiveMilestoneCatchUp } from "@/components/onboarding/RetroactiveMilestoneCatchUp";
 import { getAgeInMonths } from "@/hooks/useChildren";
+import { setOnboardingInProgress } from "@/hooks/useOnboardingInProgress";
 import { CHILD_INTERESTS, MAX_INTERESTS, TEMPERAMENTS } from "@/lib/childInterests";
 import { parseInviteCode } from "@/lib/partnerInvite";
 import { UserPlus } from "lucide-react";
@@ -120,10 +121,12 @@ const INTEREST_CTA: Record<PrimaryInterest, { label: string; route: string }> = 
 
 const INTEREST_FEATURES: Record<PrimaryInterest, string[]> = {
   sleep_feeding: ["Feeding tracker with pattern analysis", "Sleep log with wake window guidance", "Diaper tracker"],
-  developmental: ["Milestone tracker by age", "Developmental advisor (AI)", "Upcoming milestone alerts"],
+  developmental: ["Milestone tracker by age", "Developmental leaps, week by week", "Upcoming milestone alerts"],
   speech: ["Word Journal", "Speech and language insights (AI)", "Language milestone tracking"],
   financial: ["Which accounts to open for your baby", "See if your baby qualifies for the $1,000 Trump Account deposit", "529 and custodial accounts, explained"],
 };
+
+const FINISH_REFETCH_TIMEOUT_MS = 8_000;
 
 function computeAge(dob: string): string | null {
   const parsed = dob.length === 10 ? parseISO(dob) : null;
@@ -156,6 +159,16 @@ export function OnboardingWizard() {
   // Captured after the child INSERT succeeds so the step-6 catch-up can write
   // child_speech rows + stamp retroactive_setup_completed_at against the right row.
   const [createdChildId, setCreatedChildId] = useState<string | null>(null);
+  const [finishing, setFinishing] = useState(false);
+
+  // The new child lands in the ["children"] cache as soon as anything refetches
+  // it (the catch-up's invalidation, a window-focus refetch), which would end
+  // onboarding mid step 6/7. Hold the screen until handleFinish releases it.
+  useEffect(() => {
+    if (!createdChildId) return;
+    setOnboardingInProgress(true);
+    return () => setOnboardingInProgress(false);
+  }, [createdChildId]);
 
   // Welcome-screen partner invite card (optional, post-setup).
   const [partnerCardOpen, setPartnerCardOpen] = useState(false);
@@ -189,8 +202,8 @@ export function OnboardingWizard() {
   useEffect(() => {
     if (!user) return;
     // Once the child has been created (step 6+), the wizard is no longer
-    // restartable from a draft — the dashboard banner handles re-entry to the
-    // catch-up, so stop persisting draft state here.
+    // restartable from a draft — MilestonesPage's "Catch me up" card handles
+    // re-entry to the catch-up, so stop persisting draft state here.
     if (step >= 6) return;
     saveDraft(user.id, { step, state });
   }, [user, step, state]);
@@ -259,6 +272,9 @@ export function OnboardingWizard() {
         .select("id")
         .single();
       if (childError) throw childError;
+      // Arms the in-progress hold before the profile round trips, so a
+      // children refetch in that window can't end onboarding.
+      setCreatedChildId(childRow.id);
 
       // A user re-entering onboarding (e.g. after deleting their only child)
       // may already have a live partner — don't clobber has_partner back to false.
@@ -289,7 +305,6 @@ export function OnboardingWizard() {
       }
 
       clearDraft(user.id);
-      setCreatedChildId(childRow.id);
       setStep(skipCatchUp ? 7 : 6);
     } catch (err) {
       console.error("Onboarding save failed", err);
@@ -322,8 +337,31 @@ export function OnboardingWizard() {
     }
   }
 
-  function handleFinish() {
-    queryClient.invalidateQueries({ queryKey: ["children"] });
+  async function handleFinish() {
+    // The new child must be in the cache before onboarding ends, or
+    // DashboardLayout still sees no children and redirects the CTA's route
+    // back to /dashboard.
+    const isCached = () =>
+      !!queryClient.getQueryData<{ id: string }[]>(["children"])?.some((c) => c.id === createdChildId);
+    if (!isCached()) {
+      setFinishing(true);
+      // Bounded: offlineFirst pauses query retries until the device reconnects,
+      // so an unbounded await could leave the button stuck with no feedback.
+      await Promise.race([
+        queryClient.refetchQueries({ queryKey: ["children"] }),
+        new Promise((resolve) => setTimeout(resolve, FINISH_REFETCH_TIMEOUT_MS)),
+      ]);
+      setFinishing(false);
+    }
+    if (!isCached()) {
+      toast({
+        title: `We couldn't load ${firstName}'s profile`,
+        description: "Check your connection and tap the button again.",
+        variant: "destructive",
+      });
+      return;
+    }
+    setOnboardingInProgress(false);
     const cta = state.interest ? INTEREST_CTA[state.interest] : null;
     navigate(cta?.route ?? "/dashboard");
   }
@@ -424,8 +462,8 @@ export function OnboardingWizard() {
           </button>
         )}
 
-        <Button className="w-full max-w-xs" onClick={handleFinish}>
-          {cta.label}
+        <Button className="w-full max-w-xs" onClick={() => { void handleFinish(); }} disabled={finishing}>
+          {finishing ? "Loading..." : cta.label}
         </Button>
 
         {partnerChoice?.kind === "invite" && user && (

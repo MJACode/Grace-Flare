@@ -3254,9 +3254,337 @@ Verified on live 2026-10-12: migration `20261007000000_purge_legacy_auto_memorie
 
 ---
 
-## 2026-10-14 — COPPA typed-name signature and direct-notice acknowledgement written by the server only
+## 2026-10-14 — iOS server push (APNs): shipped dormant
 
-**Reviewer:** in-house (founder approved finishing the P0, 2026-10-14; Claude `backend`, live state checked with read-only SQL). **Risk level:** High (a signed-in parent could forge, backdate or overwrite the "plus" step of email-plus VPC, 16 CFR § 312.5(b)(2)(ii), and the § 312.4(c) direct-notice acknowledgement) → fixed in code, **not applied**. **Merging applies `20261014140000_coppa_attestation_rpc.sql` to production and needs founder approval first.**
+**Reviewer:** in-house (`legal` agent pre-review, founder decisions). **Risk level:** Low while dormant. Opt-in feature, no new child data category.
+**Scope:** `supabase/migrations/20261014130000_push_devices.sql`, `supabase/functions/_shared/apns.ts`, `supabase/functions/_shared/pushNotify.ts`, `supabase/functions/check-notifications/index.ts` (push fan-out), `src/lib/pushNotifications.ts`, `src/components/PushSoftAsk.tsx`, `src/components/PushNotificationSetting.tsx`, `src/components/PushBridge.tsx`, `src/lib/exportUserData.ts`. PR #295.
+
+**Founder decisions (2026-10-14):**
+- **Not going live yet.** Push ships dormant: the app build flag `VITE_PUSH_ENABLED` is off, so the app registers no device token and the push UI is hidden. `APNS_*` secrets stay unset, so the sender sends nothing. While dormant, no push token is collected and nothing goes to Apple, so Privacy, Terms and `/subprocessors` wording is **deferred to go-live** (below).
+- **Opt-in for every role.** A push goes only to a user whose `notification_prefs.push_enabled` is explicitly `true`, set by tapping "Turn on". Co-parents and caregivers both get pushes once they opt in. Viewers never get pushes; they still see the in-app bell.
+- **Export My Data includes `push_devices`**, raw token included. The token can't be used to sign in, and it's the parent's own data.
+
+**Controls in code:** owner-only RLS, with SELECT/DELETE only for `authenticated` (writes go through SECURITY DEFINER RPCs that check token format and keep at most 10 devices). Tokens are deleted on sign-out (best effort, 3 s timeout), on account deletion (`auth.users` cascade), when Apple reports them dead, and by the daily purge of tokens unused for 90 days (`push-devices-stale-purge-daily`). The payload to Apple is fixed per-type lock-screen copy plus an in-app route only: no child name, no health detail, no ids (denylist test). Pushes respect mutes, quiet hours (appointment reminders are in-app only during quiet hours) and the daily cap. Logs hold counts only.
+
+**COPPA:** the token is a persistent identifier collected from the parent's device and keyed to the parent's or partner's account, so it is the parent's personal information. Even on the conservative view, it is used only to deliver reminders the parent asked for (support for internal operations, 16 CFR § 312.5(c)(7)). No child-linked identifier goes to Apple. No VPC or direct-notice change. No re-engagement or marketing pushes: `reactivation` does not go through the push fan-out, and any future one needs a new review (Apple Guideline 4.5.4).
+
+**Go-live checklist (P0 before setting `VITE_PUSH_ENABLED=true` or the `APNS_*` secrets):**
+1. Privacy § 2 (push token), § 3 (purpose and lock-screen rule), § 5 (Apple as delivery service under the Apple Developer Program License Agreement, not a DPA), § 9 (retention, including the 90-day purge and the offline sign-out caveat). Use the pre-review redlines in the PR #295 thread.
+2. Add Apple (APNs) to `/subprocessors` and honor the 30-day subscriber notice in Privacy § 5. Email subscribers, or record that there are none, at least 30 days before go-live.
+3. Optional Terms § 8 line: reminders may be delayed or not delivered.
+4. Counsel questions still open: (a) is the ADPLA a sufficient CCPA service-provider contract for Apple; (b) can subprocessor notice for an opt-in feature run at the same time as launch.
+
+**Note:** Privacy page numbering has moved (retention is § 9, geo-block § 12). CLAUDE.md still cites § 8 / § 11.
+
+## 2026-10-16 — Flare+ shared-access seats raised from 2 to 4
+
+**Decision (founder, 2026-10-16):** Flare+ includes 4 additional people (was 2). Free stays at 1. Reason: a co-parent takes a seat, so 2 left a two-parent family room for only one caregiver; 4 covers a co-parent plus two grandparents and a nanny.
+
+**Changed:** migration `20261016000000_flare_plus_four_seats.sql` (`partner_seat_limit()` + trigger messages), `MAX_ADDITIONAL_USERS` in `src/lib/partnerInvite.ts`, Terms § Shared access ("four on Flare+", Last reviewed bumped to October 16, 2026), FAQ shared-access answer, UpgradeSheet bullet, `docs/billing-launch-kit.md`.
+
+**Risk:** Low. More generous to the user, no change to consent, roles, lapse rule (oldest partner keeps access; others on hold, nothing deleted) or data handling. Every invitee still goes through the AcceptInvite consent box. App Store / Stripe product descriptions that mention "2" need a manual update outside the repo if they exist.
+
+## 2026-10-16 — Caregiver seats: log only, or log + sleep & feed coach; View-only role retired
+
+**Decision (founder, 2026-10-16):** the roles offered are Co-parent and Caregiver. View-only is no longer offered (0 live viewer rows; new ones are blocked by a CHECK). Co-parents keep the same access as the owner. On Flare+ the owner picks "Log only" (default) or "Log + sleep & feed coach" for each caregiver. On the free plan caregivers are log only and the choice is hidden. If Flare+ lapses the stored choice is kept with no effect and applies again on renewal. Existing caregivers were backfilled to coach on.
+
+**Changed:** migration `20261016110000_caregiver_coach.sql` (`caregiver_coach` on `partner_access` and `partner_invitations`), FAQ shared-access answer (the "view or log activity" line now says what each role gets), role pickers and copy in `src/lib/partnerInvite.ts`, `PartnerRolePicker.tsx`, `InviteShareSheet.tsx`, `PartnerManagement.tsx`, coach gating in `PremiumGate.tsx` and `CaregiverHome.tsx`, `caregiver_coach` added to the invitations columns in Export My Data (`src/lib/exportUserData.ts`; `partner_access` already exports every column).
+
+**Risk:** Low. The coach is on-device math over logs a caregiver can already read through RLS, so no data reaches anyone new and no new child-data category is collected. No change to Privacy, Terms, consent, seat limits, or the AcceptInvite consent box. The flag is a UI setting only the owner can change (existing owner-only UPDATE policy).
+
+## 2026-10-17 — Caregiver notes now notify the parent and co-parents (in-app)
+
+**Decision (founder, 2026-10-17):** when someone sends a note from the caregiver note panel, the child's owner and every co-parent who currently has access get an in-app notification. The bell shows the note in full. No phone push yet.
+
+**Changed:** migration `20261017000000_caregiver_note_notifications.sql` (AFTER INSERT trigger `caregiver_notes_notify` → `notify_caregiver_note()`, new `notifications.caregiver_note_id` column, `caregiver_notes` INSERT policy now requires `author_id = auth.uid()`), `caregiver_note` push copy in `supabase/functions/_shared/pushNotify.ts`, bell icon in `src/components/NotificationBell.tsx`, daily-cap exemption in `supabase/functions/_shared/notificationCap.ts` (used by `check-notifications`).
+
+**Data flow:** the caregiver's free-text note (whitespace collapsed, capped at 280 characters) and the author's name (the family's label for them, else the first word of their profile name only, never the surname, else "Your caregiver" / "Your co-parent"; same precedence as `get_family_display_names`) are copied into the owner's and co-parents' own `notifications` rows. These are people who could already read the note through `caregiver_notes` RLS, so no data reaches anyone new: same family, same RLS boundary (`notifications` is own-row only). Paused, revoked or over-seat co-parents (`partner_within_entitlement`) and other caregivers get nothing. The author isn't notified about their own note.
+
+**Retention / deletion:** each copy references its note (`ON DELETE CASCADE`), so it is deleted when the note is: when the child is deleted, or when the author deletes their account (the note cascades from `auth.users`). A recipient's rows go with their own account (`_purge_user_data` deletes `notifications` by `user_id`). Export My Data already includes `notifications` (all columns) and `caregiver_notes`.
+
+**Push:** none sent. Push fan-out only runs from `check-notifications` for rows it creates. `PUSH_COPY.caregiver_note` is generic lock-screen copy ("New note" / "There's a new note about your baby.", route `/dashboard`; neutral because owners and co-parents write notes too): no child name, no author name, no note text, so it already meets the lock-screen rule. It's covered by the 2026-10-14 push go-live checklist.
+
+**Risk:** Low. No new subprocessor, no new child-data category, no change to Privacy, Terms, consent or VPC. Authorship pinning closes a small gap: before this, a family writer could insert a note under another person's id. That only mattered in the panel until the author's name started appearing in other people's notifications.
+
+**Daily cap:** `check-notifications` no longer counts `caregiver_note` rows toward a parent's daily nudge cap, so a day with several notes can't suppress sleep, diaper or allergen reminders. This changes only which existing rows the cron counts; it is not a data change (nothing new is stored, shared, kept or deleted).
+
+## 2026-10-18 — Offline logging: on-device cache and offline write queue
+
+**Decision (founder, 2026-10-18):** the iOS app lets parents log feeds, sleeps and diapers with no connection, and the logs sync when the phone is back online (plan: `tasks/todo-offline-logging.md`).
+
+**Reviewer:** in-house (`legal` agent pre-review). **Risk:** High until Privacy § 2 was corrected (its "strictly to keep you signed in" local-storage line would have become false; FTC Act § 5). Low once the redlines below land. No new subprocessor, no new child-data category, no change to VPC, the direct notice or partner consent.
+
+**Data flow:** on the parent's own phone only (Capacitor native build; nothing is persisted on web), IndexedDB holds (a) the cached child profile, recent `feeding_logs`, `sleep_logs`, `diaper_logs` (and screens derived only from them), the display names of family members who logged those rows, and the role / plan flags those screens gate on, with anything not refreshed for 7 days removed (`PERSISTED_QUERY_ROOTS` in `src/lib/offlineCache.ts`; health records, milestones, sleep plans and AI responses are not stored), and (b) a queue of feed/sleep/diaper writes made offline, kept until they upload to the same Supabase backend. The store is keyed to the signed-in user id (`gf-offline-cache:{uid}`); any other account's store is deleted on restore. No AI calls happen offline.
+
+**Clearing:** sign-out (and Delete Account, which signs out after the server delete) clears the device store *before* the session ends, after warning if writes haven't synced. On reconnect, if `auth.getUser()` reports a missing session or `user_not_found` (account deleted or session revoked), the device store is wiped; other auth errors (e.g. `bad_jwt` from a skewed clock) leave it alone. When a child is no longer returned by RLS (deleted, access revoked or paused), its cached data and queued or failed writes are discarded. Cached reads older than 7 days are dropped; queued writes never expire.
+
+**Disclosures changed:** Privacy § 2 (device storage also supports offline use), § 9 (new "Copies on devices" paragraph), § 10 (server encryption scoped to servers; new "Data on your device" paragraph, which says we add no separate on-device encryption), § 11 wording aligned to "Last reviewed". FAQ: shared-access, delete-account and "what data" answers. Terms § 8 (Disclaimer of warranties): unsynced offline logs may be lost. Privacy and Terms "Last reviewed" set to October 18, 2026. Effective dates unchanged.
+
+**Materiality / notice:** non-material under Privacy § 11 (no new collection, use, recipient or category), so no 30-day advance notice and no renewed VPC. The Privacy § 5 subprocessor notice doesn't apply.
+
+**COPPA:** not new collection or disclosure. Add the on-device cache to the § 312.8 written security program. Its retention is disclosed under § 312.10 on the conservative reading.
+
+**Outstanding / for outside counsel (when commissioned):** (1) Does amended § 312.10 require the on-device cache's retention to appear in the online notice? (Disclosed anyway.) (2) Is a WKWebView IndexedDB copy in the parent's iCloud backup outside our COPPA/HBNR scope? Separately, decide whether to exclude it from backup. (3) Is "cleared the next time it connects", with no time limit, enough for the deletion promise, or do we need a maximum device-retention period?
+
+**Code refs:** feature PR on branch `claude/offline-logging` (hash to fill in on merge).
+
+## 2026-11-03 — App Store v1: Flare+ free during early access; iOS purpose strings trimmed
+
+**Decision (founder, 2026-11-03):** v1 ships with Flare+ free for every account during early access (`subscriptions` row `tier='plus'`, `status='active'`, `provider='early_access'`, backfilled and set on signup by the companion backend migration; see the next entry for the migration and the App Review demo account). Early-access copy shows to every premium account while the flag is on, including comp accounts whose provider is NULL. There is no purchase flow on iOS or web; in-app purchase comes in v1.1.
+
+**Reviewer:** in-house (`frontend` agent, for the `legal` agent / founder to confirm). **Risk:** Low. More generous to the user; no new collection, use, recipient or category of data; no change to Privacy, VPC, the direct notice or partner consent.
+
+**Terms § 5 (Your account):** new "Flare+ during early access" paragraph: Flare+ is free during early access; nothing in the app starts a paid plan; before we start charging we will tell users in advance in the app and by email and they will choose whether to subscribe; nothing converts to paid automatically. The existing subscription / free-trial / auto-renewal / cancellation / refund paragraph stays for later, retitled "(once paid plans launch)" and scoped by the paragraph above. The fixed $9.99 / $59.99 prices were replaced with "at the prices shown in the app when you subscribe", because no price is offered anywhere in v1. Before paid plans launch, put the real prices and the ROSCA / Cal. B&P § 17602 disclosure back next to the purchase button (the paid `/upgrade` paywall still carries it, behind `FLARE_PLUS_EARLY_ACCESS` in `src/hooks/usePremium.tsx`). Last reviewed bumped to November 3, 2026; Effective date unchanged.
+
+**FAQ:** new "What does Flare+ cost?" answer with the same early-access statement; "(for Flare+ subscribers)" became "(on Flare+)" in the third-parties answer.
+
+**In-app copy:** with `FLARE_PLUS_EARLY_ACCESS` on, no reachable surface shows a price, a trial or a purchase button. `/upgrade` shows "Flare+ is free during early access" with a Back button; the UpgradeSheet, PremiumGate, PartnerManagement and Milestones teasers say "See Flare+" and "Free during early access"; Partner Access shows "Flare+, free during early access". AcceptInvite's consent copy said "Flare+ includes two" people, stale since the 2026-10-16 seat change; it now says four, matching Terms and FAQ.
+
+**Cry insights (App Review 1.4.1):** the result says "Could be …" / "Possible reason" with "a N% match to this sound pattern" instead of "Sounds like …" / "N% confident", the Home hint is "Get a hint about a cry" (was "Decode a cry in seconds"), and every result shows "Not medical advice. If your baby seems unwell or the crying worries you, call your pediatrician." (`CRY_RESULT_DISCLAIMER` in `src/lib/cryFeatures.ts`). Audio is still analyzed on the device. Only the result (category, match score, acoustic features) is saved, and only when the parent taps "Log this".
+
+**iOS Info.plist purpose strings (App Review 5.1.1), `codemagic.yaml`:** removed `NSFaceIDUsageDescription`, `NSSpeechRecognitionUsageDescription` and `NSPhotoLibraryAddUsageDescription` (they described Face ID sign-in, hands-free logging and saving milestone photos, none of which the app has). Uninstalled the unused `@capacitor/camera`, `capacitor-native-biometric` and `@capacitor-community/speech-recognition` plugins and deleted the two dead hooks that imported them. Kept and rewrote:
+- Microphone: "Grace Flare uses the microphone when you record a cry in Cry insights. The recording is analyzed on your device and never uploaded."
+- Camera: "Grace Flare uses the camera only when you choose to take a photo to attach to feedback or record a video clip for Cry insights."
+- Photo library: "Grace Flare opens your photo library only when you choose a photo or video to attach, such as a screenshot for feedback or a clip for Cry insights."
+
+**Materiality / notice:** non-material. No Privacy change, so no 30-day notice and no renewed VPC.
+
+**Before charging (v1.1):** send the advance in-app and email notice promised in Terms § 5 and the FAQ; get an affirmative opt-in from each user (no auto-conversion from the early-access row); restore prices and the auto-renewal disclosure in Terms § 5 and on the paywall; log that pass here.
+
+**Code refs:** branch `claude/app-store-v1` (hash to fill in on merge).
+
+## 2026-11-03 — Flare+ early-access migration; App Review demo account
+
+**Files:** `supabase/migrations/20261103000000_flare_plus_early_access.sql`, `supabase/seed/app-review-demo.sql`. **Reviewer:** in-house (`backend` agent; `qa` agent verified both against the live schema read-only, 2026-11-03). **Risk:** Low.
+
+**Migration (applies to production on merge; founder approves the merge):** adds `'early_access'` to the `subscriptions.provider` check; gives every account without a real billing provider and without an existing comp `tier='plus'`, `status='active'`, `provider='early_access'`, with no end date; new signups get the same row through `handle_new_user_subscription()`. The partner-notification trigger is off for the bulk statement only, so partners get no "access is back on" messages for a grant that isn't news. No new data is collected, used or shared. **v1.1 reversal:** restore the free default for signups, then downgrade only `WHERE provider = 'early_access'`, after the advance notice and opt-in promised in Terms § 5 (see the entry above). The two hand-granted comps (provider NULL) are untouched.
+
+**App Review demo account:** `appreview@graceflare.com` is a company-owned test login for Apple's reviewers. Its child ("Sunny") is fictional, so no child's personal information is collected and the § 312.5 consent requirement isn't triggered. The seed stamps the direct-notice, attestation and VPC columns so the reviewer can use the app without receiving the second consent email. It records this honestly: `vpc_method = 'app_review_demo'`, attestation name "App Review demo account (Grace Flare LLC)", IP NULL. **Rules:** (1) exclude `vpc_method = 'app_review_demo'` from any consent reporting or audit counts; (2) never reuse this method for a real family; (3) the password lives only in App Store Connect, never in git; (4) keep the account while the app is in review and for later updates, and delete it if the app is withdrawn.
+
+**Code refs:** branch `claude/app-store-v1` (hash to fill in on merge).
+
+## 2026-11-03 — Legal pass on App Store v1 copy; Privacy § 2 reconciled with the App Store label
+
+**Reviewer:** in-house `legal` agent (pre-review, not legal advice), applied by the parent session. **Risk:** Medium before these fixes (the policy didn't list data the app already collects, and the App Store label has to match the policy); Low after.
+
+**Terms § 5 / FAQ / /upgrade:** the early-access paragraph now promises **at least 30 days'** notice in the app and by email, matching the fee-change rule in § 13. It also says what happens if a user doesn't subscribe: the account moves to free, logs stay, Flare+-only features stop, and seats beyond the free allowance go on hold. "Shared access" now covers early access ending as well as a paid plan ending. UpgradeSheet's false "Free tier keeps 30 days" claim was removed (there is no history gate).
+
+**Privacy § 4:** "(for Flare+ subscribers)" became "(on Flare+, which every account has during early access)". Flare+-only processing (Anthropic weekly plans, `cry_analyses`, 4 partner seats) now reaches every account, not just comps. The direct notice and § 4 already cover it, so there's no new recipient or category.
+
+**Privacy § 2:** added disclosures for collection that already happens: growth, vaccinations, pediatrician/dental visits and Visit Prep, sleep plans and check-ins, Cry insights results (the audio never leaves the device), birth-certificate details, early-intervention tracking and provider contacts, the names given to invitees, caregiver notes, the consent record (typed name, date, IP), push tokens, and feedback reports and screenshots. Technical data was corrected: no location is stored (the signup country check runs on the device), and "crash logs" was removed (no crash reporter ships). **Materiality:** the in-house view is a non-material clarification. Nothing new is collected and the policy now describes what was already happening, so there's no 30-day notice and no renewed VPC. Outside-counsel question #1 below. Checked against the code: pumping schedules, cry-result notes/corrections and invitee emails were left out of § 2 because nothing in the app writes them today. § 2 and § 7 still mention an optional child photo (`children.photo_url` exists, but there's no upload path), which over-discloses and is left as is.
+
+**Verified on live (read-only, 2026-11-03):** `college_savings`, `health_insurance` and `life_insurance` have 0 rows, so "we never store account numbers" holds.
+
+**App Store submission:** the privacy label in `docs/app-store-launch.md` § 4 matches Privacy § 2. Use Apple's Standard EULA, not a custom one. The review notes describe the microphone/camera use and the Anthropic direct notice.
+
+**Demo account controls:** see the entry above, plus: the password lives only in App Store Connect and 1Password; after each review, delete partner invites the reviewer sent and re-seed if they tested Delete account; the `appreview@` inbox is monitored.
+
+**Outstanding / for outside counsel:** (1) Are the § 2 additions a clarification or a material change? (2) Is 30 days' notice plus opt-in enough to end early access, including putting partner seats on hold? (3) Is a company-owned demo account that skipped VPC defensible, and does Apple Guideline 5.1.2(i) on third-party AI need an in-app permission beyond the direct notice?
+
+**Code refs:** branch `claude/app-store-v1` (hash to fill in on merge).
+
+## 2026-11-07 — Finance disclaimer names who to ask; "advisor" spelling
+
+**Files:** `src/components/financial/AccountCard.tsx` (`NOT_ADVICE`), `src/pages/FAQPage.tsx`. **Reviewer:** in-house (parent session, founder-approved copy). **Risk:** Low.
+
+The finance disclaimer shown on the Financial page (under the intro, below the cards, and in each expanded card) now reads "Educational, not financial or tax advice. For your situation, check with a tax professional or financial advisor." Before, it said it wasn't advice but didn't say who to ask. FAQ spelling changed from "adviser" to "advisor" to match Terms § 4. No change to what the feature collects, uses or recommends.
+
+## 2026-11-15 — Sign Language "Request early access": requester email to the founder via Resend
+
+**Files:** `supabase/functions/request-feature/index.ts`, `supabase/functions/_shared/requestFeature.ts`, `supabase/config.toml`, `supabase/functions/README.md`, `src/test/requestFeature.server.test.ts`. **Reviewer:** in-house (backend agent; not yet dispatched to the `legal` agent). **Risk:** Low.
+
+**Trigger:** the Sign Language (Baby Signs) Flare+ program is hidden behind a "Request early access" button. Each tap calls the new `request-feature` edge function.
+
+**Data flow:** the function verifies the caller's JWT, saves a `public.feedback` row (`user_id`, `message = "[Feature request] baby-signs"`) inserted as the user under the existing "Users can insert own feedback" RLS policy (no service-role key), then sends one email through **Resend** (an existing subprocessor) to the founder's inbox (`FEATURE_REQUEST_TO_EMAIL`, default `Matt@graceflare.com`). The email contains only the feature label, the requester's **account email** (also used as Reply-To), their **user id**, and a UTC timestamp. **No child data** is read or sent. Repeat requests for the same feature within 24 hours are neither saved again nor emailed. Logs carry the user id and Resend status code only, never the email address.
+
+**Privacy page check (read, not edited):**
+- § 2 already lists account email and "Feedback: what you write in a feedback report"; a feature-request row is a feedback row, retained and deleted with the account (`feedback` is in `_purge_user_data` / `delete_user_account()`).
+- § 4 covers Anthropic only; nothing here goes to Anthropic. No change.
+- § 5 lists "service providers ... (e.g. ... transactional-email vendor)"; `/subprocessors` lists Resend with data categories "Account email address, full name, and the body of the email being sent", which covers the account email + user id in the body. No new subprocessor, so no 30-day notice is triggered.
+- Conclusion: **no Privacy-page change needed** while the email stays limited to account email + user id + feature + timestamp.
+
+**P2 (optional):** the `/subprocessors` Resend *purpose* reads "parental-consent confirmations under COPPA, account notifications". An internal notification to Grace Flare about a user's request is arguably within "operating the service" rather than an account notification to the user. Consider widening the purpose to "... and internal notifications about requests you send us" at the next Subprocessors edit. Not blocking.
+
+**Outstanding:** if the email ever gains child data (name, age, signs progress), re-review § 4/§ 5 and the COPPA direct notice first.
+
+---
+
+## 2026-11-22 — Solids Meal Plan: `generate-meal-plan` weekly AI meal ideas (ninth Anthropic edge function) + `meal_plans` table + `children.solids_method`
+
+**Reviewer:** in-house (Claude `legal` pre-review, not legal advice; founder sign-off at merge). **Risk level:** Medium. It's the same processor and purpose already in the direct notice, but it is the first time Grace Flare's own functions send allergen status (health-adjacent) to Anthropic, it shows food suggestions for infants (choking / allergen safety), and the free plan reaches non-Flare+ accounts. Disclosures ship in the same PR as the function.
+
+**What changed:**
+- New edge function `supabase/functions/generate-meal-plan/` + helpers `supabase/functions/_shared/mealPlan.ts`. It is the ninth that calls Anthropic: briefing, weekly-insights, chat, extract-memory, generate-speech-class, visit-prep-questions, generate-activity-plan, generate-sign-plan, generate-meal-plan. `nutrition` persona + `MEAL_PLAN_INSTRUCTION`; `verify_jwt = true`. Gate, all checked BEFORE the paid call: caller Flare+ OR `child_owner_is_premium` (family-wide), OR no `meal_plans` row yet for the child (1 free plan per child); 409 if a stored week is on or after the requested week; 403 unless `partner_can_write(owner)`.
+- Migration `20261122000000_meal_plans.sql`: `children.solids_method` (`blw` | `traditional` | `mix` | NULL) and `public.meal_plans` (one current row per child, UNIQUE child_id, upserted weekly with the caller's JWT; no DELETE policy; `meal_plans_guard_write` trigger lets week_start only move forward).
+- Model output goes through a deterministic sanitizer: choking-hazard rules, under-12-month honey / cow's-milk-drink / added salt-sugar rules, an allergen keyword union with the declared allergens, an off-tone filter. Fewer than 3 surviving ideas -> 422, nothing stored.
+- Disclosures: Privacy § 2 (AI plans bullet; tracking bullet names solids method and noted reactions), § 4 (feature list + Meal Plan data clause; the "name ... stays with us" sentence scoped to Sign Language + Meal Plan, which also fixes an existing over-broad reading), "Last reviewed" -> November 22, 2026; `/subprocessors` Anthropic purpose + dataCategories, "Last reviewed" -> November 22, 2026; FAQ (AI features, third parties, stored data); Terms § 3 (meal ideas named + food-safety responsibility sentence); CoppaDirectNotice "How we use it" names meal plans (best practice); `EXPORT_TABLES` gains `mealPlans`.
+
+**Data sent to Anthropic (verified against code, `buildUserText`):** corrected age in whole months (4–36, floored); feeding method as fixed text; "already eats" = allergen slugs marked introduced and not reaction_noted; "leave out" = every other slug of the 9 (not introduced, in progress, or reaction noted); a fixed age-rule line. Not sent: child id, user id, name, DOB, gender, interests, notes, free text, which allergens had a reaction. The request is allowlist-rebuilt, slugs checked against the 9-slug list, body capped at 16 KB, and the body is never logged.
+
+**Data minimization (16 CFR § 312.7):** like the sign plan, no first name. The model needs an avoid list, not the reason for it, so reaction status is folded into "leave out" and can't be told apart from "not yet introduced" or "in progress". Inputs are bounded enums / integers.
+
+**Is the leave-out list health data?** Food-allergy reaction status is information about a health condition. Inside Grace Flare it was already collected (`allergen_introductions`, under VPC) and stays there. What reaches Anthropic is (a) not reasonably linkable to a child (no identifier, just age-in-months + a slug set) and (b) ambiguous about reactions by design. The disclosure is authorized and disclosed (Privacy § 4), so it is not a "breach" under the FTC Health Breach Notification Rule (16 CFR § 318, as amended 2024). The stored `meal_plans.plan` records, per idea, which allergens it contains (implying tolerated allergens): derived health-adjacent data tied to child_id, held under the same RLS / deletion / export regime as the allergen logs it comes from.
+
+**Retention / deletion:** one current plan per child, overwritten weekly. Kept until the child is deleted (`child_id ON DELETE CASCADE`) or the account is (`parent_id ON DELETE CASCADE` from `auth.users`, reached by `delete_user_account()` / `_purge_user_data()` and therefore by the 24-month inactive purge); no purge-function edit. No Storage objects. Flare+ lapse deletes nothing. Included in Export My Data (`mealPlans`). Anthropic-side retention as in Privacy § 4.
+
+**Subprocessor / DPA:** Anthropic, PBC — not a new subprocessor; no 30-day notice under Privacy § 5. DPA accepted 2026-05-08 covers the flow; no-training basis unchanged.
+
+**RLS:** SELECT owner or `has_partner_access`; INSERT/UPDATE `partner_can_write(parent_id)` + EXISTS owner binding on `children` (explicit WITH CHECK on UPDATE); no DELETE (keeps the weekly limit and free-plan marker honest). Viewers can read, not generate.
+
+**COPPA analysis:** same processor and purpose ("AI-assisted ... weekly plans") already in the signed direct notice; allergen and feeding data already collected under VPC; `solids_method` is a feeding preference within the noticed "feeding" category; less identifying than most existing flows. Non-material change under 16 CFR § 312.5(a)(1); no renewed VPC and no new direct notice, following the 2026-07-19 Activities, 2026-08-28 Baby Signs and 2026-10-06 sign-plan entries. Difference from the sign plan: first health-adjacent category (allergen status) Grace Flare itself sends to Anthropic — hence Medium, and hence question 1 below for outside counsel.
+
+**Safety / liability:** Terms § 3 names AI meal ideas and adds a food-safety responsibility sentence; every plan view shows the footer (AI-made, allergen check, safe texture, upright, supervision, pediatrician for allergens, 911).
+
+**Code refs:** PR #320 (commit hash at merge).
+
+**Follow-ups:**
+1. Server trusts client-supplied allergen lists; a stale offline cache could mark a reaction allergen as "already eats". Derive both lists server-side from `allergen_introductions` under the caller's RLS. P1 (safety) — targeted for this PR.
+2. Allergen keyword gaps for composite foods (pesto, teriyaki, Worcestershire, aioli, bechamel, naan, udon, seitan, panko, breaded, granola, pretzels, teething rusks, brioche / challah, Nutella, buttermilk, fortified cereal). P1 — targeted for this PR.
+3. Choking-hazard gaps vs AAP / CDC list (raisins / dried fruit, seeds, whole cherries / olives with pits, meat / cheese cubes or chunks, celery, raw peas, corn, fish with bones). P1 — targeted for this PR.
+4. Stored plans re-checked against the CURRENT allowed allergen set on every render; footer on every plan view. P0 for the UI pass.
+5. Anthropic error body logged on non-OK responses (request-describing, not child data). Log status + length only. P2.
+6. Existing over-disclosure: Privacy § 4, `/subprocessors` and CLAUDE.md still list "briefing" though the 2026-10-12 entry says the Home briefing was removed. Low risk; clean up separately.
+7. Outside counsel (when commissioned): (a) is sending allergen status (even ambiguous) to an already-disclosed AI processor a material change under § 312.5(a)(1) or a separate-consent disclosure under § 312.5(a)(2)? (b) WA My Health My Data Act / CT / NV consumer-health-data notice and consent for allergen-derived data; (c) adequacy of the footer + Terms § 3 against negligence / product-liability claims for an AI food idea.
+
+### 2026-11-22 (addendum) — Meal Plan moves to a curated food catalog; data sent to Anthropic narrows
+
+**Reviewer:** in-house (founder decision; parent Claude applied the disclosure redlines). **Risk level:** Medium → lower within Medium.
+
+**Why:** QA showed the keyword filter could not reliably catch hazards in free-text model output. Founder chose a curated catalog (102 foods, drafted by the `nutrition` advisor against AAP / CDC / WHO / FDA-EPA fish guidance; `supabase/functions/_shared/foodCatalog.ts`). The model now picks 1–3 catalog slugs per idea; allergen tags and age-banded baby-led / spoon-fed prep shown to parents come from the catalog verbatim, never model prose. Model-written name / tip / intro still pass the keyword filter as a second layer.
+
+**Data flow change (verified against code):** the two allergen-slug lists are no longer sent. Anthropic now receives corrected age in months, solids method, and the eligible catalog foods (slug, name, category, iron-rich marker) — foods whose catalog allergens are all introduced with no reaction. No allergen names, no reaction detail, no child identifiers. Allergen status is now derived server-side from `allergen_introductions` under the caller's RLS (closes follow-up 1 above); client-sent lists are ignored. Eligibility still implies which allergens are tolerated, so the health-adjacent analysis above stands, but the signal is weaker and indirect.
+
+**Disclosures updated:** Privacy § 4 Meal Plan clause, `/subprocessors` Meal Plan data categories, FAQ (AI features + third parties), CLAUDE.md AI-provider bullet.
+
+**Follow-ups closed:** 1 (server-side derivation), 2–3 (largely mooted — allergens and prep now come from the catalog), 5 (error body no longer logged).
+
+**New follow-ups:**
+1. Registered pediatric dietitian review of the catalog before or soon after launch (portion sizes for strawberries / raspberries at 6–8 mo, squashed legumes at 12+, peanut dose and the NIAID high-risk-infant path, arsenic / mercury frequency limits, brand-variable allergen tags for infant cereal and tortillas). Founder decision pending.
+2. Outside-counsel questions in the parent entry remain open.
+
+### 2026-11-22 (addendum 2) — Final QA corrections: AI picks foods only; disclosure wording fixed
+
+**Reviewer:** in-house (founder decision + final QA finding). **Risk level:** Medium (unchanged).
+
+**Correction to addendum 1:** it said "no allergen names" are sent to Anthropic. That was wrong. QA printed the real prompt: the eligible-food list includes names such as "Smooth peanut butter (thinned)", "Scrambled egg", "Plain whole-milk yogurt", "Salmon", so Anthropic can read which allergens the child tolerates directly from the food names. Treat this as allergen-tolerance status sent directly (not identifiable to a child: no name, id or DOB). What is still not sent: a separate allergen list, any reaction detail, or whether a food was excluded because of a reaction vs. not yet introduced. Privacy § 4, `/subprocessors` and CLAUDE.md reworded to say exactly this. FAQ wording was already accurate.
+
+**Founder decision — AI picks foods only:** QA showed the model-written meal name, serving tip and intro could still name off-list hazard foods ("Hot dog pieces") or contradict catalog prep ("Cut the grapes in half"). The model now returns only meal slot + 1–3 catalog slugs per idea. Meal names are built from catalog names, the intro is fixed copy, and serving tips are removed. The client rebuilds name and prep from the catalog on every render, so stored text never displays. Privacy § 4 now states the AI only chooses which foods go together.
+
+**Outside-counsel question 1 (above) now reads:** is sending allergen-tolerance status (via food names) to an already-disclosed AI processor a material change under § 312.5(a)(1), or a separate-consent disclosure under § 312.5(a)(2)?
+
+### 2026-11-22 (addendum 3) — Privacy § 4 precision
+Privacy § 4 now reads "The AI only chooses which foods go together and at which meal" (QA: the model also picks the meal slot from a fixed list). Non-material wording precision; no data-flow change. Plan view also shows a fixed line for babies under 12 months that breast milk or formula is still the main food (standard AAP guidance, not model text).
+
+### 2026-11-22 (addendum 4) — Solids avoid list (`child_food_avoidances`), Log solids catalog link (`feeding_logs.food_slug`), MCP `get_food_avoidances`
+
+**Reviewer:** in-house (Claude `legal` pre-review, not legal advice; founder sign-off at merge, PR #322 adds migration `20261122100000_child_food_avoidances.sql`). **Risk level:** Low–Medium overall. No new recipient, nothing new to Anthropic. Medium item: MCP expansion to existing grants without re-consent (founder-accepted risk, below).
+
+**What changed:**
+- New child-scoped table `public.child_food_avoidances`: exactly one of `food_slug` (catalog slug) or `custom_food` (parent free text, 1–80 chars); `reason` `reaction` | `preference`; optional `note` (≤ 500 chars); optional `source_feeding_log_id` (same-child log only, guard trigger; ON DELETE SET NULL); `retry_dismissed_at`; `created_by` (pinned to `auth.uid()`, immutable). Child-pivot RLS: SELECT `can_access_child`; INSERT/UPDATE/DELETE `can_write_child` (viewers read-only); anon no privilege (asserted in the migration).
+- New column `feeding_logs.food_slug` (nullable catalog link from the Log solids autocomplete; free text still allowed).
+- `generate-meal-plan` excludes avoided catalog slugs (any reason) server-side under the caller's RLS, failing closed on a read error. `custom_food` rows are record-only and never filter the plan; the UI says so.
+- Export My Data gains `foodAvoidances`. Pediatrician PDF gains "Foods you're leaving out" (reactions first, capped at 40; reason label "Reaction noted by parent"; an explicit line if the list couldn't load, never a silent empty list).
+- MCP: new RLS-bound tool `get_food_avoidances` (SECURITY INVOKER; `created_by` not returned). Category relabelled "Allergens" → "Allergens and avoided foods" (`src/lib/mcpReadCategories.ts`), which updates `/mcp-consent` and `/subprocessors`.
+- Log solids can write allergen-tracker exposures / reactions (existing tables) only after an explicit confirm, written on Save at the final meal time; reaction severity is parent-picked (no default).
+- Emergency guidance: the Log solids reaction step shows `CALL_911` unchanged. A narrowed cough wording was proposed and **withdrawn** before merge (R7).
+- Disclosures: Privacy § 2 tracking bullet; Privacy § 4 Meal Plan sentence and `/subprocessors` Meal Plan categories (precision); CoppaDirectNotice "What we collect"; FAQ stored-data answer. "Last reviewed" stays November 22, 2026 on Privacy and Subprocessors (update to the merge date if merged later); "Effective" unchanged (non-material per Privacy § 10). Terms unchanged.
+
+| # | Item | Risk | Resolution |
+|---|---|---|---|
+| R1 | Privacy § 2 didn't name the avoid list or the solids catalog link | Medium (§ 5 completeness) | Redlined, same PR |
+| R2 | Privacy § 4 / `/subprocessors` implied only two reasons a food is missing | Low | Precision redline, same PR |
+| R3 | Direct notice "What we collect" didn't name avoided foods | Low | Enumeration added for new signers; no re-notice (COPPA analysis) |
+| R4 | Existing MCP grants get `get_food_avoidances` without re-consent | Medium | Founder-accepted risk (below); follow-up 1 |
+| R5 | Free text (`custom_food`, `note`) in a child-scoped table | Low | Same posture as `feeding_logs` description/notes; length-capped; no Anthropic egress |
+| R6 | Deletion / purge / export coverage | Low | Verified: `child_id ON DELETE CASCADE`; `_purge_user_data` deletes children → cascades; inactive purge same path; partner deletion nulls `created_by`; export key `foodAvoidances` |
+| R7 | Narrowed 911 cough wording on Log solids | Medium (safety / negligence) | **Resolved: withdrawn.** `CALL_911` shown unchanged; locked by tests in `allergenService.test.ts` and `FeedingLog.solidsFood.test.tsx`. Gag-vs-choke distinction lives only on the How to serve sheet |
+| R8 | "Stays out" copy could imply allergen-wide exclusion when only the slug is excluded | Medium (reliance) | **Resolved:** the allergen confirm step now says adding it "leaves every food with {allergen} out of your meal ideas" (true: reaction_noted removes the allergen from the eligible set) |
+| R9 | PDF "Reaction" could read as a diagnosis | Low | **Resolved:** "Reaction noted by parent" |
+| R10 | Allergen-tracker writes from Log solids | Low | Explicit confirm, written on Save, existing tables, already disclosed in § 2 |
+
+**Data sent to Anthropic:** unchanged in kind. The model sees eligible catalog foods minus avoided slugs. The avoid list, its reasons, notes and custom foods are never sent. A missing food is now ambiguous among three causes, which is weaker than before. Addendum 2's analysis (food names reveal tolerated allergens) stands. No new subprocessor; no § 5 30-day notice; DPA of 2026-05-08 covers the flow.
+
+**COPPA analysis:** parent-entered feeding and allergen data, within "feeding" and "allergens" already in the signed direct notice under email-plus VPC; same uses; no new third-party recipient. Non-material under 16 CFR § 312.5(a)(1), following the 2026-07-19 Activities and 2026-08-28 Baby Signs precedents: enumeration updated for new signers, no renewed VPC, no re-notice. Minimization (§ 312.7) and retention (§ 312.10) follow the child record; removal is parent-controlled; preference rows don't auto-expire ("Try again?" is a dismissible nudge).
+
+**HIPAA / health-breach:** no change to HIPAA applicability. Reaction rows are consumer health information under the FTC Health Breach Notification Rule (16 CFR Part 318), held under the same RLS / deletion / export regime as `allergen_introductions`.
+
+**Accepted risk (founder decision, 2026-11-22): existing MCP grants receive `get_food_avoidances` without re-consent.**
+- *Decision:* grants made when the consent screen read "Allergens" get the new tool on their existing `child:read` grant. New connections see "Allergens and avoided foods".
+- *Rationale:* same category of allergy data, limited to the parent's own children, delivered to the parent's own Claude; label updated for new connections.
+- *Reviewer note:* the rationale fits `reaction` rows. It is weaker for `preference` rows, `custom_food` and `note` text, which go beyond an "Allergens" label. FTC § 5 has treated retroactive material changes as needing affirmative consent (In re Gateway Learning, 2004; In re Facebook, 2011 order). Risk is reduced because the recipient is the parent's own Claude at the parent's direction, the grant is revocable, access is RLS-bound, Privacy § 4 describes reading "your child's logs" generally, and nothing reaches Anthropic as our processor. Residual risk: Medium-low. Copies read into a parent's Claude aren't removed by deletion in Grace Flare (Privacy § 4 already says so).
+- *Owner:* founder. *Revisit:* when outside counsel is commissioned, or before any future MCP tool is added to existing grants. Not standing precedent.
+
+**Follow-ups:**
+1. (P2) One-time in-app line in Settings → Connect to Claude for parents with a pre-2026-11-22 grant: "Your connected Claude can now also read the foods you're leaving out for your child. You can disconnect at any time." Record the count of affected active grants here.
+2. (P2) Nutrition review of the serve shapes (incl. new `palm-chunk`), the 9 drawings, and copy added outside the approved set.
+3. (P2, pre-existing) Direct notice "What we collect" omits growth, temperature, vaccinations, visits, cry results and birth-certificate details listed in Privacy § 2 (2026-11-03). Reconcile at the next direct-notice edit.
+4. Outside counsel (when commissioned): (a) does adding a read tool to an existing parent-directed MCP grant need fresh affirmative consent under § 5 or § 312.5(a)(1)? (b) WA MHMDA / CT / NV: is a parent-noted food reaction "consumer health data" needing separate consent?
+
+### 2026-11-23 (addendum 5) — R4 closed: Connect to Claude has no live grants
+
+Founder confirmed Connect to Claude is not in service yet. Verified read-only on live 2026-11-23 after the #322 deploy: `mcp_authorization_grants` 0 rows, `mcp_access_tokens` 0, `mcp_clients` 0. No parent ever consented under the old "Allergens" label, so no grant was widened. Every future connection will see "Allergens and avoided foods" on the consent screen before it's granted.
+
+- **R4** (addendum 4): closed, not applicable. The accepted-risk record is moot.
+- **Follow-up 1** (Settings notice for pre-existing grants): closed, not needed.
+- **Follow-up 4(a)** (outside counsel on adding a tool to existing grants): closed for this change. Founder decision: no counsel review needed. Revisit only if a tool is ever added after connections are live.
+- Still open, unchanged: follow-up 3 (direct-notice reconciliation, pre-existing) and 4(b) (state health-data laws), for whenever outside counsel is commissioned per the CLAUDE.md triggers.
+
+---
+
+## 2026-11-28 — P0 closed: account-deletion Storage purge verified end-to-end (production)
+
+**Files:** none changed in code. `CLAUDE.md` (P0 list), `docs/app-store-launch.md` (founder checklist). **Reviewer:** in-house (parent Claude, driving the app with Playwright at the founder's request). **Risk:** Low. Closes the "Account-deletion Storage purge end-to-end test" P0 opened at the May 2026 badge flip.
+
+**What was tested:** the deletion promise in PrivacyPage § 8. There is no separate dev project (the only Supabase project is production), so the test ran on production with throwaway accounts, created and deleted within the session.
+
+1. Two test accounts were created through the real signup → confirmation email → typed-name COPPA direct notice → second consent email → `/vpc-confirm` flow, and each added a child.
+2. A 1×1 PNG was uploaded to account A's `milestone-photos/{uid}/purge-test.png` using that account's own session (Storage RLS allowed the owner upload). Account B held a pending co-parent `partner_invitations` row.
+3. Read-only SQL before deletion: A had 1 child and 1 Storage object; B had 1 child and 1 invite.
+4. Each account was deleted from the UI (Profile → Delete Account → confirm), which calls the `delete-account` edge function. Both were signed out to `/auth`.
+5. Read-only SQL after deletion: `auth.users` 0, `profiles` 0, `children` 0, `partner_invitations` 0, and `storage.objects` 0 for both uids.
+
+**Conclusion:** the Storage purge works on the project's current tier. PrivacyPage § 8 deletion language stands, unchanged. `feedback-screenshots/{uid}/*` goes through the same edge-function code path but had no object in this test, so it was not exercised directly.
+
+**Also verified (VPC, 16 CFR § 312.5(b)(2)(ii)):** the three manual "before VPC gates production traffic" steps in CLAUDE.md are in effect. "Confirm email" is on (signup returned no session), the Resend domain `graceflare.com` is verified, and `send-vpc-email` sent email #2 immediately after the typed-name attestation. The child INSERT was unlocked only after `/vpc-confirm`.
+
+**Side findings (not legal changes, tracked elsewhere):**
+- The delete-account failure toast pointed users at `support@babysteps.app` (old brand, wrong domain). Being fixed to `support@graceflare.com` in the onboarding-fix PR. A deletion-request user hitting an error must be given a working contact, so this matters for the § 7/§ 8 rights promises.
+- Supabase Auth's email rate limit refused a third signup within about five minutes (`over_email_send_rate_limit`). The refused signups were rolled back (no auth.users row), so no unconfirmed-account data was retained. The founder is raising the limit; tracked in `docs/app-store-launch.md` § 1.
+- The test emails went to a plus-alias of the founder's own inbox. No third-party personal data was involved.
+
+**Still open (unchanged):** confirmation with Supabase support that SECURITY DEFINER `auth.users` deletion is supported on the project's tier (deletion did succeed in this test); email confirmation of deletion completion (Privacy § 8 promise) via a Resend step.
+
+---
+
+## 2026-11-30 — Consent, inactivity and visit-reminder emails restyled to the Grace Flare template (copy unchanged)
+
+**Files:** `supabase/functions/_shared/emailLayout.ts` (new), `supabase/functions/_shared/emailTemplates.ts` (new), `supabase/functions/send-vpc-email/index.ts`, `supabase/functions/inactive-account-purge/index.ts`, `supabase/functions/send-visit-reminder-email/index.ts`, `src/test/emailLayout.server.test.ts`. **Reviewer:** in-house (parent Claude; backend agent built it, QA agent reviewed). **Risk:** Low.
+
+**Why:** the COPPA email-plus consent email (#2) was an unbranded white page with a blue button. It arrived about 30 seconds after the fully branded signup email (#1). At a mandatory consent step, a mismatched email looks like phishing and risks parents not completing verifiable parental consent. The founder approved matching all three edge-function emails to `supabase/email-templates/confirm-signup.html`.
+
+**What changed (HTML only):**
+- Layout and colours now match the signup email: app icon, white card on cream, teal button.
+- Subjects and plain-text bodies are unchanged.
+- The visible HTML wording is unchanged except:
+  - (a) Each email's footer now carries the entity's postal address, "Grace Flare LLC · 8 The Green, Suite A, Dover, DE 19901" (the same line the signup email already shows).
+  - (b) The "Grace Flare LLC — " prefix was dropped from each HTML footer contact line, because the entity is named on the address line directly above (founder-approved 2026-11-29). Nothing is removed:
+    - consent email: "Children's-privacy questions: coppa@graceflare.com";
+    - inactivity email: "Privacy questions: privacy@graceflare.com";
+    - visit reminder: "Questions: hello@graceflare.com".
+
+    The plain-text bodies keep their original lines.
+- No change to the COPPA notice language, the 72-hour expiry wording, the 30-day pending-account deletion statement, or the consent flow and tokens.
+- **Inactivity email (Privacy § 8 retention):** wording and warn/purge schedule unchanged. The new layout rejects non-http(s) link targets. If that ever happens (e.g. a misconfigured `APP_URL`), it counts as a failed send: the account is not stamped as warned, so it can't be purged without a warning, and the other accounts in the run are unaffected. The live `APP_URL` is `https://graceflare.com`; consent emails received on 2026-11-29 link there.
+
+**Privacy page check (read, not edited):** no new data is collected or sent. Resend's data categories on `/subprocessors` (account email, name, email body) still cover these emails. No Privacy, Terms or Subprocessors change is needed.
+
+**Security note:** every dynamic value is now HTML-escaped in one shared helper, and link targets must be http(s). Previously the visit reminder escaped user-controlled names only. Derived values (dates, the visit-type label, server-built URLs) are now escaped too.
+
+---
+
+## 2026-12-06 — COPPA typed-name signature and direct-notice acknowledgement written by the server only
+
+**Reviewer:** in-house (founder approved finishing the P0, 2026-10-14; Claude `backend`, live state checked with read-only SQL). **Risk level:** High (a signed-in parent could forge, backdate or overwrite the "plus" step of email-plus VPC, 16 CFR § 312.5(b)(2)(ii), and the § 312.4(c) direct-notice acknowledgement) → fixed in code, **not applied**. **Merging applies `20261206000000_coppa_attestation_rpc.sql` to production and needs founder approval first.**
 
 **What was wrong.** `20261014120000` locked the `vpc_*` / `data_consent_*` columns but had to leave `coppa_direct_notice_acknowledged_at`, `coppa_attestation_signed_name`, `coppa_attestation_signed_at` and `coppa_attestation_ip` writable, because `CoppaDirectNotice.tsx` wrote the first three with a client `profiles.update()` and a client timestamp. Any signed-in parent could PATCH them through PostgREST. `coppa_attestation_ip` was never written at all.
 
@@ -3265,7 +3593,7 @@ Verified on live 2026-10-12: migration `20261007000000_purge_legacy_auto_memorie
 2. **The first signature is the legal record.** A second call changes nothing and returns the stored record (`already_signed = true`). No flow re-shows the notice once it is acknowledged (AddChildDialog and OnboardingWizard step 5 both check `coppa_direct_notice_acknowledged_at`). A profile acknowledged before the 2026-05-08 typed-name step can sign once, and keeps its original acknowledgement time.
 3. `protect_profile_server_columns` also rejects client changes to the four `coppa_*` columns and `coppa_direct_notice_version`, and now fires on INSERT as well, so the "insert own profile" policy cannot be used to create a profile row with forged consent or VPC values. Server paths (`handle_new_user`, the RPCs, `service_role` edge functions) are exempt as before.
 4. `CoppaDirectNotice` calls the RPC instead of updating the profile.
-5. **Notice-version stamping.** New column `profiles.coppa_direct_notice_version` (nullable, 1–32 characters of `[0-9A-Za-z._-]`, enforced by a CHECK). The RPC takes `p_notice_version` and stamps it in the same once-only update, so each signature records which direct-notice text the parent saw. The client sends `COPPA_DIRECT_NOTICE_VERSION` (`"2026-10-14"`), exported from `CoppaDirectNotice.tsx`; **bump it whenever the notice text changes** (PR #298 changes the "Your rights" lines and should bump it). The column is guarded by the same trigger (a client INSERT must leave it NULL, and a client UPDATE cannot change it) and is included in Export My Data (`exportUserData.ts`). **NULL on a signature means it predates versioning: the notice text as of 2026-05-08 (v1).** That covers the 2 existing live signatures.
+5. **Notice-version stamping.** New column `profiles.coppa_direct_notice_version` (nullable, 1–32 characters of `[0-9A-Za-z._-]`, enforced by a CHECK). The RPC takes `p_notice_version` and stamps it in the same once-only update, so each signature records which direct-notice text the parent saw. The client sends `COPPA_DIRECT_NOTICE_VERSION` (`"2026-12-06"`, the notice text as corrected by PR #298, which merges first), exported from `CoppaDirectNotice.tsx`; **bump it whenever the notice text changes**. The column is guarded by the same trigger (a client INSERT must leave it NULL, and a client UPDATE cannot change it) and is included in Export My Data (`exportUserData.ts`). **NULL on a signature means it predates versioning: the notice text as of 2026-05-08 (v1).** That covers the 2 existing live signatures.
 
 **Existing records: no backfill, by decision.** Live on 2026-10-14: 2 profiles carry a typed-name signature, 1 has an acknowledgement with no signature (pre-2026-05-08), 0 have an IP. Those values were written by the client and stay as they are; we do not fabricate server timestamps, IPs or notice versions for them (their `coppa_direct_notice_version` stays NULL = v1 text of 2026-05-08). All look like pre-launch / founder test accounts (see the 2026-10-12 table).
 
@@ -3275,7 +3603,7 @@ Verified on live 2026-10-12: migration `20261007000000_purge_legacy_auto_memorie
 
 **Closes** follow-up 4 of the 2026-10-12 entry, together with `20261014120000`.
 
-**Code refs:** `supabase/migrations/20261014140000_coppa_attestation_rpc.sql`, `src/components/CoppaDirectNotice.tsx`, `src/lib/exportUserData.ts`, `src/components/AddChildDialog.tsx`, `src/components/OnboardingWizard.tsx`, `src/integrations/supabase/types.ts`, `src/components/__tests__/CoppaDirectNotice.test.tsx`. Fill in the merge hash.
+**Code refs:** `supabase/migrations/20261206000000_coppa_attestation_rpc.sql`, `src/components/CoppaDirectNotice.tsx`, `src/lib/exportUserData.ts`, `src/components/AddChildDialog.tsx`, `src/components/OnboardingWizard.tsx`, `src/integrations/supabase/types.ts`, `src/components/__tests__/CoppaDirectNotice.test.tsx`. Fill in the merge hash.
 
 **Follow-ups:**
 1. After merge: on live, confirm `has_function_privilege('anon', 'public.sign_coppa_direct_notice(text, text)', 'EXECUTE')` is false and `authenticated` is true, and the trigger is `BEFORE INSERT OR UPDATE`. After the next real Add Child, confirm the profile has a server `coppa_attestation_signed_at` and `coppa_direct_notice_version`, and a non-null `coppa_attestation_ip` (if the IP is NULL, PostgREST is not forwarding either header and the IP source needs another look). P0 at merge.

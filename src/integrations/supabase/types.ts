@@ -691,6 +691,63 @@ export type Database = {
           },
         ]
       }
+      child_food_avoidances: {
+        Row: {
+          child_id: string
+          created_at: string
+          created_by: string | null
+          custom_food: string | null
+          food_slug: string | null
+          id: string
+          note: string | null
+          reason: string
+          retry_dismissed_at: string | null
+          source_feeding_log_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          child_id: string
+          created_at?: string
+          created_by?: string | null
+          custom_food?: string | null
+          food_slug?: string | null
+          id?: string
+          note?: string | null
+          reason: string
+          retry_dismissed_at?: string | null
+          source_feeding_log_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          child_id?: string
+          created_at?: string
+          created_by?: string | null
+          custom_food?: string | null
+          food_slug?: string | null
+          id?: string
+          note?: string | null
+          reason?: string
+          retry_dismissed_at?: string | null
+          source_feeding_log_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "child_food_avoidances_child_id_fkey"
+            columns: ["child_id"]
+            isOneToOne: false
+            referencedRelation: "children"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "child_food_avoidances_source_feeding_log_id_fkey"
+            columns: ["source_feeding_log_id"]
+            isOneToOne: false
+            referencedRelation: "feeding_logs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       child_leaps: {
         Row: {
           child_id: string
@@ -948,6 +1005,7 @@ export type Database = {
           parent_id: string
           photo_url: string | null
           retroactive_setup_completed_at: string | null
+          solids_method: string | null
           temperament: string | null
           updated_at: string
         }
@@ -970,6 +1028,7 @@ export type Database = {
           parent_id: string
           photo_url?: string | null
           retroactive_setup_completed_at?: string | null
+          solids_method?: string | null
           temperament?: string | null
           updated_at?: string
         }
@@ -992,6 +1051,7 @@ export type Database = {
           parent_id?: string
           photo_url?: string | null
           retroactive_setup_completed_at?: string | null
+          solids_method?: string | null
           temperament?: string | null
           updated_at?: string
         }
@@ -1462,6 +1522,7 @@ export type Database = {
           feeding_type: string
           food_category: string | null
           food_description: string | null
+          food_slug: string | null
           id: string
           logged_at: string
           notes: string | null
@@ -1487,6 +1548,7 @@ export type Database = {
           feeding_type: string
           food_category?: string | null
           food_description?: string | null
+          food_slug?: string | null
           id?: string
           logged_at?: string
           notes?: string | null
@@ -1512,6 +1574,7 @@ export type Database = {
           feeding_type?: string
           food_category?: string | null
           food_description?: string | null
+          food_slug?: string | null
           id?: string
           logged_at?: string
           notes?: string | null
@@ -1965,6 +2028,44 @@ export type Database = {
         }
         Relationships: []
       }
+      meal_plans: {
+        Row: {
+          child_id: string
+          created_at: string
+          id: string
+          parent_id: string
+          plan: Json
+          updated_at: string
+          week_start: string
+        }
+        Insert: {
+          child_id: string
+          created_at?: string
+          id?: string
+          parent_id: string
+          plan: Json
+          updated_at?: string
+          week_start: string
+        }
+        Update: {
+          child_id?: string
+          created_at?: string
+          id?: string
+          parent_id?: string
+          plan?: Json
+          updated_at?: string
+          week_start?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "meal_plans_child_id_fkey"
+            columns: ["child_id"]
+            isOneToOne: true
+            referencedRelation: "children"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       medication_logs: {
         Row: {
           child_id: string
@@ -2098,6 +2199,7 @@ export type Database = {
       }
       notifications: {
         Row: {
+          caregiver_note_id: string | null
           child_id: string | null
           created_at: string
           id: string
@@ -2107,6 +2209,7 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          caregiver_note_id?: string | null
           child_id?: string | null
           created_at?: string
           id?: string
@@ -2116,6 +2219,7 @@ export type Database = {
           user_id: string
         }
         Update: {
+          caregiver_note_id?: string | null
           child_id?: string | null
           created_at?: string
           id?: string
@@ -2125,6 +2229,13 @@ export type Database = {
           user_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "notifications_caregiver_note_id_fkey"
+            columns: ["caregiver_note_id"]
+            isOneToOne: false
+            referencedRelation: "caregiver_notes"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "notifications_child_id_fkey"
             columns: ["child_id"]
@@ -2194,6 +2305,7 @@ export type Database = {
       }
       partner_access: {
         Row: {
+          caregiver_coach: boolean
           consent_acknowledged_at: string | null
           created_at: string
           id: string
@@ -2206,6 +2318,7 @@ export type Database = {
           status: string
         }
         Insert: {
+          caregiver_coach?: boolean
           consent_acknowledged_at?: string | null
           created_at?: string
           id?: string
@@ -2218,6 +2331,7 @@ export type Database = {
           status?: string
         }
         Update: {
+          caregiver_coach?: boolean
           consent_acknowledged_at?: string | null
           created_at?: string
           id?: string
@@ -2234,6 +2348,7 @@ export type Database = {
       partner_invitations: {
         Row: {
           accepted_by: string | null
+          caregiver_coach: boolean
           created_at: string
           expires_at: string
           id: string
@@ -2246,6 +2361,7 @@ export type Database = {
         }
         Insert: {
           accepted_by?: string | null
+          caregiver_coach?: boolean
           created_at?: string
           expires_at?: string
           id?: string
@@ -2258,6 +2374,7 @@ export type Database = {
         }
         Update: {
           accepted_by?: string | null
+          caregiver_coach?: boolean
           created_at?: string
           expires_at?: string
           id?: string
@@ -3423,6 +3540,11 @@ export type Database = {
       delete_user_account: { Args: never; Returns: undefined }
       get_allergens: { Args: { _child_id: string }; Returns: Json }
       get_child_profile: { Args: { _child_id: string }; Returns: Json }
+      get_family_display_names: {
+        Args: { _ids: string[] }
+        Returns: { display_name: string | null; id: string; role: string }[]
+      }
+      get_food_avoidances: { Args: { _child_id: string }; Returns: Json }
       get_growth: {
         Args: { _child_id: string }
         Returns: {
