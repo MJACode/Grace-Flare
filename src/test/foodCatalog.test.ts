@@ -98,6 +98,17 @@ describe("food catalog: content invariants", () => {
     },
   );
 
+  // Founder-approved 2026-12-06: baby-led 12+ flattens firm beans, so it carries
+  // the age-4 line. Spoon-fed 12+ is "lightly mashed" and wasn't changed.
+  it.each(["black-beans", "kidney-beans", "white-beans"])(
+    "%s says 'until at least age 4' where its baby-led 12+ prep flattens firm beans",
+    (slug) => {
+      const prep = FOOD_BY_SLUG.get(slug)!.prep.blw["12+"];
+      expect(prep).toMatch(/\bflatten/i);
+      expect(prep).toContain("until at least age 4");
+    },
+  );
+
   it("prep never names an allergen the food isn't tagged with", () => {
     // Reviewer rule: prep is shown verbatim whatever the leave-out list is,
     // so it may not steer a family toward another allergen ("spread on toast").
@@ -142,11 +153,16 @@ const SHAPE_WORDS: Record<ServeShape, RegExp> = {
   quartered: /\bquarter/i,
   flattened: /\bflatten|\bsquash(?:ed)? (?:each|if)|\blightly squashed\b|\bsquash each/i,
   "pre-loaded-spoon": /\bpre-?load|\bstay on a spoon\b/i,
-  "thin-spread": /\bspread|\bgrated?\b|\bshred(?:ded)?\b|\bdrizzle/i,
-  ground: /\bground\b|\bgrind|\bflour\b|\bcrumbl|\bminc|\bflake|\bshred|\bfinely chop|\bchop (?:it )?finely/i,
+  "thin-spread": /\bspread|\bdrizzle/i,
+  grated: /\bgrat|\bshred/i,
+  "finely-chopped": /\bchop|\bminc/i,
+  crumbles: /\bcrumbl|\bminc/i,
+  shreds: /\bshred/i,
+  flakes: /\bflake/i,
+  powder: /\bground\b|\bflour\b|\bpowder/i,
   spear: /\bspears?\b|\bstrips?\b|\bsticks?\b|\bwedges?\b|\blogs?\b|\bhandle\b|\bfinger-length\b|\blarge (?:soft )?florets\b|\bwhole (?:green beans|okra)\b/i,
   "palm-chunk":
-    /\blarge (?:soft )?(?:pieces?|chunks?|clumps?|flakes?|shapes?)\b|\bpalm|\bclumps?\b|\bballs?\b|\blogs?\b|\bbundles?\b|\bheads?\b|\bwhole\b/i,
+    /\blarge (?:soft )?(?:pieces?|chunks?|clumps?|flakes?|shapes?)\b|\bpalm|\bclumps?\b|\bballs?\b|\blogs?\b|\bbundles?\b|\bheads?\b|\bwhole\b|\bpatty\b|\bflorets?\b/i,
   mash:
     /\bmash|\bpur[ée]e|\bblend|\bporridge|\bsmooth\b|\bscoop|\bspoon\b|\bstir|\blumpy|\btexture|\bdal\b|\bcongee|\bcreamy|\bdip\b|\b(?:yogurt|cottage cheese|ricotta|silken tofu|lentils|quinoa|couscous|rice|barley|polenta)\b/i,
   "bite-size": /\bpieces?\b|\bcubes?\b|\bbite|\bsquares?\b|\bchop(?:ped)?\b|\bslices?\b|\bsliced\b|\btorn\b|\btear\b|\bcurds?\b|\bballs?\b|\bflorets?\b|\bsmall pasta\b/i,
@@ -177,9 +193,10 @@ const SHOWN_BANDS = FOOD_CATALOG.flatMap((f) =>
 );
 
 describe("food catalog: serving shapes", () => {
-  it("has exactly the 9 shapes the illustrations cover", () => {
+  it("has exactly the 14 shapes the illustrations cover", () => {
     expect([...SERVE_SHAPES]).toEqual([
-      "spear", "mash", "pre-loaded-spoon", "ground", "thin-spread", "flattened", "quartered", "bite-size", "palm-chunk",
+      "spear", "mash", "pre-loaded-spoon", "finely-chopped", "crumbles", "shreds", "flakes", "powder",
+      "thin-spread", "grated", "flattened", "quartered", "bite-size", "palm-chunk",
     ]);
   });
 
@@ -191,6 +208,15 @@ describe("food catalog: serving shapes", () => {
       if (!/\bsoft|\bsquish|\btender\b|\bspongy\b/i.test(positivePrep(f.prep[m][b]))) notSoft.push(`${f.slug} ${m} ${b}`);
     }
     expect(notSoft).toEqual([]);
+  });
+
+  it("flakes (the only caption about bones) is only drawn for fish", () => {
+    // 2026-12-06 founder bug: spinach showed the old "ground" caption about bones.
+    const notFish: string[] = [];
+    for (const [f, m, b] of SHOWN_BANDS) {
+      if (f.shapes[m][b] === "flakes" && !f.allergens.includes("fish")) notFish.push(`${f.slug} ${m} ${b}`);
+    }
+    expect(notFish).toEqual([]);
   });
 
   it("baby-led 6-8 is never drawn as bite-size", () => {
@@ -246,7 +272,7 @@ describe("food catalog: serving shapes", () => {
       if (f.minAgeMonths > 8) continue;
       expect({ slug: f.slug, shape: f.shapes.traditional["6-8"] }).toEqual({
         slug: f.slug,
-        shape: expect.stringMatching(/^(?:mash|ground|pre-loaded-spoon)$/),
+        shape: expect.stringMatching(/^(?:mash|powder|pre-loaded-spoon)$/),
       });
     }
   });
