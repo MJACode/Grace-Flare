@@ -1,11 +1,57 @@
 import { useRef, useState } from "react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ImagePlus, MessageSquareHeart, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
+
+const BUCKET = "feedback-screenshots";
+const MAX_SCREENSHOT_BYTES = 5 * 1024 * 1024;
+
+const EXT_BY_MIME: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/webp": "webp",
+  "image/heic": "heic",
+  "image/heif": "heif",
+  "image/gif": "gif",
+};
+const MIME_BY_EXT: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  heic: "image/heic",
+  heif: "image/heif",
+  gif: "image/gif",
+};
+const SCREENSHOT_ACCEPT = [...Object.keys(EXT_BY_MIME), ".heic", ".heif"].join(",");
+
+const SCREENSHOT_TOO_LARGE =
+  "That screenshot is over 5 MB. Try a smaller one, or send your feedback without it.";
+const SCREENSHOT_WRONG_TYPE =
+  "That file isn't a supported image. Choose a PNG, JPEG, WebP, HEIC or GIF, or send your feedback without it.";
+const FEEDBACK_SENT_WITHOUT_SCREENSHOT =
+  "Thanks, your feedback was sent. We couldn't attach the screenshot, so it went without it.";
+const FEEDBACK_SEND_FAILED =
+  "Your feedback didn't send. Check your connection and tap Send Feedback to try again.";
+
+function fileExtension(name: string): string | null {
+  const dot = name.lastIndexOf(".");
+  if (dot <= 0) return null;
+  const ext = name.slice(dot + 1).toLowerCase();
+  return /^[a-z0-9]{1,5}$/.test(ext) ? ext : null;
+}
+
+// iOS WebViews can report an empty type for HEIC picks, so fall back to the extension.
+function screenshotMime(file: File): string | null {
+  const type = file.type.toLowerCase();
+  if (type) return EXT_BY_MIME[type] ? type : null;
+  const ext = fileExtension(file.name);
+  return ext ? MIME_BY_EXT[ext] ?? null : null;
+}
 
 export function FeedbackDialog() {
   const { user } = useAuth();
@@ -19,14 +65,17 @@ export function FeedbackDialog() {
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      toast.error("Please select an image file.");
+    if (!screenshotMime(file)) {
+      toast.error(SCREENSHOT_WRONG_TYPE);
+      e.target.value = "";
       return;
     }
-    if (file.size > 5 * 1024 * 1024) {
-      toast.error("Screenshot must be under 5 MB.");
+    if (file.size > MAX_SCREENSHOT_BYTES) {
+      toast.error(SCREENSHOT_TOO_LARGE);
+      e.target.value = "";
       return;
     }
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
     setScreenshot(file);
     setPreviewUrl(URL.createObjectURL(file));
   };
@@ -38,41 +87,69 @@ export function FeedbackDialog() {
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
+  const removeOrphanedScreenshot = async (path: string) => {
+    try {
+      const { error } = await supabase.storage.from(BUCKET).remove([path]);
+      if (error) console.error("Failed to remove orphaned feedback screenshot", error);
+    } catch (err) {
+      console.error("Failed to remove orphaned feedback screenshot", err);
+    }
+  };
+
   const handleSubmit = async () => {
     if (!message.trim() || !user) return;
     setSending(true);
 
-    let screenshotUrl: string | null = null;
+    let screenshotPath: string | null = null;
+    let screenshotDropped = false;
 
-    if (screenshot) {
-      const ext = screenshot.name.split(".").pop() ?? "png";
-      const path = `${user.id}/${Date.now()}.${ext}`;
-      const { error: uploadError } = await supabase.storage
-        .from("feedback-screenshots")
-        .upload(path, screenshot, { contentType: screenshot.type, upsert: false });
-
-      if (uploadError) {
-        toast.error("Failed to upload screenshot. Sending feedback without it.");
-      } else {
-        const { data } = supabase.storage.from("feedback-screenshots").getPublicUrl(path);
-        screenshotUrl = data.publicUrl;
+    try {
+      if (screenshot) {
+        const mime = screenshotMime(screenshot) ?? "image/png";
+        const ext = fileExtension(screenshot.name) ?? EXT_BY_MIME[mime];
+        const path = `${user.id}/${Date.now()}.${ext}`;
+        try {
+          const { error: uploadError } = await supabase.storage
+            .from(BUCKET)
+            .upload(path, screenshot, { contentType: mime, upsert: false });
+          if (uploadError) {
+            console.error("Feedback screenshot upload failed", uploadError);
+            screenshotDropped = true;
+          } else {
+            screenshotPath = path;
+          }
+        } catch (err) {
+          console.error("Feedback screenshot upload failed", err);
+          screenshotDropped = true;
+        }
       }
-    }
 
-    const { error } = await supabase.from("feedback").insert({
-      user_id: user.id,
-      message: message.trim(),
-      ...(screenshotUrl ? { screenshot_url: screenshotUrl } : {}),
-    });
+      const { error } = await supabase.from("feedback").insert({
+        user_id: user.id,
+        message: message.trim(),
+        screenshot_path: screenshotPath,
+      });
 
-    setSending(false);
-
-    if (error) {
-      toast.error("Failed to send feedback");
+      if (error) {
+        console.error("Feedback insert failed", error);
+        if (screenshotPath) await removeOrphanedScreenshot(screenshotPath);
+        toast.error(FEEDBACK_SEND_FAILED);
+        return;
+      }
+    } catch (err) {
+      console.error("Feedback send failed", err);
+      if (screenshotPath) await removeOrphanedScreenshot(screenshotPath);
+      toast.error(FEEDBACK_SEND_FAILED);
       return;
+    } finally {
+      setSending(false);
     }
 
-    toast.success("Thank you for your feedback! 💛");
+    if (screenshotDropped) {
+      toast.success(FEEDBACK_SENT_WITHOUT_SCREENSHOT);
+    } else {
+      toast.success("Thank you for your feedback! 💛");
+    }
     setMessage("");
     removeScreenshot();
     setOpen(false);
@@ -81,7 +158,7 @@ export function FeedbackDialog() {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="outline" className="w-full gap-2">
+        <Button variant="outline" className="w-full gap-2 min-h-[48px]">
           <MessageSquareHeart className="w-4 h-4" /> Share Feedback
         </Button>
       </DialogTrigger>
@@ -89,9 +166,9 @@ export function FeedbackDialog() {
         <DialogHeader>
           <DialogTitle>Share Your Feedback</DialogTitle>
         </DialogHeader>
-        <p className="text-sm text-muted-foreground">
+        <DialogDescription>
           Tell us what you love, what's confusing, or what you'd like to see next.
-        </p>
+        </DialogDescription>
         <Textarea
           placeholder="Your feedback..."
           value={message}
@@ -104,7 +181,7 @@ export function FeedbackDialog() {
         <input
           ref={fileInputRef}
           type="file"
-          accept="image/*"
+          accept={SCREENSHOT_ACCEPT}
           className="hidden"
           onChange={handleFileChange}
         />
@@ -114,24 +191,26 @@ export function FeedbackDialog() {
             <button
               type="button"
               onClick={removeScreenshot}
-              className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-background/80 flex items-center justify-center hover:bg-background transition-colors"
+              className="touch-target absolute top-0 right-0 flex items-center justify-center"
               aria-label="Remove screenshot"
             >
-              <X className="w-3.5 h-3.5" />
+              <span className="w-7 h-7 rounded-full bg-background/80 flex items-center justify-center hover:bg-background transition-colors">
+                <X className="w-4 h-4" />
+              </span>
             </button>
           </div>
         ) : (
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors py-1"
+            className="touch-target flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
           >
             <ImagePlus className="w-4 h-4" />
             Attach a screenshot (optional)
           </button>
         )}
 
-        <Button onClick={handleSubmit} disabled={!message.trim() || sending} className="w-full">
+        <Button onClick={handleSubmit} disabled={!message.trim() || sending} className="w-full min-h-[48px]">
           {sending ? "Sending..." : "Send Feedback"}
         </Button>
       </DialogContent>
