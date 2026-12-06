@@ -112,8 +112,8 @@ export default function ProfilePage() {
     if (!user) return;
     setDeletingAccount(true);
     try {
-      // Goes through the delete-account edge function so Storage objects in
-      // feedback-screenshots/{uid}/* and milestone-photos/{uid}/* are
+      // Goes through the delete-account edge function so the user's objects in
+      // every bucket listed in supabase/functions/_shared/storagePurge.ts are
       // purged via the Storage admin API before the DB rows are removed —
       // direct DELETE FROM storage.objects is blocked by the project's
       // protect_delete() trigger.
