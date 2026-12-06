@@ -3,15 +3,13 @@
 --
 -- Why this exists: 20260407000003_feedback_screenshots.sql is recorded in
 -- supabase_migrations.schema_migrations, but none of its objects exist on
--- live (no bucket, no INSERT policy, no feedback.screenshot_url column). Every
--- schema_migrations row before 20260502010000 has statements = NULL: those
--- early versions were stamped into the history table (CLI `migration repair`
--- style), not executed. 20260416000000's SELECT policy survives only because
--- that file was run by hand. So FeedbackDialog's upload has 403'd since April
--- (no bucket, no INSERT policy) and its insert of screenshot_url would 400.
+-- live (no bucket, no INSERT policy, no feedback.screenshot_url column); why it
+-- never took effect is unknown. Only 20260416000000's SELECT policy exists.
+-- So FeedbackDialog's upload has failed since April (no bucket, no INSERT
+-- policy) and its insert of screenshot_url would 400.
 -- This file is applied by the CI `migrate` job (Management API, as postgres),
--- which records statements and runs the SQL; it asserts its own objects at
--- the end so a partial apply fails loudly instead of being stamped.
+-- which runs the SQL and records (version, name) in one transaction; it
+-- asserts its own objects at the end so a partial apply fails loudly.
 --
 -- Hosted-project permissions checked on live 2026-12-06 (read-only):
 --   * postgres has INSERT/UPDATE on storage.buckets and BYPASSRLS.

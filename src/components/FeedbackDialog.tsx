@@ -127,7 +127,9 @@ export function FeedbackDialog() {
       const { error } = await supabase.from("feedback").insert({
         user_id: user.id,
         message: message.trim(),
-        screenshot_path: screenshotPath,
+        // Only send the column when there is a path, so text-only feedback
+        // keeps working even if the migration adding it hasn't applied yet.
+        ...(screenshotPath ? { screenshot_path: screenshotPath } : {}),
       });
 
       if (error) {

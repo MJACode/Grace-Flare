@@ -76,7 +76,7 @@ describe("FeedbackDialog", () => {
     send();
     await waitFor(() => expect(h.insert).toHaveBeenCalledTimes(1));
     expect(h.upload).not.toHaveBeenCalled();
-    expect(h.insert).toHaveBeenCalledWith({ user_id: "user-1", message: "Love it", screenshot_path: null });
+    expect(h.insert).toHaveBeenCalledWith({ user_id: "user-1", message: "Love it" });
   });
 
   it("accepts exactly 5 MB", () => {
@@ -145,7 +145,7 @@ describe("FeedbackDialog", () => {
     send();
 
     await waitFor(() => expect(h.insert).toHaveBeenCalledTimes(1));
-    expect(h.insert).toHaveBeenCalledWith({ user_id: "user-1", message: "Love it", screenshot_path: null });
+    expect(h.insert).toHaveBeenCalledWith({ user_id: "user-1", message: "Love it" });
     expect(h.remove).not.toHaveBeenCalled();
     expect(h.toastSuccess).toHaveBeenCalledWith(
       "Thanks, your feedback was sent. We couldn't attach the screenshot, so it went without it.",
