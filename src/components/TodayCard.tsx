@@ -16,11 +16,13 @@ import {
   signsPromoMode,
   signsSlotEligible,
   SIGNS_NUDGE_SNOOZE_DAYS,
+  SIGNS_PROGRAM_ENABLED,
 } from "@/lib/signsPromo";
 import { resolveTrackingSchedule, trackingDayKey } from "@/lib/trackingDay";
 import { useSignProgress } from "@/hooks/useSignProgress";
 import { useSignPractice } from "@/hooks/useSignPractice";
 import { useTrackingNow } from "@/hooks/useTrackingNow";
+import { FEEDING_ALLERGENS_PATH } from "@/lib/feedingRoutes";
 import { useAllergens, useAllergenIntroductions } from "@/hooks/useAllergenData";
 import {
   dueMaintenanceAllergenNames,
@@ -65,7 +67,12 @@ export function TodayCard({
   const todayKey = trackingDayKey(now, schedule) ?? format(now, "yyyy-MM-dd");
   // The sign slot rides on the "What to Expect" Customize-Home toggle: hiding
   // that section hides the card's promo with it.
-  const signsChildId = signsSlotEligible({ child: activeChild, hostVisible: showWhatToExpect, now })
+  const signsChildId = signsSlotEligible({
+    child: activeChild,
+    hostVisible: showWhatToExpect,
+    now,
+    programEnabled: SIGNS_PROGRAM_ENABLED,
+  })
     ? activeChild?.id
     : undefined;
   const signProgress = useSignProgress(signsChildId);
@@ -94,6 +101,7 @@ export function TodayCard({
     child: activeChild,
     hostVisible: showWhatToExpect,
     now,
+    programEnabled: SIGNS_PROGRAM_ENABLED,
     schedule,
     homeQuickTiles: prefs.homeQuickTiles,
     promoDismissed: prefs.signsPromoDismissed,
@@ -214,7 +222,7 @@ export function TodayCard({
 }
 
 const SIGNS_PATH = "/dashboard/signs";
-const ALLERGENS_PATH = "/dashboard/feeding?tab=allergens";
+const ALLERGENS_PATH = FEEDING_ALLERGENS_PATH;
 
 interface SignsSlotBlockProps {
   divider: boolean;

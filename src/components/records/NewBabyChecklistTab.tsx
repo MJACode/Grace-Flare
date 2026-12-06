@@ -164,11 +164,11 @@ export function NewBabyChecklistTab({ childId, parentId, childName, childDob }: 
                 <Icon className={`w-5 h-5 mt-0.5 shrink-0 ${iconColorClass}`} />
                 <div className="flex-1 min-w-0 space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide ${badgeClass}`}>
+                    <span className={`inline-block px-2 py-0.5 rounded-full label-caps font-bold ${badgeClass}`}>
                       {isComplete ? "Done" : styles.label}
                     </span>
                     {item.deadline && !isComplete && (
-                      <span className="text-[11px] text-muted-foreground">
+                      <span className="text-xs text-muted-foreground">
                         by {format(item.deadline, "MMM d")}
                       </span>
                     )}
@@ -235,7 +235,7 @@ export function NewBabyChecklistTab({ childId, parentId, childName, childDob }: 
                   </Button>
                 </div>
               )}
-              <p className="text-[11px] text-muted-foreground">Status: {STATUS_LABELS[status]}</p>
+              <p className="text-xs text-muted-foreground">Status: {STATUS_LABELS[status]}</p>
             </CardContent>
           </Card>
         );

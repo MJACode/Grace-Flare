@@ -21,6 +21,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { bearerMatchesSecret } from "../_shared/serviceRoleAuth.ts";
 import { purgeUserStorage } from "../_shared/storagePurge.ts";
+import { inactiveWarningEmailHtml } from "../_shared/emailTemplates.ts";
 
 const INACTIVE_THRESHOLD_DAYS = 730; // 24 months
 const WARNING_GRACE_DAYS = 30;
@@ -40,32 +41,10 @@ function jsonResponse(body: unknown, status = 200) {
   });
 }
 
+// Branded HTML body (copy lives in _shared/emailTemplates.ts; keep it in
+// step with warningEmailText below).
 function warningEmailHtml(appUrl: string, deletionDate: string): string {
-  return `<!doctype html>
-<html><body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; color: #1a1a1a;">
-  <h1 style="font-size: 20px; margin: 0 0 16px;">Your Grace Flare account will be deleted in 30 days</h1>
-  <p style="font-size: 15px; line-height: 1.5; margin: 0 0 16px;">
-    You haven't signed in to Grace Flare in over 24 months. Per our Privacy
-    Policy, we delete inactive accounts to keep our data minimal.
-  </p>
-  <p style="font-size: 15px; line-height: 1.5; margin: 0 0 16px;">
-    <strong>Your account and all child records will be permanently deleted on ${deletionDate}.</strong>
-  </p>
-  <p style="font-size: 15px; line-height: 1.5; margin: 0 0 16px;">
-    To keep your account, just sign in any time before that date. No further
-    action is needed.
-  </p>
-  <p style="margin: 24px 0;">
-    <a href="${appUrl}/auth" style="display: inline-block; padding: 12px 20px; background: #2563eb; color: white; text-decoration: none; border-radius: 8px; font-weight: 600;">Sign in to keep my account</a>
-  </p>
-  <p style="font-size: 13px; color: #555; line-height: 1.5;">
-    Want to delete now or export your data first? Use the
-    <a href="${appUrl}/rights-request" style="color: #2563eb;">privacy request form</a>.
-  </p>
-  <p style="font-size: 12px; color: #888; margin-top: 32px;">
-    Grace Flare LLC — privacy questions: privacy@graceflare.com
-  </p>
-</body></html>`;
+  return inactiveWarningEmailHtml(appUrl, deletionDate);
 }
 
 function warningEmailText(appUrl: string, deletionDate: string): string {
@@ -92,6 +71,16 @@ async function sendWarningEmail(args: {
   const deletionDate = new Date(Date.now() + WARNING_GRACE_DAYS * 24 * 60 * 60 * 1000)
     .toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
 
+  // The layout throws on a non-http(s) APP_URL. Treat that like a send
+  // failure so one bad config can't abort the Stage 2 purges in this run.
+  let html: string;
+  try {
+    html = warningEmailHtml(args.appUrl, deletionDate);
+  } catch (err) {
+    console.error("inactive-warning email build failed", err instanceof Error ? err.message : "unknown");
+    return false;
+  }
+
   const resp = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
@@ -102,7 +91,7 @@ async function sendWarningEmail(args: {
       from: args.fromEmail,
       to: [args.toEmail],
       subject: "Your Grace Flare account will be deleted in 30 days",
-      html: warningEmailHtml(args.appUrl, deletionDate),
+      html,
       text: warningEmailText(args.appUrl, deletionDate),
     }),
   });

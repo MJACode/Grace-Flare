@@ -4,10 +4,7 @@ import { useAllergens, useAllergenIntroductions } from "@/hooks/useAllergenData"
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useChildren } from "@/hooks/useChildren";
-import {
-  assertCanWrite, useCurrentRoleQuery, ROLE_UNRESOLVED_MESSAGE, VIEW_ONLY_MESSAGE,
-} from "@/hooks/useCurrentRole";
-import { isRlsViewerDenied } from "@/lib/handleRlsError";
+import { assertCanWrite, useCurrentRoleQuery } from "@/hooks/useCurrentRole";
 import { parseChildDate } from "@/lib/childAge";
 import { MobileDateTimePicker } from "@/components/MobileDateTimePicker";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -28,49 +25,34 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AddChildDialog } from "@/components/AddChildDialog";
+import { GuidanceBlock } from "@/components/feeding/GuidanceBlock";
 import { toast } from "@/hooks/use-toast";
 import { format, formatDistanceToNow } from "date-fns";
 import {
   allergenEmoji, getAllergenStatus, getStatusConfig,
-  getDaysSinceLastExposure, canLogNextExposure, getNextExposureDate,
-  introStateAfterExposureRemoval,
+  introStateAfterExposureRemoval, clampExposureTime, nextExposureSlot, isSameCalendarDay,
+  SECOND_EXPOSURE_STEP_TITLE, SECOND_EXPOSURE_STEP_HELPER, isSecondExposureNudgeDue, secondExposureNudge, spokenAllergenName,
+  SAME_DAY_SECOND_EXPOSURE_TITLE, SAME_DAY_SECOND_EXPOSURE_DESCRIPTION,
+  SAME_DAY_SECOND_EXPOSURE_CONFIRM, SAME_DAY_SECOND_EXPOSURE_CANCEL,
+  recentOtherFirstExposure, spacingNoteText, SPACING_NOTE_TITLE, SPACING_NOTE_START, SPACING_NOTE_NOT_YET,
   severityConfig, type Severity, type AllergenStatus,
   exposureWatchEnd, isExposureInWatchWindow, exposureAwaitingReaction,
-  SYMPTOM_CHIPS, classifyReaction, resolveReactionSeverity, isReaction, type ReactionLevel,
+  SYMPTOM_CHIPS, classifyReaction, isReaction, type ReactionLevel,
   beforeYouStartFor, CALL_911, CALL_911_EPINEPHRINE, CALL_911_POSITIONING,
-  CALL_PEDIATRICIAN, CALL_PEDIATRICIAN_KEEP_WATCHING, SAVE_COPY, USUALLY_NOT_A_REACTION,
+  CALL_PEDIATRICIAN, CALL_PEDIATRICIAN_KEEP_WATCHING, USUALLY_NOT_A_REACTION,
   LATER_SAME_DAY, NEXT_FEW_DAYS, GUIDANCE_FOOTER,
-  FIRST_EXPOSURE_HELPER, WAIT_STEP_HELPER, startIntroToast,
+  FIRST_EXPOSURE_HELPER, startIntroToast,
   EMERGENCY_BANNER_TITLE, PEDIATRICIAN_BANNER_TITLE, ACTION_PLAN, REACTION_NOTED_DESCRIPTION,
   exposureLoggedToast, EXPOSURE_LOGGED_TOAST, REACTION_SAVED_TOAST, type GuidanceSection,
   isAwaitingSignOff, getMaintenanceState, maintenanceGuidance, maintenanceRemindersActive,
   sortDueIntroducedFirst,
 } from "@/services/allergenService";
+import {
+  ReactionHalfSavedError, StartExposureError, describeAllergenWriteError, describeStartExposureError,
+  saveAllergenExposure, startAllergenIntro, AllergenWriteError, type ReactionTarget, type SaveExposureInput,
+} from "@/services/allergenTrackerWrites";
 
 const REACTION_INPUT_HINT = "Pick how strong it is or what you see to save.";
-
-type GuidanceTone = "destructive" | "warning" | "muted";
-
-const GUIDANCE_TONE: Record<GuidanceTone, { box: string; title: string; followUp: string }> = {
-  destructive: { box: "bg-destructive/10 border-destructive/30", title: "text-destructive", followUp: "font-bold text-destructive" },
-  warning: { box: "bg-warning/10 border-warning/30", title: "text-warning", followUp: "font-semibold text-foreground" },
-  muted: { box: "bg-muted/60 border-border", title: "text-muted-foreground", followUp: "text-muted-foreground" },
-};
-
-function GuidanceBlock({ section, tone }: { section: GuidanceSection; tone: GuidanceTone }) {
-  const t = GUIDANCE_TONE[tone];
-  return (
-    <div className={cn("rounded-lg border p-3 space-y-2 text-left", t.box)}>
-      <p className={cn("text-sm font-bold", t.title)}>{section.title}</p>
-      <ul className="list-disc pl-4 space-y-1 text-sm text-foreground">
-        {section.items.map((item) => <li key={item}>{item}</li>)}
-      </ul>
-      {section.followUp?.map((line) => (
-        <p key={line} className={cn("text-sm", t.followUp)}>{line}</p>
-      ))}
-    </div>
-  );
-}
 
 function WatchForSection({ defaultOpen, children }: { defaultOpen: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(defaultOpen);
@@ -151,84 +133,6 @@ function ReactionBanner({ level }: { level: ReactionLevel }) {
   return null;
 }
 
-type ReactionTarget =
-  | { mode: "new_exposure"; introId: string; allergenId: string; exposureNum: number }
-  | {
-      mode: "existing_exposure";
-      introId: string;
-      exposureId: string;
-      exposureNum: number;
-      previousReactionObserved: boolean | null;
-    };
-
-type SaveExposureInput = {
-  target: ReactionTarget;
-  /** When a new exposure happened; ignored for a reaction on an existing one. */
-  at?: Date;
-  /** Earliest allowed time for `at` (the latest exposure already logged). */
-  notBefore?: Date;
-  severity: Severity;
-  symptoms: string[];
-  notes: string;
-};
-
-// Carries copy we wrote for the parent, so onError can show it verbatim
-// without ever passing raw PostgREST text through.
-class AllergenWriteError extends Error {}
-
-function describeAllergenWriteError(err: unknown, title: string): { title: string; description: string } {
-  if (err instanceof Error && (err.message === VIEW_ONLY_MESSAGE || err.message === ROLE_UNRESOLVED_MESSAGE)) {
-    return { title, description: err.message };
-  }
-  if (isRlsViewerDenied(err)) return { title, description: VIEW_ONLY_MESSAGE };
-  if (err instanceof AllergenWriteError) return { title, description: err.message };
-  return { title, description: "Nothing was saved. Check your connection and try again." };
-}
-
-const clampToNow = (d: Date) => {
-  const now = new Date();
-  return d.getTime() > now.getTime() ? now : d;
-};
-
-const clampPick = (d: Date, min?: Date) => {
-  const clamped = clampToNow(d);
-  return min && clamped.getTime() < min.getTime() ? min : clamped;
-};
-
-// The exposure row outlived a failed reaction insert. Carrying its id lets a
-// retry attach the reaction to it instead of inserting a duplicate exposure.
-class ReactionHalfSavedError extends AllergenWriteError {
-  constructor(readonly orphanExposureId: string) {
-    super(SAVE_COPY.reactionHalfSaved);
-  }
-}
-
-class StartExposureError extends Error {
-  constructor(readonly cause: unknown, readonly rolledBack: boolean) {
-    super("allergen exposure log insert failed");
-  }
-}
-
-function describeStartExposureError(err: unknown, allergenName?: string): { title: string; description: string } {
-  if ((err as { code?: string })?.code === "23505") {
-    return {
-      title: "Already started",
-      description: `${allergenName ?? "This allergen"} was already started on another device. We've refreshed it.`,
-    };
-  }
-  const title = "Couldn't log that exposure";
-  if (err instanceof Error && (err.message === VIEW_ONLY_MESSAGE || err.message === ROLE_UNRESOLVED_MESSAGE)) {
-    return { title, description: err.message };
-  }
-  if (isRlsViewerDenied(err) || (err instanceof StartExposureError && isRlsViewerDenied(err.cause))) {
-    return { title, description: VIEW_ONLY_MESSAGE };
-  }
-  if (err instanceof StartExposureError && !err.rolledBack) {
-    return { title, description: SAVE_COPY.startHalfSaved };
-  }
-  return { title, description: SAVE_COPY.startNotSaved };
-}
-
 export default function AllergenTracker() {
   const { user } = useAuth();
   const { activeChild } = useChildren();
@@ -260,6 +164,8 @@ export default function AllergenTracker() {
   // One time-picker dialog serves both the first exposure and a maintenance serving.
   const [timeDialog, setTimeDialog] = useState<"start" | "serving" | null>(null);
   const [pickedAt, setPickedAt] = useState<Date>(() => new Date());
+  const [spacingNote, setSpacingNote] = useState<string | null>(null);
+  const [sameDayConfirm, setSameDayConfirm] = useState<SaveExposureInput | null>(null);
   const [exposureAt, setExposureAt] = useState<Date>(() => new Date());
 
   // Queries
@@ -284,40 +190,7 @@ export default function AllergenTracker() {
   const startIntro = useMutation({
     mutationFn: async ({ allergenId, at }: { allergenId: string; at: Date }) => {
       assertCanWrite(roleResolved, role);
-
-      const loggedAt = clampToNow(at).toISOString();
-
-      const { data, error } = await supabase.from("allergen_introductions").insert({
-        allergen_id: allergenId,
-        child_id: activeChild!.id,
-        parent_id: user!.id,
-        status: "in_progress",
-        first_introduced_at: loggedAt,
-      }).select().single();
-      if (error) throw error;
-
-      // Written explicitly so a back-dated exposure's watch window starts at
-      // logged_at, never at insert time.
-      const exposure = {
-        logged_at: loggedAt,
-        observation_window_ends_at: exposureWatchEnd({ logged_at: loggedAt }).toISOString(),
-      };
-      const { error: logError } = await supabase.from("allergen_exposure_logs").insert({
-        allergen_id: allergenId,
-        allergen_introduction_id: data.id,
-        child_id: activeChild!.id,
-        parent_id: user!.id,
-        exposure_number: 1,
-        ...exposure,
-      });
-      if (logError) {
-        // An introduction with no exposure renders as In Progress with no way
-        // to log exposure #1, so undo it rather than leave it half-saved.
-        const { data: deleted, error: rollbackError } = await supabase
-          .from("allergen_introductions").delete().eq("id", data.id).select("id");
-        throw new StartExposureError(logError, !rollbackError && !!deleted?.length);
-      }
-      return { allergenId: data.allergen_id as string, exposure };
+      return startAllergenIntro({ childId: activeChild!.id, parentId: user!.id, allergenId, at });
     },
     onSuccess: ({ allergenId, exposure }) => {
       setTimeDialog(null);
@@ -351,83 +224,11 @@ export default function AllergenTracker() {
   // An expected child's date is in the future; a min after the max would lock the calendar.
   const startMinDate = childDob && childDob.getTime() <= Date.now() ? childDob : undefined;
 
-  // Reactions are SEPARATE rows from exposure logs (clean audit trail for the
-  // pediatrician export). Every reaction also moves the introduction to
-  // "reaction_observed" — that stored status is what the export reads.
+  // Reactions are separate rows from exposure logs; see saveAllergenExposure.
   const saveExposure = useMutation({
-    mutationFn: async ({ target, at, notBefore, severity: rawSeverity, symptoms, notes }: SaveExposureInput) => {
+    mutationFn: async (input: SaveExposureInput) => {
       assertCanWrite(roleResolved, role);
-      const reacted = isReaction(rawSeverity, symptoms);
-      const severity = resolveReactionSeverity(rawSeverity, symptoms);
-      let newExposure: { exposure_number: number; logged_at: string; observation_window_ends_at: string } | null = null;
-
-      let exposureId: string;
-      if (target.mode === "existing_exposure") {
-        const { data, error } = await supabase
-          .from("allergen_exposure_logs")
-          .update({ reaction_observed: true })
-          .eq("id", target.exposureId)
-          .select("id");
-        if (error) throw error;
-        if (!data?.length) throw new AllergenWriteError(SAVE_COPY.exposureGone);
-        exposureId = target.exposureId;
-      } else {
-        // Written explicitly so a back-dated exposure's watch window starts at
-        // logged_at, never at insert time.
-        const loggedAt = clampPick(at ?? new Date(), notBefore).toISOString();
-        newExposure = {
-          exposure_number: target.exposureNum,
-          logged_at: loggedAt,
-          observation_window_ends_at: exposureWatchEnd({ logged_at: loggedAt }).toISOString(),
-        };
-        const { data, error } = await supabase.from("allergen_exposure_logs").insert({
-          allergen_id: target.allergenId,
-          allergen_introduction_id: target.introId,
-          child_id: activeChild!.id,
-          parent_id: user!.id,
-          ...newExposure,
-          reaction_observed: reacted,
-        }).select("id").single();
-        if (error) throw error;
-        exposureId = data.id;
-      }
-
-      if (reacted) {
-        const { error: rxError } = await supabase.from("allergen_reactions").insert({
-          exposure_log_id: exposureId,
-          child_id: activeChild!.id,
-          parent_id: user!.id,
-          severity,
-          symptoms,
-          parent_description: notes, // verbatim — never summarize
-          ...(newExposure ? { observed_at: newExposure.logged_at } : {}),
-        });
-        if (rxError) {
-          // An RLS-blocked rollback returns zero rows and no error, so a missing
-          // row counts as a failed rollback too.
-          const { data: rolledBack, error: rollbackError } = target.mode === "existing_exposure"
-            ? await supabase.from("allergen_exposure_logs")
-                .update({ reaction_observed: target.previousReactionObserved }).eq("id", exposureId).select("id")
-            : await supabase.from("allergen_exposure_logs").delete().eq("id", exposureId).select("id");
-          if (rollbackError || !rolledBack?.length) throw new ReactionHalfSavedError(exposureId);
-          throw new AllergenWriteError(SAVE_COPY.reactionNotSaved);
-        }
-      }
-
-      // Only a reaction moves the stored status. A clean exposure never
-      // completes the intro: that takes the parent's explicit sign-off.
-      // The exposure is already saved, so a failed status write is a warning,
-      // not an error — throwing would invite a retry that duplicates the log.
-      let warning: string | null = null;
-      if (reacted) {
-        const { data, error } = await supabase
-          .from("allergen_introductions")
-          .update({ status: "reaction_observed", completed_at: null })
-          .eq("id", target.introId)
-          .select("id");
-        if (error || !data?.length) warning = SAVE_COPY.reactionStatusStale;
-      }
-      return { level: classifyReaction(symptoms, severity), reacted, warning, newExposure };
+      return saveAllergenExposure({ childId: activeChild!.id, parentId: user!.id }, input);
     },
     onSuccess: ({ level, reacted, warning, newExposure }) => {
       closeReactionDialog();
@@ -668,9 +469,6 @@ export default function AllergenTracker() {
     const statusCfg = getStatusConfig(status, { awaitingSignOff });
     const sortedExposures = [...exposures].sort((a, b) => a.exposure_number - b.exposure_number);
     const lastExposure = sortedExposures[sortedExposures.length - 1];
-    const canLogNext = canLogNextExposure(exposures);
-    const nextDate = getNextExposureDate(exposures);
-    const daysSince = getDaysSinceLastExposure(exposures);
     const allergenReactions = reactions?.filter((r) =>
       exposures.some((e) => e.id === r.exposure_log_id)
     ) ?? [];
@@ -684,13 +482,25 @@ export default function AllergenTracker() {
       : null;
     const signOffNeedsPediatrician = isHighRisk || (reactions?.length ?? 0) > 0;
     const maintenance = getMaintenanceState(intro, selectedAllergen.slug, now);
-    const nextExposureNum = Math.max(0, ...exposures.map((e) => e.exposure_number)) + 1;
-    // A new exposure or serving can't be back-dated before the latest one
-    // already logged (so a serving can't predate exposure #2; it can still
-    // fall between exposure #2 and the sign-off).
-    const latestExposureAt = exposures.length
-      ? new Date(Math.max(...exposures.map((e) => new Date(e.logged_at).getTime())))
-      : startMinDate;
+    const slot = nextExposureSlot(exposures);
+    const nextExposureNum = slot.exposureNumber;
+    const latestExposureAt = slot.notBefore ?? startMinDate;
+    const showSecondExposureNudge = canWrite && status === "in_progress" && sortedExposures.length === 1
+      && !!firstExposure && isSecondExposureNudgeDue(firstExposure.logged_at, now);
+    const onStartTap = () => {
+      const recent = recentOtherFirstExposure(introductions ?? [], selectedAllergen.id, new Date());
+      const otherName = recent && allergens?.find((a) => a.id === recent.allergenId)?.name;
+      if (recent && otherName) setSpacingNote(spacingNoteText(otherName, recent.loggedAt, new Date()));
+      else openStartDialog();
+    };
+    // Same-day #2 asks first; a reaction is never held behind a question.
+    const saveOrConfirm = (input: SaveExposureInput) => {
+      const needsConfirm = input.target.mode === "new_exposure" && input.target.exposureNum === 2
+        && !isReaction(input.severity, input.symptoms) && !!firstExposure
+        && isSameCalendarDay(clampExposureTime(input.at ?? new Date(), input.notBefore), firstExposure.logged_at);
+      if (needsConfirm) setSameDayConfirm(input);
+      else submitSave(input);
+    };
     const newExposureTarget = (exposureNum: number): ReactionTarget | null => intro
       ? { mode: "new_exposure", introId: intro.id, allergenId: selectedAllergen.id, exposureNum }
       : null;
@@ -813,7 +623,7 @@ export default function AllergenTracker() {
             </CardContent>
           </Card>
 
-          {/* Step 2: 3-Day Wait */}
+          {/* Step 2: Offer it again */}
           <Card className={cn("border-0 transition-all",
             sortedExposures.length === 1 ? "bg-warning/10 ring-1 ring-warning/30" :
             sortedExposures.length >= 2 ? "bg-success/10" : "bg-secondary"
@@ -827,21 +637,12 @@ export default function AllergenTracker() {
                   {sortedExposures.length >= 2 ? <Check className="w-4 h-4" /> : <Timer className="w-4 h-4" />}
                 </div>
                 <div className="flex-1">
-                  <p className="text-sm font-bold">Wait 3 Days</p>
-                  <p className="text-xs text-muted-foreground">{WAIT_STEP_HELPER}</p>
-                  {sortedExposures.length === 1 && nextDate && (
-                    <div className="mt-2">
-                      {canLogNext ? (
-                        <Badge className="bg-success/15 text-success text-xs">✅ 3-day wait complete — ready for next exposure</Badge>
-                      ) : (
-                        <div className="space-y-1.5">
-                          <Badge className="bg-warning/15 text-warning text-xs">
-                            <Clock className="w-3 h-3 mr-1" />
-                            Wait until {format(nextDate, "MMM d")} ({3 - (daysSince ?? 0)} days remaining)
-                          </Badge>
-                        </div>
-                      )}
-                    </div>
+                  <p className="text-sm font-bold">{SECOND_EXPOSURE_STEP_TITLE}</p>
+                  <p className="text-xs text-muted-foreground">{SECOND_EXPOSURE_STEP_HELPER}</p>
+                  {showSecondExposureNudge && (
+                    <p className="text-sm font-semibold text-foreground mt-2">
+                      {secondExposureNudge(spokenAllergenName(selectedAllergen.name))}
+                    </p>
                   )}
                   <WatchForSection key={selectedAllergen.id} defaultOpen={false}>
                     <GuidanceBlock section={NEXT_FEW_DAYS} tone="warning" />
@@ -906,7 +707,7 @@ export default function AllergenTracker() {
                     {status === "introduced" ? `${selectedAllergen.name} is now part of ${activeChild.name}'s diet.` :
                      status === "reaction_noted" ? REACTION_NOTED_DESCRIPTION :
                      awaitingSignOff ? "Two reaction-free tastes are logged." :
-                     "Log the second exposure after the wait."}
+                     "Log the second exposure when you offer it again."}
                   </p>
                   {status === "introduced" && logReactionButton}
                 </div>
@@ -919,14 +720,14 @@ export default function AllergenTracker() {
         {status === "not_started" && canWrite && (
           <Button
             className="w-full touch-target h-14 text-base font-bold gap-2 bg-feeding hover:bg-feeding/90"
-            onClick={openStartDialog}
+            onClick={onStartTap}
             disabled={startIntro.isPending}
           >
             <Play className="w-5 h-5" /> Start First Exposure
           </Button>
         )}
 
-        {status === "in_progress" && sortedExposures.length === 1 && canLogNext && canWrite && intro && (
+        {status === "in_progress" && sortedExposures.length === 1 && canWrite && intro && (
           <Button
             className="w-full touch-target h-14 text-base font-bold gap-2 bg-warning hover:bg-warning/90 text-warning-foreground"
             onClick={() => {
@@ -1094,7 +895,7 @@ export default function AllergenTracker() {
                 <div className="space-y-4 text-left">
                   <MobileDateTimePicker
                     value={pickedAt}
-                    onChange={(d) => setPickedAt(clampPick(d, latestExposureAt))}
+                    onChange={(d) => setPickedAt(clampExposureTime(d, latestExposureAt))}
                     maxDate={new Date()}
                     minDate={latestExposureAt}
                     label={`When did ${activeChild.name} have it?`}
@@ -1141,7 +942,7 @@ export default function AllergenTracker() {
                 <DialogHeader className="text-left">
                   <DialogTitle className="font-display text-lg">Before you offer {selectedAllergen.name}</DialogTitle>
                   <DialogDescription>
-                    This starts the 2-hour watch and the 3-day wait for {activeChild.name}.
+                    This starts the 2-hour watch for {activeChild.name}.
                   </DialogDescription>
                 </DialogHeader>
                 <div className="space-y-4 text-left">
@@ -1160,7 +961,7 @@ export default function AllergenTracker() {
                   <div className="space-y-1">
                     <MobileDateTimePicker
                       value={pickedAt}
-                      onChange={(d) => setPickedAt(clampPick(d, startMinDate))}
+                      onChange={(d) => setPickedAt(clampExposureTime(d, startMinDate))}
                       maxDate={new Date()}
                       minDate={startMinDate}
                       label="When did you offer it?"
@@ -1208,7 +1009,7 @@ export default function AllergenTracker() {
               {reactionTarget?.mode === "new_exposure" && (
                 <MobileDateTimePicker
                   value={exposureAt}
-                  onChange={(d) => setExposureAt(clampPick(d, latestExposureAt))}
+                  onChange={(d) => setExposureAt(clampExposureTime(d, latestExposureAt))}
                   maxDate={new Date()}
                   minDate={latestExposureAt}
                   label="When?"
@@ -1302,7 +1103,7 @@ export default function AllergenTracker() {
               )}
               <Button
                 className="w-full touch-target h-12 text-base font-bold"
-                onClick={() => reactionTarget && submitSave({
+                onClick={() => reactionTarget && saveOrConfirm({
                   target: reactionTarget, at: exposureAt, notBefore: latestExposureAt,
                   severity, symptoms, notes: reactionNotes,
                 })}
@@ -1315,6 +1116,49 @@ export default function AllergenTracker() {
             </div>
           </DialogContent>
         </Dialog>
+
+        <AlertDialog open={sameDayConfirm !== null} onOpenChange={(open) => { if (!open) setSameDayConfirm(null); }}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle className="font-display">{SAME_DAY_SECOND_EXPOSURE_TITLE}</AlertDialogTitle>
+              <AlertDialogDescription>{SAME_DAY_SECOND_EXPOSURE_DESCRIPTION}</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel className="touch-target">{SAME_DAY_SECOND_EXPOSURE_CANCEL}</AlertDialogCancel>
+              <AlertDialogAction
+                className="touch-target"
+                onClick={() => {
+                  const input = sameDayConfirm;
+                  setSameDayConfirm(null);
+                  if (input) submitSave(input);
+                }}
+              >
+                {SAME_DAY_SECOND_EXPOSURE_CONFIRM}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        <AlertDialog open={spacingNote !== null} onOpenChange={(open) => { if (!open) setSpacingNote(null); }}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle className="font-display">{SPACING_NOTE_TITLE}</AlertDialogTitle>
+              <AlertDialogDescription>{spacingNote}</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel className="touch-target">{SPACING_NOTE_NOT_YET}</AlertDialogCancel>
+              <AlertDialogAction
+                className="touch-target"
+                onClick={() => {
+                  setSpacingNote(null);
+                  openStartDialog();
+                }}
+              >
+                {SPACING_NOTE_START}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
 
         {/* Undo the most recent exposure, keeping the rest of the protocol */}
         <AlertDialog open={undoExposureOpen} onOpenChange={setUndoExposureOpen}>
@@ -1401,7 +1245,7 @@ export default function AllergenTracker() {
           <div className="flex items-center justify-between">
             <div>
               <p className="font-bold text-sm">{introducedCount} of {totalAllergens} introduced</p>
-              <p className="text-[10px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 {inProgressCount > 0 && `${inProgressCount} in progress`}
                 {inProgressCount > 0 && reactionCount > 0 && " · "}
                 {reactionCount > 0 && `${reactionCount} with reactions`}
@@ -1419,7 +1263,7 @@ export default function AllergenTracker() {
           const cfg = getStatusConfig(s);
           const count = allergens?.filter((a) => getAllergenStatus(getIntro(a.id)) === s).length ?? 0;
           return (
-            <Badge key={s} variant="outline" className={cn("text-[10px] gap-1", count === 0 && "opacity-40")}>
+            <Badge key={s} variant="outline" className={cn("gap-1", count === 0 && "opacity-40")}>
               <span className={cn("w-2 h-2 rounded-full", cfg.dotColor)} />
               {cfg.label} ({count})
             </Badge>
@@ -1460,7 +1304,7 @@ export default function AllergenTracker() {
                     <div>
                       <p className="text-sm font-bold leading-tight">{allergen.name}</p>
                       {isHighRisk && (
-                        <span className="text-[10px] text-warning font-semibold flex items-center gap-0.5">
+                        <span className="text-xs text-warning font-semibold flex items-center gap-0.5">
                           <AlertCircle className="w-3 h-3" /> High Risk
                         </span>
                       )}
@@ -1470,12 +1314,12 @@ export default function AllergenTracker() {
                 </div>
 
                 <div className="flex items-center justify-between">
-                  <Badge className={cn("text-[10px]", statusCfg.className)}>
+                  <Badge className={statusCfg.className}>
                     <span className={cn("w-1.5 h-1.5 rounded-full mr-1", statusCfg.dotColor)} />
                     {statusCfg.label}
                   </Badge>
                   {intro?.first_introduced_at && (
-                    <p className="text-[10px] text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                       Started {format(new Date(intro.first_introduced_at), "MMM d")}
                     </p>
                   )}

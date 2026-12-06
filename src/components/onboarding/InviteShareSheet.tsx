@@ -22,6 +22,8 @@ import {
 } from "@/lib/partnerInvite";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/hooks/use-toast";
+import { usePremium } from "@/hooks/usePremium";
+import { CaregiverCoachChoice } from "@/components/onboarding/PartnerRolePicker";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -45,6 +47,11 @@ export function InviteShareSheet({
   const [url, setUrl] = useState<string | null>(null);
   const [code, setCode] = useState<string | null>(null);
   const [showQr, setShowQr] = useState(false);
+  const [caregiverCoach, setCaregiverCoach] = useState(false);
+  const { isPremium } = usePremium();
+  // The choice rides on the invite row, so it's made here, before the row
+  // exists, and locks once it does.
+  const showCoachChoice = role === "caregiver" && isPremium;
 
   // Track whether an in-flight create call is happening so concurrent button
   // taps don't double-insert.
@@ -61,6 +68,7 @@ export function InviteShareSheet({
     setUrl(null);
     setCode(null);
     setShowQr(false);
+    setCaregiverCoach(false);
     if (priorCode && !priorWasShared) {
       void supabase
         .from("partner_invitations")
@@ -76,7 +84,11 @@ export function InviteShareSheet({
     creatingRef.current = true;
     setStatus("creating");
     try {
-      const r = await createPartnerInvite({ ownerId, role });
+      const r = await createPartnerInvite({
+        ownerId,
+        role,
+        caregiverCoach: showCoachChoice && caregiverCoach,
+      });
       setUrl(r.url);
       setCode(r.inviteCode);
       setStatus("ready");
@@ -146,6 +158,20 @@ export function InviteShareSheet({
             <QrPanel url={url} onBack={() => setShowQr(false)} />
           ) : (
             <>
+              {showCoachChoice && (
+                <div className="space-y-2 pb-1">
+                  <p className="text-sm font-semibold">What can they use?</p>
+                  <CaregiverCoachChoice
+                    value={caregiverCoach}
+                    onChange={setCaregiverCoach}
+                    disabled={code !== null || busy}
+                    idPrefix="invite-caregiver-coach"
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    You can change this anytime in Profile → Partner Access.
+                  </p>
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-2">
                 <ShareTile
                   icon={<MessageSquare className="w-5 h-5" />}
@@ -171,6 +197,7 @@ export function InviteShareSheet({
                 className="w-full flex items-center gap-3 rounded-xl border border-border bg-card px-3 py-3 text-left disabled:opacity-50"
               >
                 <Link2 className="w-4 h-4 text-muted-foreground shrink-0" />
+                {/* Monospace on purpose: a copyable link needs l/1/I to stay distinguishable. */}
                 <span className="flex-1 text-xs font-mono text-muted-foreground truncate">
                   {url ?? "Copy invite link"}
                 </span>
@@ -233,7 +260,7 @@ function ShareTile({
       </span>
       <span className="mt-auto">
         <div className="text-sm font-semibold">{title}</div>
-        <div className="text-[11px] opacity-70">{sub}</div>
+        <div className="text-xs opacity-70">{sub}</div>
       </span>
     </button>
   );

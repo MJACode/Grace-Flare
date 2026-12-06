@@ -1,10 +1,9 @@
 import { useCallback, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { format, parseISO } from "date-fns";
 import { ChevronRight, CloudMoon, Moon } from "lucide-react";
 
-import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useChildren } from "@/hooks/useChildren";
 import { usePreferences } from "@/hooks/usePreferences";
@@ -28,8 +27,14 @@ import { SleepPlanReminderBanner } from "@/components/SleepPlanReminderBanner";
 
 import { detectTriageReasons, getAgeBucket } from "@/lib/sleepTriage";
 import { SHORTFALL_ESCALATION_COPY, SHORTFALL_ESCALATION_HOURS } from "@/lib/sleepPlan";
-import { invalidateAfterLogWrite } from "@/lib/logInvalidation";
-import { formatDurationShort, formatOverlapRange } from "@/lib/sessionAnchor";
+import { QUEUED_TOAST_DESCRIPTION, newLogId, type SubmitResult } from "@/lib/offlineLogs";
+import { useSubmitOfflineLog } from "@/hooks/useOfflineSync";
+import {
+  findSleepOverlap,
+  formatDurationShort,
+  isSleepOverlapError,
+  sleepOverlapMessage,
+} from "@/lib/sessionAnchor";
 import { dayLabel } from "@/lib/dayLabel";
 import {
   trackingDayDate,
@@ -104,7 +109,7 @@ function SleepNotes({
 export default function SleepPage() {
   const { user } = useAuth();
   const { activeChild } = useChildren();
-  const queryClient = useQueryClient();
+  const submitLog = useSubmitOfflineLog();
   const { data: coach } = useSleepCoach(activeChild ?? null);
   const { data: savedPlan } = useSleepPlan(activeChild?.id ?? null);
   const { data: leaps } = useLeaps(activeChild ?? null);
@@ -120,43 +125,30 @@ export default function SleepPage() {
   const sleepWindow = useSleepWindow(activeChild ?? null, WINDOW_DAYS);
   const logs = sleepWindow.logs;
 
-  // sleep_logs carries an exclusion constraint (no_overlapping_sleep) — surface
-  // the clash before the insert so the parent sees which session is in the way.
-  // Only covers the fetched window, so back-filling something older falls
-  // through to the constraint and its generic copy.
-  const findSleepOverlap = useCallback(
-    (start: Date, end: Date) => {
-      const hit = logs.find((l) => {
-        if (!l.ended_at) return false;
-        return (
-          new Date(l.started_at).getTime() < end.getTime() &&
-          start.getTime() < new Date(l.ended_at).getTime()
-        );
-      });
-      return hit ? { start: new Date(hit.started_at), end: new Date(hit.ended_at!) } : null;
-    },
+  // Surface the clash before the insert so the parent sees which session is in
+  // the way. Only covers the fetched window, so back-filling something older
+  // falls through to the constraint and its generic copy.
+  const checkSleepOverlap = useCallback(
+    (start: Date, end: Date) => findSleepOverlap(logs, start, end),
     [logs],
   );
 
   const addLog = useMutation({
+    // The sleep itself queues offline; this wrapper must not pause with it.
+    networkMode: "always",
     mutationFn: async (log: {
       started_at: string;
       ended_at: string;
       sleep_type: string;
       notes: string | null;
-    }) => {
-      const { error } = await supabase.from("sleep_logs").insert({
-        ...log,
-        child_id: activeChild!.id,
-        parent_id: user!.id,
-      });
-      if (error) {
-        if ((error as { code?: string }).code === "23P01") {
-          const hit = findSleepOverlap(new Date(log.started_at), new Date(log.ended_at));
+    }): Promise<SubmitResult> => {
+      const row = { ...log, id: newLogId(), child_id: activeChild!.id, parent_id: user!.id };
+      try {
+        return await submitLog({ action: "insert", table: "sleep_logs", rowId: row.id, childId: row.child_id, row });
+      } catch (error) {
+        if (isSleepOverlapError(error)) {
           throw new Error(
-            hit
-              ? `This overlaps a sleep from ${formatOverlapRange(hit.start, hit.end)}.`
-              : "This overlaps a sleep you've already logged. Check the times.",
+            sleepOverlapMessage(checkSleepOverlap(new Date(log.started_at), new Date(log.ended_at))),
           );
         }
         throw error;
@@ -164,16 +156,13 @@ export default function SleepPage() {
     },
     // No onError toast: the only caller is PastSessionSheet, which renders the
     // failure inline next to the Save button the parent will press again.
-    onSuccess: () => {
-      invalidateAfterLogWrite(queryClient);
-    },
   });
 
   const handleTimerComplete = useCallback(
     async (startedAt: Date, endedAt: Date, sleepType: "nap" | "night", notes: string) => {
       setSavingTimer(true);
       try {
-        await addLog.mutateAsync({
+        const result = await addLog.mutateAsync({
           started_at: startedAt.toISOString(),
           ended_at: endedAt.toISOString(),
           sleep_type: sleepType,
@@ -182,7 +171,10 @@ export default function SleepPage() {
         const minutes = Math.round((endedAt.getTime() - startedAt.getTime()) / 60000);
         toast({
           title: `${sleepType === "nap" ? "Nap" : "Sleep"} logged · ${formatDurationShort(minutes)}`,
-          description: `${format(startedAt, "h:mm a")} – ${format(endedAt, "h:mm a")}`,
+          description: [
+            `${format(startedAt, "h:mm a")} – ${format(endedAt, "h:mm a")}`,
+            result === "queued" ? QUEUED_TOAST_DESCRIPTION : "",
+          ].filter(Boolean).join(". "),
         });
       } finally {
         setSavingTimer(false);
@@ -255,7 +247,7 @@ export default function SleepPage() {
             childId={activeChild.id}
             onManualSubmit={handleTimerComplete}
             isSavingManual={savingTimer}
-            checkOverlap={findSleepOverlap}
+            checkOverlap={checkSleepOverlap}
           />
           {showFerberTimer && user && activeSleepLog && (
             <FerberCheckInTimer

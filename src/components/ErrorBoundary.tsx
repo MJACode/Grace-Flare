@@ -54,7 +54,7 @@ class ErrorBoundary extends Component<Props, State> {
                 <summary className="text-xs text-muted-foreground cursor-pointer font-semibold">
                   Stack trace
                 </summary>
-                <pre className="text-[10px] text-muted-foreground mt-2 whitespace-pre-wrap break-words">
+                <pre className="text-xs text-muted-foreground mt-2 whitespace-pre-wrap break-words">
                   {error.stack}
                 </pre>
               </details>

@@ -25,7 +25,7 @@ export function LeapCard({ activeChild }: { activeChild: ChildLite | null }) {
           <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-milestones/10">
             <Sparkles className="w-3.5 h-3.5 text-milestones" />
           </span>
-          <span className="text-[11px] font-mono uppercase tracking-wider text-milestones">
+          <span className="label-caps text-milestones">
             Developmental Leaps
           </span>
         </div>

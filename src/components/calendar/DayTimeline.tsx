@@ -81,7 +81,7 @@ export function DayTimeline({ date, events, onSelect }: Props) {
             className="absolute left-0 right-0 border-t border-border/40 flex"
             style={{ top: h * HOUR_PX, height: HOUR_PX }}
           >
-            <div className="w-12 shrink-0 text-[10px] font-mono text-muted-foreground pt-1 pl-1">
+            <div className="w-12 shrink-0 font-sans text-xs tabular-nums text-muted-foreground pt-1 pl-1">
               {h === 0 ? "12 AM" : h < 12 ? `${h} AM` : h === 12 ? "12 PM" : `${h - 12} PM`}
             </div>
           </div>

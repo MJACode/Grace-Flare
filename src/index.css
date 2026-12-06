@@ -252,3 +252,11 @@
     fill: hsl(var(--milestones) / 0.12);
   }
 }
+
+/* Uppercase eyebrow labels and small badges. Lives in @layer components so a
+   sibling utility (font-bold on the Flare+ badges) still wins. */
+@layer components {
+  .label-caps {
+    @apply font-sans text-xs font-semibold uppercase tracking-wider;
+  }
+}

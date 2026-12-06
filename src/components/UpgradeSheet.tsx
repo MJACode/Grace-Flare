@@ -2,7 +2,7 @@ import { useNavigate } from "react-router-dom";
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 import { Button } from "@/components/ui/button";
 import { Sparkles, Activity, Users, BarChart3, Stethoscope } from "lucide-react";
-import { type PremiumFeature, PREMIUM_FEATURES } from "@/hooks/usePremium";
+import { type PremiumFeature, PREMIUM_FEATURES, FLARE_PLUS_EARLY_ACCESS } from "@/hooks/usePremium";
 
 interface UpgradeSheetProps {
   open: boolean;
@@ -26,7 +26,7 @@ const FEATURE_HOOK: Record<PremiumFeature, { headline: string; sub: string }> = 
   },
   "multi-caregiver": {
     headline: "Bring your sitter in too.",
-    sub: "Your free plan includes one person beyond you. Flare+ makes room for two — co-parent, nanny, or grandparent — synced in real time.",
+    sub: "Your free plan includes one person beyond you. Flare+ makes room for four — co-parent, nanny, or grandparents — synced in real time.",
   },
   "expert-library": {
     headline: "Guides for the questions you actually have.",
@@ -34,7 +34,7 @@ const FEATURE_HOOK: Record<PremiumFeature, { headline: string; sub: string }> = 
   },
   "unlimited-history": {
     headline: "Every entry, forever.",
-    sub: "Free tier keeps 30 days. Flare+ keeps everything.",
+    sub: "Flare+ keeps your full log history in view.",
   },
   "exports": {
     headline: "Checkup-ready in one tap.",
@@ -56,6 +56,10 @@ const FEATURE_HOOK: Record<PremiumFeature, { headline: string; sub: string }> = 
     headline: "Talk with your baby before they can talk.",
     sub: "A staged, ASL-based sign program — 20 signs from MILK to THANK YOU, with progress tracking for every sign your baby learns.",
   },
+  "meal-plan": {
+    headline: "Fresh meal ideas every week.",
+    sub: "Flare+ builds a new weekly plan of solids ideas, matched to your baby's age, feeding style, and the allergens you've introduced.",
+  },
 };
 
 const PERKS = [
@@ -63,7 +67,7 @@ const PERKS = [
   { i: Stethoscope, t: "AI visit prep for every checkup" },
   { i: Activity, t: "Cry clues" },
   { i: BarChart3, t: "Growth analytics + PDF exports" },
-  { i: Users, t: "Add 2 more caregivers, synced live" },
+  { i: Users, t: "Add 3 more caregivers, synced live" },
 ];
 
 export function UpgradeSheet({ open, onOpenChange, feature = "predictions" }: UpgradeSheetProps) {
@@ -74,7 +78,7 @@ export function UpgradeSheet({ open, onOpenChange, feature = "predictions" }: Up
     <Drawer open={open} onOpenChange={onOpenChange}>
       <DrawerContent>
         <div className="px-5 pt-2 pb-8 max-w-lg mx-auto">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-foreground text-warning text-[10px] font-bold uppercase tracking-wider font-mono mb-3">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-foreground text-warning label-caps font-bold mb-3">
             <Sparkles className="w-3 h-3" strokeWidth={2.5} />
             Flare+
           </div>
@@ -105,14 +109,22 @@ export function UpgradeSheet({ open, onOpenChange, feature = "predictions" }: Up
               navigate("/upgrade", { state: { feature } });
             }}
           >
-            Try Flare+ free for 7 days
+            {FLARE_PLUS_EARLY_ACCESS ? "See Flare+" : "Try Flare+ free for 7 days"}
           </Button>
-          <p className="text-center text-xs text-muted-foreground mt-3">
-            No charge today · {PREMIUM_FEATURES[feature]} included
-          </p>
-          <p className="text-xs text-muted-foreground mt-1">
-            After 7 days, $9.99/month or $59.99/year, renewing automatically until you cancel. Cancel before the trial ends and you won't be charged.
-          </p>
+          {FLARE_PLUS_EARLY_ACCESS ? (
+            <p className="text-center text-xs text-muted-foreground mt-3">
+              Free during early access · {PREMIUM_FEATURES[feature]} included
+            </p>
+          ) : (
+            <>
+              <p className="text-center text-xs text-muted-foreground mt-3">
+                No charge today · {PREMIUM_FEATURES[feature]} included
+              </p>
+              <p className="text-xs text-muted-foreground mt-1">
+                After 7 days, $9.99/month or $59.99/year, renewing automatically until you cancel. Cancel before the trial ends and you won't be charged.
+              </p>
+            </>
+          )}
         </div>
       </DrawerContent>
     </Drawer>

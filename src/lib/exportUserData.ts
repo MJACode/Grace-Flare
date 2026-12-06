@@ -1,7 +1,10 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 
-type TableName = keyof Database["public"]["Tables"];
+// push_devices isn't in the generated Supabase types until they're regenerated
+// after the 20261014130000_push_devices migration; drop it from here then.
+type PendingTable = "push_devices";
+type TableName = keyof Database["public"]["Tables"] | PendingTable;
 
 export interface ExportTable {
   /** Top-level key in the downloaded JSON. Existing keys must never be renamed. */
@@ -59,6 +62,8 @@ export const EXPORT_TABLES: readonly ExportTable[] = [
   { key: "childSigns", table: "child_signs", label: "sign language progress" },
   { key: "childSignPractice", table: "child_sign_practice", label: "sign language practice days" },
   { key: "signPlans", table: "sign_plans", label: "sign language plans" },
+  { key: "mealPlans", table: "meal_plans", label: "meal plans" },
+  { key: "foodAvoidances", table: "child_food_avoidances", label: "foods to avoid" },
   { key: "childLeaps", table: "child_leaps", label: "leaps" },
   { key: "customMilestones", table: "custom_milestones", label: "custom milestones" },
   { key: "milestoneFlags", table: "milestone_flags", label: "milestone flags" },
@@ -95,11 +100,18 @@ export const EXPORT_TABLES: readonly ExportTable[] = [
     key: "partnerInvitations",
     table: "partner_invitations",
     label: "partner invitations",
-    select: "id, owner_id, invitee_label, role, status, accepted_by, expires_at, created_at, updated_at",
+    select: "id, owner_id, invitee_label, role, caregiver_coach, status, accepted_by, expires_at, created_at, updated_at",
   },
   { key: "notifications", table: "notifications", label: "notifications", userColumn: "user_id" },
   { key: "feedback", table: "feedback", label: "feedback", userColumn: "user_id" },
   { key: "subscriptions", table: "subscriptions", label: "subscription", userColumn: "user_id" },
+  {
+    key: "pushDevices",
+    table: "push_devices",
+    label: "push notification devices",
+    userColumn: "user_id",
+    select: "platform, environment, created_at, last_seen_at, token",
+  },
 ];
 
 export class ExportReadError extends Error {
@@ -111,7 +123,7 @@ export class ExportReadError extends Error {
 
 const PAGE_SIZE = 1000;
 
-type PageResult = { data: unknown[] | null; error: { message: string } | null };
+type PageResult = { data: unknown[] | null; error: { message: string; code?: string } | null };
 interface PageQuery {
   eq(column: string, value: string): PageQuery;
   order(column: string, options: { ascending: boolean }): PageQuery;
@@ -136,12 +148,26 @@ async function readAll(entry: ExportTable, userId: string): Promise<unknown[]> {
   }
 }
 
+/**
+ * PostgREST's answer when the table isn't in the live schema yet: PGRST205
+ * (not in the schema cache) or Postgres 42P01 (undefined_table). The frontend
+ * can deploy before the deploy-functions.yml `migrate` job creates a new
+ * table, and a missing table holds no data to export, so it exports as []
+ * instead of failing the whole export (lessons-qa 2026-10-05). Any other error
+ * (permission denied, network) still fails the export.
+ */
+export function isMissingTableError(err: unknown): boolean {
+  const code = (err as { code?: unknown } | null)?.code;
+  return code === "PGRST205" || code === "42P01";
+}
+
 export async function collectUserData(user: { id: string; email?: string | null }) {
   const results = await Promise.all(
     EXPORT_TABLES.map(async (entry) => {
       try {
         return { entry, rows: await readAll(entry, user.id) };
       } catch (err) {
+        if (isMissingTableError(err)) return { entry, rows: [] as unknown[] };
         return { entry, error: (err as { message?: string } | null)?.message ?? String(err) };
       }
     }),

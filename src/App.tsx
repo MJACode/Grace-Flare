@@ -3,7 +3,10 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Skeleton } from "@/components/ui/skeleton";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { queryClient } from "@/lib/queryClient";
+import { startNetworkStatus } from "@/lib/networkStatus";
+import { OfflineQueryProvider } from "@/components/OfflineQueryProvider";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider } from "@/hooks/useAuth";
 import { ThemeProvider } from "@/hooks/useTheme";
@@ -13,12 +16,15 @@ import AcceptInvite from "./pages/AcceptInvite";
 import DashboardLayout from "./components/DashboardLayout";
 import Dashboard from "./pages/Dashboard";
 import { DeepLinkHandler } from "./components/DeepLinkHandler";
+import { PushBridge } from "./components/PushBridge";
 import { WatchBridge } from "./integrations/watch/WatchBridge";
 import ErrorBoundary from "./components/ErrorBoundary";
 import SleepPage from "./pages/dashboard/SleepPage";
 import SleepHistoryPage from "./pages/dashboard/SleepHistoryPage";
 import DiapersPage from "./pages/dashboard/DiapersPage";
 import FeedingPage from "./pages/dashboard/FeedingPage";
+import VitaminsPage from "./pages/dashboard/VitaminsPage";
+import { FEEDING_ALLERGENS_PATH } from "@/lib/feedingRoutes";
 
 import MilestonesPage from "./pages/dashboard/MilestonesPage";
 import ChildContextPage from "./pages/dashboard/ChildContextPage";
@@ -79,17 +85,19 @@ const SignsPageFallback = () => (
   </div>
 );
 
-const queryClient = new QueryClient();
+startNetworkStatus();
 
 const App = () => (
   <QueryClientProvider client={queryClient}>
     <AuthProvider>
+      <OfflineQueryProvider>
       <ThemeProvider>
       <TooltipProvider>
         <Toaster />
         <Sonner />
         <BrowserRouter>
           <DeepLinkHandler />
+          <PushBridge />
           <WatchBridge />
           <ErrorBoundary>
             <Routes>
@@ -104,7 +112,8 @@ const App = () => (
                 <Route path="sleep/history" element={<SleepHistoryPage />} />
                 <Route path="diapers" element={<DiapersPage />} />
                 <Route path="feeding" element={<FeedingPage />} />
-                <Route path="allergens" element={<Navigate to="/dashboard/feeding?tab=allergens" replace />} />
+                <Route path="allergens" element={<Navigate to={FEEDING_ALLERGENS_PATH} replace />} />
+                <Route path="vitamins" element={<VitaminsPage />} />
                 <Route path="milestones" element={<MilestonesPage />} />
                 <Route
                   path="signs"
@@ -144,6 +153,7 @@ const App = () => (
         </BrowserRouter>
       </TooltipProvider>
       </ThemeProvider>
+      </OfflineQueryProvider>
     </AuthProvider>
   </QueryClientProvider>
 );

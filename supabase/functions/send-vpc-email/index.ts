@@ -18,6 +18,7 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { vpcConsentEmailHtml } from "../_shared/emailTemplates.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -50,27 +51,10 @@ function jsonResponse(body: unknown, status = 200) {
   });
 }
 
+// Branded HTML body (copy lives in _shared/emailTemplates.ts; keep it in
+// step with emailText below).
 function emailHtml(confirmUrl: string): string {
-  return `<!doctype html>
-<html><body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; color: #1a1a1a;">
-  <h1 style="font-size: 20px; margin: 0 0 16px;">Confirm parental consent</h1>
-  <p style="font-size: 15px; line-height: 1.5; margin: 0 0 16px;">
-    Before you can add a child profile to Grace Flare, U.S. children's-privacy
-    law (COPPA) asks us to confirm a second time, on a separate click, that you
-    are the parent or legal guardian.
-  </p>
-  <p style="margin: 24px 0;">
-    <a href="${confirmUrl}" style="display: inline-block; padding: 12px 20px; background: #2563eb; color: white; text-decoration: none; border-radius: 8px; font-weight: 600;">Confirm parental consent</a>
-  </p>
-  <p style="font-size: 13px; color: #555; line-height: 1.5;">
-    This link expires in ${TOKEN_TTL_HOURS} hours. If you didn't sign up for
-    Grace Flare or didn't request this, ignore this email and we'll delete
-    the pending account after 30 days.
-  </p>
-  <p style="font-size: 12px; color: #888; margin-top: 32px;">
-    Grace Flare LLC — children's-privacy questions: coppa@graceflare.com
-  </p>
-</body></html>`;
+  return vpcConsentEmailHtml(confirmUrl, TOKEN_TTL_HOURS);
 }
 
 function emailText(confirmUrl: string): string {

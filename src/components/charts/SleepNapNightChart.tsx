@@ -104,7 +104,7 @@ export function SleepNapNightChart({
         </CardTitle>
       </CardHeader>
       <CardContent className="px-2 pb-3">
-        <div className="flex justify-end gap-3 px-2 pb-1 text-[10px] text-muted-foreground">
+        <div className="flex justify-end gap-3 px-2 pb-1 text-xs text-muted-foreground">
           <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-sleep/50" /> Nap</span>
           <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-sleep" /> Night</span>
         </div>
@@ -112,12 +112,12 @@ export function SleepNapNightChart({
           <BarChart data={chartData} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
             <XAxis
               dataKey="day"
-              tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
+              tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }}
               axisLine={false}
               tickLine={false}
             />
             <YAxis
-              tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
+              tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }}
               axisLine={false}
               tickLine={false}
               allowDecimals={false}
@@ -125,8 +125,8 @@ export function SleepNapNightChart({
                 value: "Hours",
                 angle: -90,
                 position: "insideLeft",
-                offset: 20,
-                style: { fontSize: 10, fill: "hsl(var(--muted-foreground))" },
+                offset: 22,
+                style: { fontSize: 12, fill: "hsl(var(--muted-foreground))" },
               }}
             />
             <RechartsTooltip
