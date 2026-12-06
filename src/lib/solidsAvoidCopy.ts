@@ -8,18 +8,22 @@ export const SERVE_GAG_NOTE =
   "Gagging is normal and often noisy: your baby may cough, sputter or push food forward with their tongue while they learn to eat. Choking is usually silent: your baby can't cry, cough or breathe, and their skin may turn bluish. Choking needs help right away, so call 911, and an infant first aid and CPR class will show you what to do.";
 export const SERVE_SAFETY_FOOTER = "Always serve with your baby sitting upright, and stay with them while they eat.";
 
+// Caption set replaced with the 14-shape split; nutrition re-approved 2026-12-06.
 export const SERVE_SHAPE_CAPTIONS: Record<ServeShape, string> = {
-  spear: "Soft-cooked strips about the length and width of two adult fingers, easy to grip in a fist and soft enough to squish.",
-  mash: "Mashed or puréed smooth, offered on a spoon or for your baby to scoop with their hands.",
-  "pre-loaded-spoon": "Fill the spoon, then hold it out so your baby can grab it and bring it to their mouth.",
-  ground: "Ground, crumbled or flaked small and kept moist, with bones and tough bits removed.",
-  "thin-spread": "Spread in a thin, even layer with no thick globs, or grated fine.",
-  flattened: "Round foods pressed flat with your finger or a fork so they're no longer round.",
-  quartered: "Round foods cut lengthwise into quarters, so no piece stays round.",
-  "bite-size": "Small, soft pieces about the size of a chickpea that squish easily between your fingers.",
-  // Added with the palm-chunk shape; nutrition-approved 2026-11-22.
-  "palm-chunk":
-    "Soft pieces about the size of your baby's palm, so part sticks out of their fist, and soft enough to squish between your fingers.",
+  spear: "Soft, finger-length strips your baby can hold in a fist.",
+  mash: "Soft and scoopable: mashed, puréed or cooked soft.",
+  "pre-loaded-spoon": "A loaded spoon your baby grabs and brings to their mouth.",
+  "finely-chopped": "Finely chopped, on its own or stirred into a soft food.",
+  crumbles: "Small, soft crumbles, alone or mixed into a soft food.",
+  shreds: "Thin, tender shreds that pull apart easily.",
+  flakes: "Small, soft flakes of fish, checked for bones.",
+  powder: "A fine powder, stirred into or dusted on soft food.",
+  "thin-spread": "Spread or drizzled in a thin, even layer.",
+  grated: "Finely grated or shredded.",
+  flattened: "Squashed flat so nothing stays round.",
+  quartered: "Cut lengthwise into quarters so nothing stays round.",
+  "bite-size": "Small, soft pieces your baby can pick up.",
+  "palm-chunk": "Big, soft pieces to grab with a whole hand.",
 };
 
 export const AVOID_SECTION_TITLE = "Foods you're leaving out";

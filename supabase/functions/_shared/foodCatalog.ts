@@ -70,6 +70,24 @@
 //     baby-led) -> thin-spread (grated). Meat shreds -> ground.
 //   * tempeh "6-8" (never shown, minAgeMonths 9) carries a placeholder.
 // foodCatalog.test.ts checks every shape against keywords in its prep string.
+//
+// Shape split 2026-12-06 (founder bug: Spinach (cooked) showed the "ground"
+// caption about removing bones; nutrition-reviewed 2026-12-06). "ground" is
+// gone, split by what the parent actually does: finely-chopped (vegetables,
+// prunes, rice noodles, minced shrimp), crumbles (ground meats, tofu, tempeh,
+// paneer), shreds (slow-cooked meats), flakes (fish, the only caption that
+// mentions bones), powder (ground nuts, and peanut powder, which was mash).
+// thin-spread now means spread or drizzled only; finely grated foods (apple /
+// carrot 12+ baby-led, mozzarella, cheddar) moved to "grated". Nut and seed
+// butters spoon-fed 12+ moved mash -> thin-spread. Shrimp blw 6-8 is now
+// palm-chunk (the parent holds out a minced patty; the notes above that said
+// it "stays ground" are superseded), shrimp 12+ bite-size -> finely-chopped,
+// and broccoli / cauliflower blw 6-8 spear -> palm-chunk (large florets).
+//
+// Prep edits 2026-12-06 (founder-approved): black / kidney / white beans
+// baby-led 12+ add "until at least age 4" to the flatten-firm-beans line,
+// matching chickpeas and edamame; ricotta baby-led 6-8 "spread it thickly"
+// -> "spread it on".
 
 import type { AllergenSlug, FoodCategory } from "./mealPlan.ts";
 
@@ -85,20 +103,28 @@ export function ageBand(correctedAgeMonths: number): AgeBand {
 
 /**
  * The fixed set of serving shapes the "How to serve" illustrations cover.
+ * Split 2026-12-06: "ground" became finely-chopped / crumbles / shreds /
+ * flakes / powder, and "grated" split out of thin-spread (see header).
  *   spear            finger-width strips, sticks, wedges
  *   mash             mashed, puréed, spoon-fed, porridge
  *   pre-loaded-spoon a spoon loaded and handed to the baby
- *   ground           crumbled, ground, minced, flaked, shredded meat
- *   thin-spread      spread thinly, or grated / shredded fine
+ *   finely-chopped   finely chopped or minced, alone or stirred into a soft food
+ *   crumbles         crumbled ground meat, tofu, tempeh, paneer
+ *   shreds           slow-cooked meat pulled into tender shreds
+ *   flakes           fish flaked small, checked for bones
+ *   powder           ground nuts / peanut powder stirred into soft food
+ *   thin-spread      spread or drizzled in a thin, even layer
+ *   grated           finely grated or shredded (cheese, apple, carrot)
  *   flattened        round foods squashed flat
  *   quartered        round foods quartered lengthwise
  *   bite-size        small soft pieces, pea-size pincer pieces, 12+ bites
  *   palm-chunk       soft palm-sized pieces that aren't strips: large flakes
  *                    or clumps, a noodle bundle, big pasta, a halved head,
- *                    rice balls / logs
+ *                    large florets, rice balls / logs, a held patty
  */
 export const SERVE_SHAPES = [
-  "spear", "mash", "pre-loaded-spoon", "ground", "thin-spread", "flattened", "quartered", "bite-size", "palm-chunk",
+  "spear", "mash", "pre-loaded-spoon", "finely-chopped", "crumbles", "shreds", "flakes", "powder",
+  "thin-spread", "grated", "flattened", "quartered", "bite-size", "palm-chunk",
 ] as const;
 export type ServeShape = (typeof SERVE_SHAPES)[number];
 
@@ -248,7 +274,7 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
       }
     },
     "shapes": {
-      "blw": { "6-8": "spear", "9-11": "bite-size", "12+": "thin-spread" },
+      "blw": { "6-8": "spear", "9-11": "bite-size", "12+": "grated" },
       "traditional": { "6-8": "mash", "9-11": "mash", "12+": "bite-size" }
     },
     "notes": "CDC lists raw apple as a choking hazard."
@@ -602,8 +628,8 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
       }
     },
     "shapes": {
-      "blw": { "6-8": "pre-loaded-spoon", "9-11": "ground", "12+": "ground" },
-      "traditional": { "6-8": "mash", "9-11": "mash", "12+": "ground" }
+      "blw": { "6-8": "pre-loaded-spoon", "9-11": "finely-chopped", "12+": "finely-chopped" },
+      "traditional": { "6-8": "mash", "9-11": "mash", "12+": "finely-chopped" }
     },
     "notes": "Useful for constipation. Dried fruit only rehydrated and chopped; check for stray pits."
   },
@@ -697,7 +723,7 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
       }
     },
     "shapes": {
-      "blw": { "6-8": "spear", "9-11": "bite-size", "12+": "thin-spread" },
+      "blw": { "6-8": "spear", "9-11": "bite-size", "12+": "grated" },
       "traditional": { "6-8": "mash", "9-11": "mash", "12+": "bite-size" }
     },
     "notes": "CDC choking-hazard list: raw carrot."
@@ -791,7 +817,7 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
       }
     },
     "shapes": {
-      "blw": { "6-8": "spear", "9-11": "bite-size", "12+": "bite-size" },
+      "blw": { "6-8": "palm-chunk", "9-11": "bite-size", "12+": "bite-size" },
       "traditional": { "6-8": "mash", "9-11": "mash", "12+": "bite-size" }
     }
   },
@@ -814,7 +840,7 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
       }
     },
     "shapes": {
-      "blw": { "6-8": "spear", "9-11": "bite-size", "12+": "bite-size" },
+      "blw": { "6-8": "palm-chunk", "9-11": "bite-size", "12+": "bite-size" },
       "traditional": { "6-8": "mash", "9-11": "mash", "12+": "bite-size" }
     }
   },
@@ -838,7 +864,7 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
     },
     "shapes": {
       "blw": { "6-8": "spear", "9-11": "bite-size", "12+": "bite-size" },
-      "traditional": { "6-8": "mash", "9-11": "ground", "12+": "bite-size" }
+      "traditional": { "6-8": "mash", "9-11": "finely-chopped", "12+": "bite-size" }
     }
   },
   {
@@ -883,8 +909,8 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
       }
     },
     "shapes": {
-      "blw": { "6-8": "ground", "9-11": "ground", "12+": "ground" },
-      "traditional": { "6-8": "mash", "9-11": "ground", "12+": "ground" }
+      "blw": { "6-8": "finely-chopped", "9-11": "finely-chopped", "12+": "finely-chopped" },
+      "traditional": { "6-8": "mash", "9-11": "finely-chopped", "12+": "finely-chopped" }
     },
     "notes": "Non-heme iron; pair with vitamin C food. Nitrate concern is for under 3 months only."
   },
@@ -908,7 +934,7 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
     },
     "shapes": {
       "blw": { "6-8": "spear", "9-11": "bite-size", "12+": "bite-size" },
-      "traditional": { "6-8": "mash", "9-11": "ground", "12+": "bite-size" }
+      "traditional": { "6-8": "mash", "9-11": "finely-chopped", "12+": "bite-size" }
     }
   },
   {
@@ -1002,7 +1028,7 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
     },
     "shapes": {
       "blw": { "6-8": "spear", "9-11": "bite-size", "12+": "bite-size" },
-      "traditional": { "6-8": "mash", "9-11": "ground", "12+": "bite-size" }
+      "traditional": { "6-8": "mash", "9-11": "finely-chopped", "12+": "bite-size" }
     },
     "notes": "Good vitamin C pairing for iron."
   },
@@ -1026,7 +1052,7 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
     },
     "shapes": {
       "blw": { "6-8": "spear", "9-11": "bite-size", "12+": "bite-size" },
-      "traditional": { "6-8": "mash", "9-11": "ground", "12+": "bite-size" }
+      "traditional": { "6-8": "mash", "9-11": "finely-chopped", "12+": "bite-size" }
     }
   },
   {
@@ -1048,8 +1074,8 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
       }
     },
     "shapes": {
-      "blw": { "6-8": "palm-chunk", "9-11": "ground", "12+": "ground" },
-      "traditional": { "6-8": "mash", "9-11": "ground", "12+": "ground" }
+      "blw": { "6-8": "palm-chunk", "9-11": "finely-chopped", "12+": "finely-chopped" },
+      "traditional": { "6-8": "mash", "9-11": "finely-chopped", "12+": "finely-chopped" }
     }
   },
   {
@@ -1118,8 +1144,8 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
       }
     },
     "shapes": {
-      "blw": { "6-8": "spear", "9-11": "ground", "12+": "ground" },
-      "traditional": { "6-8": "mash", "9-11": "ground", "12+": "ground" }
+      "blw": { "6-8": "spear", "9-11": "finely-chopped", "12+": "finely-chopped" },
+      "traditional": { "6-8": "mash", "9-11": "finely-chopped", "12+": "finely-chopped" }
     },
     "notes": "Store-bought culinary mushrooms only; always cooked."
   },
@@ -1563,7 +1589,7 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
     },
     "shapes": {
       "blw": { "6-8": "palm-chunk", "9-11": "bite-size", "12+": "bite-size" },
-      "traditional": { "6-8": "mash", "9-11": "ground", "12+": "bite-size" }
+      "traditional": { "6-8": "mash", "9-11": "finely-chopped", "12+": "bite-size" }
     },
     "notes": "Plain rice noodles only (check label for wheat). Arsenic: rotate grains."
   },
@@ -1614,8 +1640,8 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
       }
     },
     "shapes": {
-      "blw": { "6-8": "spear", "9-11": "ground", "12+": "ground" },
-      "traditional": { "6-8": "mash", "9-11": "ground", "12+": "ground" }
+      "blw": { "6-8": "spear", "9-11": "crumbles", "12+": "crumbles" },
+      "traditional": { "6-8": "mash", "9-11": "crumbles", "12+": "crumbles" }
     },
     "notes": "Iron-rich (heme). Cook to 160°F. Logs may need a binder; AI combos supply it, allergen-tagged separately."
   },
@@ -1638,8 +1664,8 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
       }
     },
     "shapes": {
-      "blw": { "6-8": "spear", "9-11": "ground", "12+": "ground" },
-      "traditional": { "6-8": "mash", "9-11": "ground", "12+": "ground" }
+      "blw": { "6-8": "spear", "9-11": "shreds", "12+": "shreds" },
+      "traditional": { "6-8": "mash", "9-11": "shreds", "12+": "shreds" }
     },
     "notes": "Iron-rich. Use no-salt cooking liquid. Gagging likely with strips; that's normal learning, not choking."
   },
@@ -1662,8 +1688,8 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
       }
     },
     "shapes": {
-      "blw": { "6-8": "spear", "9-11": "ground", "12+": "ground" },
-      "traditional": { "6-8": "mash", "9-11": "ground", "12+": "ground" }
+      "blw": { "6-8": "spear", "9-11": "crumbles", "12+": "crumbles" },
+      "traditional": { "6-8": "mash", "9-11": "crumbles", "12+": "crumbles" }
     },
     "notes": "Dark-meat blends have more iron than breast. Cook to 165°F."
   },
@@ -1686,8 +1712,8 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
       }
     },
     "shapes": {
-      "blw": { "6-8": "spear", "9-11": "ground", "12+": "ground" },
-      "traditional": { "6-8": "mash", "9-11": "ground", "12+": "ground" }
+      "blw": { "6-8": "spear", "9-11": "shreds", "12+": "shreds" },
+      "traditional": { "6-8": "mash", "9-11": "shreds", "12+": "shreds" }
     },
     "notes": "Dark meat = more iron. Cook to 165°F. Check for small bones/cartilage."
   },
@@ -1710,8 +1736,8 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
       }
     },
     "shapes": {
-      "blw": { "6-8": "spear", "9-11": "ground", "12+": "ground" },
-      "traditional": { "6-8": "mash", "9-11": "ground", "12+": "ground" }
+      "blw": { "6-8": "spear", "9-11": "shreds", "12+": "shreds" },
+      "traditional": { "6-8": "mash", "9-11": "shreds", "12+": "shreds" }
     },
     "notes": "Plain, unseasoned; no BBQ sauce (sugar/salt). Excludes ham, bacon, sausage (sodium, nitrites)."
   },
@@ -1734,8 +1760,8 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
       }
     },
     "shapes": {
-      "blw": { "6-8": "spear", "9-11": "ground", "12+": "ground" },
-      "traditional": { "6-8": "mash", "9-11": "ground", "12+": "ground" }
+      "blw": { "6-8": "spear", "9-11": "crumbles", "12+": "crumbles" },
+      "traditional": { "6-8": "mash", "9-11": "crumbles", "12+": "crumbles" }
     },
     "notes": "Iron-rich. Cook to 160°F. Mild spices (cumin, cinnamon) fine; no salt."
   },
@@ -1760,8 +1786,8 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
       }
     },
     "shapes": {
-      "blw": { "6-8": "palm-chunk", "9-11": "ground", "12+": "ground" },
-      "traditional": { "6-8": "mash", "9-11": "ground", "12+": "ground" }
+      "blw": { "6-8": "palm-chunk", "9-11": "flakes", "12+": "flakes" },
+      "traditional": { "6-8": "mash", "9-11": "flakes", "12+": "flakes" }
     },
     "notes": "Low mercury (FDA/EPA Best Choice). Avoid shark, swordfish, king mackerel, tilefish, bigeye tuna, marlin, orange roughy."
   },
@@ -1786,8 +1812,8 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
       }
     },
     "shapes": {
-      "blw": { "6-8": "palm-chunk", "9-11": "ground", "12+": "ground" },
-      "traditional": { "6-8": "mash", "9-11": "ground", "12+": "ground" }
+      "blw": { "6-8": "palm-chunk", "9-11": "flakes", "12+": "flakes" },
+      "traditional": { "6-8": "mash", "9-11": "flakes", "12+": "flakes" }
     },
     "notes": "Low mercury. Not breaded (breading adds wheat/egg/milk)."
   },
@@ -1812,8 +1838,8 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
       }
     },
     "shapes": {
-      "blw": { "6-8": "palm-chunk", "9-11": "ground", "12+": "ground" },
-      "traditional": { "6-8": "mash", "9-11": "ground", "12+": "ground" }
+      "blw": { "6-8": "palm-chunk", "9-11": "flakes", "12+": "flakes" },
+      "traditional": { "6-8": "mash", "9-11": "flakes", "12+": "flakes" }
     },
     "notes": "Low mercury."
   },
@@ -1838,8 +1864,8 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
       }
     },
     "shapes": {
-      "blw": { "6-8": "pre-loaded-spoon", "9-11": "mash", "12+": "ground" },
-      "traditional": { "6-8": "mash", "9-11": "ground", "12+": "ground" }
+      "blw": { "6-8": "pre-loaded-spoon", "9-11": "mash", "12+": "flakes" },
+      "traditional": { "6-8": "mash", "9-11": "flakes", "12+": "flakes" }
     },
     "notes": "Light/skipjack only (Best Choice). Albacore is Good Choice; limit. FDA: 1 oz child serving, 2–3 servings/week of Best Choices. Plan generator should cap frequency."
   },
@@ -1890,8 +1916,8 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
       }
     },
     "shapes": {
-      "blw": { "6-8": "ground", "9-11": "ground", "12+": "bite-size" },
-      "traditional": { "6-8": "mash", "9-11": "ground", "12+": "bite-size" }
+      "blw": { "6-8": "palm-chunk", "9-11": "finely-chopped", "12+": "finely-chopped" },
+      "traditional": { "6-8": "mash", "9-11": "finely-chopped", "12+": "finely-chopped" }
     },
     "notes": "Only crustacean entry; crab/lobster could be added the same way. Imitation crab excluded (wheat, egg, fish, sodium)."
   },
@@ -1917,7 +1943,7 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
     },
     "shapes": {
       "blw": { "6-8": "spear", "9-11": "bite-size", "12+": "bite-size" },
-      "traditional": { "6-8": "mash", "9-11": "ground", "12+": "bite-size" }
+      "traditional": { "6-8": "mash", "9-11": "crumbles", "12+": "bite-size" }
     },
     "notes": "Calcium-set tofu adds calcium; some iron."
   },
@@ -1967,8 +1993,8 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
       }
     },
     "shapes": {
-      "blw": { "6-8": "ground", "9-11": "ground", "12+": "ground" },
-      "traditional": { "6-8": "ground", "9-11": "mash", "12+": "ground" }
+      "blw": { "6-8": "crumbles", "9-11": "crumbles", "12+": "crumbles" },
+      "traditional": { "6-8": "crumbles", "9-11": "mash", "12+": "crumbles" }
     },
     "notes": "minAge 9 because it's dense and firm. Some tempeh contains barley/grain or wheat; label check. Consumers should hide 6-8 strings when minAge > band."
   },
@@ -2056,7 +2082,7 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
       "blw": {
         "6-8": "Use no-salt-added canned beans, rinsed, or home-cooked beans. Mash into a thick paste and pre-load a spoon.",
         "9-11": "Flatten each soft-cooked bean between your fingers so it is no longer round.",
-        "12+": "Serve very soft-cooked beans, flattening any firm ones."
+        "12+": "Serve very soft-cooked beans, flattening any firm ones until at least age 4."
       },
       "traditional": {
         "6-8": "Blend soft-cooked black beans with water until smooth.",
@@ -2080,7 +2106,7 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
       "blw": {
         "6-8": "Use rinsed no-salt-added canned kidney beans or fully cooked dried ones. Mash into a thick paste and pre-load a spoon.",
         "9-11": "Flatten each soft-cooked bean between your fingers so it is no longer round.",
-        "12+": "Serve very soft-cooked beans, flattening any firm ones."
+        "12+": "Serve very soft-cooked beans, flattening any firm ones until at least age 4."
       },
       "traditional": {
         "6-8": "Blend fully cooked kidney beans with water until smooth.",
@@ -2152,7 +2178,7 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
       "blw": {
         "6-8": "Mash soft-cooked white beans into a thick paste and pre-load a spoon for your baby.",
         "9-11": "Flatten each soft-cooked bean between your fingers so it is no longer round.",
-        "12+": "Serve very soft-cooked beans, flattening any firm ones."
+        "12+": "Serve very soft-cooked beans, flattening any firm ones until at least age 4."
       },
       "traditional": {
         "6-8": "Blend soft-cooked white beans with water until smooth.",
@@ -2315,7 +2341,7 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
     },
     "shapes": {
       "blw": { "6-8": "pre-loaded-spoon", "9-11": "mash", "12+": "thin-spread" },
-      "traditional": { "6-8": "mash", "9-11": "mash", "12+": "mash" }
+      "traditional": { "6-8": "mash", "9-11": "mash", "12+": "thin-spread" }
     },
     "notes": "AAP/NIAID: ~2 g peanut protein (about 2 tsp PB) ~3x/week to maintain. High-risk infants (severe eczema/egg allergy) should see pediatrician first. Look for no-salt, no-sugar-added."
   },
@@ -2340,8 +2366,8 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
       }
     },
     "shapes": {
-      "blw": { "6-8": "mash", "9-11": "mash", "12+": "mash" },
-      "traditional": { "6-8": "mash", "9-11": "mash", "12+": "mash" }
+      "blw": { "6-8": "powder", "9-11": "powder", "12+": "powder" },
+      "traditional": { "6-8": "powder", "9-11": "powder", "12+": "powder" }
     },
     "notes": "Choose 100% peanut powder (no sugar). Never dry powder by itself (inhalation)."
   },
@@ -2367,7 +2393,7 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
     },
     "shapes": {
       "blw": { "6-8": "pre-loaded-spoon", "9-11": "mash", "12+": "thin-spread" },
-      "traditional": { "6-8": "mash", "9-11": "mash", "12+": "mash" }
+      "traditional": { "6-8": "mash", "9-11": "mash", "12+": "thin-spread" }
     },
     "notes": "Tree nuts are introduced individually; a reaction to one doesn't mean all."
   },
@@ -2393,7 +2419,7 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
     },
     "shapes": {
       "blw": { "6-8": "pre-loaded-spoon", "9-11": "mash", "12+": "thin-spread" },
-      "traditional": { "6-8": "mash", "9-11": "mash", "12+": "mash" }
+      "traditional": { "6-8": "mash", "9-11": "mash", "12+": "thin-spread" }
     },
     "notes": "Cashew and pistachio are cross-reactive."
   },
@@ -2418,8 +2444,8 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
       }
     },
     "shapes": {
-      "blw": { "6-8": "ground", "9-11": "ground", "12+": "ground" },
-      "traditional": { "6-8": "ground", "9-11": "ground", "12+": "ground" }
+      "blw": { "6-8": "powder", "9-11": "powder", "12+": "powder" },
+      "traditional": { "6-8": "powder", "9-11": "powder", "12+": "powder" }
     },
     "notes": "Grind to flour consistency; no chunks."
   },
@@ -2444,8 +2470,8 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
       }
     },
     "shapes": {
-      "blw": { "6-8": "ground", "9-11": "ground", "12+": "ground" },
-      "traditional": { "6-8": "ground", "9-11": "ground", "12+": "ground" }
+      "blw": { "6-8": "powder", "9-11": "powder", "12+": "powder" },
+      "traditional": { "6-8": "powder", "9-11": "powder", "12+": "powder" }
     }
   },
   {
@@ -2470,7 +2496,7 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
     },
     "shapes": {
       "blw": { "6-8": "thin-spread", "9-11": "mash", "12+": "thin-spread" },
-      "traditional": { "6-8": "mash", "9-11": "mash", "12+": "mash" }
+      "traditional": { "6-8": "mash", "9-11": "mash", "12+": "thin-spread" }
     },
     "notes": "Sesame is top-9 since 2023 (FASTER Act). Whole seeds excluded per spec."
   },
@@ -2562,7 +2588,7 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
     "minAgeMonths": 6,
     "prep": {
       "blw": {
-        "6-8": "Pre-load a spoon with whole-milk ricotta, or spread it thickly on a soft finger food.",
+        "6-8": "Pre-load a spoon with whole-milk ricotta, or spread it on a soft finger food.",
         "9-11": "Offer ricotta to scoop, or spread on soft finger foods.",
         "12+": "Serve ricotta with soft fruit, or stirred into soft vegetables."
       },
@@ -2599,8 +2625,8 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
       }
     },
     "shapes": {
-      "blw": { "6-8": "thin-spread", "9-11": "thin-spread", "12+": "thin-spread" },
-      "traditional": { "6-8": "mash", "9-11": "mash", "12+": "thin-spread" }
+      "blw": { "6-8": "grated", "9-11": "grated", "12+": "grated" },
+      "traditional": { "6-8": "mash", "9-11": "mash", "12+": "grated" }
     },
     "notes": "Pasteurized. Fresh mozzarella is lower sodium."
   },
@@ -2625,8 +2651,8 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
       }
     },
     "shapes": {
-      "blw": { "6-8": "thin-spread", "9-11": "thin-spread", "12+": "thin-spread" },
-      "traditional": { "6-8": "mash", "9-11": "mash", "12+": "thin-spread" }
+      "blw": { "6-8": "grated", "9-11": "grated", "12+": "grated" },
+      "traditional": { "6-8": "mash", "9-11": "mash", "12+": "grated" }
     },
     "notes": "Pasteurized; moderate sodium, use small amounts. Not processed cheese slices."
   },
@@ -2651,8 +2677,8 @@ export const FOOD_CATALOG: readonly CatalogFood[] = [
       }
     },
     "shapes": {
-      "blw": { "6-8": "ground", "9-11": "ground", "12+": "ground" },
-      "traditional": { "6-8": "mash", "9-11": "ground", "12+": "ground" }
+      "blw": { "6-8": "crumbles", "9-11": "crumbles", "12+": "crumbles" },
+      "traditional": { "6-8": "mash", "9-11": "crumbles", "12+": "crumbles" }
     },
     "notes": "Pasteurized; naturally low sodium. Firm cheese, so thin strips only."
   }
