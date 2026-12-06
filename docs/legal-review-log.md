@@ -3632,3 +3632,30 @@ Founder confirmed Connect to Claude is not in service yet. Verified read-only on
 **Follow-ups:**
 1. After merge: on live, confirm `has_function_privilege('anon', 'public.sign_coppa_direct_notice(text, text)', 'EXECUTE')` is false and `authenticated` is true, and the trigger is `BEFORE INSERT OR UPDATE`. After the next real Add Child, confirm the profile has a server `coppa_attestation_signed_at` and `coppa_direct_notice_version`, and a non-null `coppa_attestation_ip` (if the IP is NULL, PostgREST is not forwarding either header and the IP source needs another look). P0 at merge.
 2. An older bundled iOS build still sends the direct `profiles.update()` and will get "profile server columns are read-only" at Add Child until it is updated. P1.
+
+---
+
+## 2026-12-06 — Feedback screenshots repaired: private bucket, path not public URL
+
+**Reviewer:** in-house (founder asked to fix feedback screenshots; Claude `backend` + `frontend`, live state checked with read-only SQL on 2026-12-06). **Risk level:** Medium (the dialog asked for a public URL to a file that could show a child's data) → fixed in code, **not applied**. **Merging applies `20261206010000_feedback_screenshots_private.sql` to production and needs founder approval first.**
+
+**What was wrong.** Attaching a screenshot to feedback has never worked on production. `20260407000003_feedback_screenshots.sql` (a **public** bucket, an INSERT policy, `feedback.screenshot_url`) is recorded in `schema_migrations`, but its objects were never created: every `schema_migrations` row before `20260502010000` has `statements = NULL`, meaning those versions were stamped into the history table rather than run. Only the hand-run `20260416000000` SELECT policy exists. So every upload failed (no bucket, no INSERT policy). No screenshot was ever stored: live has 0 objects in `feedback-screenshots` and 1 feedback row with no screenshot column. Had it worked as written, the dialog would have saved a public, unauthenticated URL to each screenshot.
+
+**What changed.**
+1. Bucket `feedback-screenshots` created **private** (`public = false`), 5 MB limit, images only (PNG, JPEG, WebP, HEIC, HEIF, GIF). If a public bucket of that name ever exists, the migration switches it to private.
+2. `storage.objects` policies, `authenticated` only and limited to the user's own `{uid}/` folder: upload, view, delete (delete lets the app remove the upload if the feedback row fails to save). No update policy, no anon or public access.
+3. `public.feedback.screenshot_path` stores the object **path** (`{user_id}/{file}`), never a URL. A CHECK requires the path to sit in the row owner's folder and caps it at 255 characters. Feedback RLS is unchanged (insert and read your own only).
+4. `FeedbackDialog` uploads to the private bucket, stores the path, enforces the same 5 MB / image-type limits with plain-language errors, and removes the upload if the feedback row fails to save.
+5. Screenshots are viewed by the founder in the Supabase dashboard (service role), not by URL.
+
+**Deletion and export.** Account deletion (`delete-account`) and the inactive-account purge already remove `feedback-screenshots/{uid}/` (`supabase/functions/_shared/storagePurge.ts`) and the `feedback` rows (`_purge_user_data`). Export My Data selects `*` from `feedback`, so `screenshot_path` is included; the image file itself is not bundled into the export (same as other Storage files).
+
+**Disclosures.** No change to Privacy, Terms, FAQ or `/subprocessors`. Privacy § 2 already lists "what you write in a feedback report, and any screenshot you attach"; storage stays with Supabase, an existing subprocessor.
+
+**Tested.** Local Postgres 16 with a stubbed `storage` schema: applying the file twice is a no-op; a pre-existing public bucket is switched to private; a user can upload, read and delete only in their own folder; uploads outside it, to the bucket root, or by anon are rejected; UPDATE affects 0 rows; a `screenshot_path` in another user's folder, a URL, a `..` path or an over-255 path is rejected; the end-of-file assertions fail when the bucket is public or an anon policy exists. Live permissions checked read-only: `postgres` can insert into `storage.buckets` and create `storage.objects` policies (`supautils.policy_grants`).
+
+**Code refs:** `supabase/migrations/20261206010000_feedback_screenshots_private.sql`, `src/components/FeedbackDialog.tsx`, `src/components/__tests__/FeedbackDialog.test.tsx`, `src/integrations/supabase/types.ts`. Fill in the merge hash.
+
+**Follow-ups:**
+1. After merge: on live, confirm the bucket is private with the 5 MB limit, the 3 policies exist, and `feedback.screenshot_path` exists; then send one feedback with a screenshot from a test account and confirm the object lands under `{uid}/` and the row holds the path. P0 at merge.
+2. Other early versions with `statements = NULL` may have the same gap (recorded but never run). The 2026-10-12 storage audit found this one; a full sweep of pre-`20260502010000` objects is worth doing. P2.
