@@ -8,13 +8,15 @@ import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/hooks/use-toast";
 
+// Bump whenever the direct-notice text below changes; the server records which version was signed.
+export const COPPA_DIRECT_NOTICE_VERSION = "2026-12-06";
+
 interface Props {
-  userId: string;
   onAcknowledged: () => void;
   onCancel?: () => void;
 }
 
-export function CoppaDirectNotice({ userId, onAcknowledged, onCancel }: Props) {
+export function CoppaDirectNotice({ onAcknowledged, onCancel }: Props) {
   const [saving, setSaving] = useState(false);
   const [signedName, setSignedName] = useState("");
   const [isGuardian, setIsGuardian] = useState(false);
@@ -27,15 +29,12 @@ export function CoppaDirectNotice({ userId, onAcknowledged, onCancel }: Props) {
   const handleConfirm = async () => {
     if (!canSubmit) return;
     setSaving(true);
-    const now = new Date().toISOString();
-    const { error } = await supabase
-      .from("profiles")
-      .update({
-        coppa_direct_notice_acknowledged_at: now,
-        coppa_attestation_signed_name: trimmedName,
-        coppa_attestation_signed_at: now,
-      })
-      .eq("id", userId);
+    // Server stamps the acknowledgement, signature, notice version, time, and
+    // IP. The first signature is kept; a repeat call returns it unchanged.
+    const { error } = await supabase.rpc("sign_coppa_direct_notice", {
+      p_signed_name: trimmedName,
+      p_notice_version: COPPA_DIRECT_NOTICE_VERSION,
+    });
     setSaving(false);
     if (error) {
       toast({ title: "Could not save your acknowledgement.", description: error.message, variant: "destructive" });
@@ -100,7 +99,9 @@ export function CoppaDirectNotice({ userId, onAcknowledged, onCancel }: Props) {
           <p className="font-medium text-foreground">Your rights as a parent</p>
           <p className="text-foreground/80">
             You can review, delete, or stop further collection of your child's
-            data at any time. Manage from Profile → Manage Child Data, or email{" "}
+            data at any time. Review it with Profile → Export My Data. Delete a
+            child from Edit Child (tap their name at the top, then the pencil), or
+            everything from Profile → Delete Account. Or email{" "}
             <a href="mailto:coppa@graceflare.com" className="text-primary underline">
               coppa@graceflare.com
             </a>
