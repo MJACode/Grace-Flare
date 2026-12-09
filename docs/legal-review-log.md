@@ -3673,6 +3673,6 @@ Founder confirmed Connect to Claude is not in service yet. Verified read-only on
 
 **Disclosures.** § 10's wording is unchanged: "Signing out removes it. If any logs haven't uploaded yet, we warn you first" describes a user-initiated sign-out, which still behaves exactly that way. An automatic sign-out leaves the copy in the app's private storage on the device, covered by the same § 10 description. It's removed on the next explicit sign-out, a sign-in by a different account, or deletion.
 
-**Code refs:** `src/hooks/useAuth.tsx`, `src/components/OfflineQueryProvider.tsx`, `src/lib/offlineCache.ts`, `src/lib/fetchWithTimeout.ts`, `src/integrations/supabase/client.ts`, `src/components/DashboardLayout.tsx`; commit `cd67a67` plus the QA follow-up. Fill in the merge hash.
+**Code refs:** `src/hooks/useAuth.tsx`, `src/components/OfflineQueryProvider.tsx`, `src/lib/offlineCache.ts`, `src/lib/fetchWithTimeout.ts`, `src/integrations/supabase/client.ts`, `src/components/DashboardLayout.tsx`; PR #336, merged as `b9d8a7c` (2026-12-09).
 
 **Follow-ups:** none for policy text. P3: if a phone's last account never signs in again, its on-device copy stays until the app is deleted or another account signs in. The 24-month inactive-account purge removes the server copy but can't reach the phone. This was already the case when an expired session was never resumed.
