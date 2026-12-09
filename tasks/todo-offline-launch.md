@@ -20,17 +20,17 @@ after last use), initialising refreshes it over the network:
 The existing `readStoredSession()` fallback only kicks in *after* that wait.
 
 ## Plan
-- [ ] **Auth: open from the stored session (native only).** On the native app,
+- [x] **Auth: open from the stored session (native only).** On the native app,
       if `readStoredSession()` finds a session, set it and `loading=false`
       straight away; let supabase-js's own events update it afterwards.
       `SIGNED_OUT` still clears it. The account-deleted check (`checkAccount`
       before queued writes replay) is unchanged.
-- [ ] **Network timeout on Supabase calls.** Wrap the client's `fetch` with a
+- [x] **Network timeout on Supabase calls.** Wrap the client's `fetch` with a
       timeout (REST + auth ~10 s). It must fail like a dropped connection
       (`TypeError`, matched by `isTransientError`), so a timed-out log write
       stays queued and never lands in "couldn't sync". Storage uploads and
       edge functions are exempt (they can take longer).
-- [ ] **No flash of onboarding during cache restore.** Check that
+- [x] **No flash of onboarding during cache restore.** Check that
       `DashboardLayout` doesn't treat "children not restored yet" as "no
       children".
 - [ ] Tests for each, then QA.

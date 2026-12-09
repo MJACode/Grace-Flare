@@ -1,4 +1,5 @@
 import { Navigate, Outlet, Link, useLocation } from "react-router-dom";
+import { useIsRestoring } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
 import { BottomTabBar } from "@/components/BottomTabBar";
 import { ChildSwitcher } from "@/components/ChildSwitcher";
@@ -38,6 +39,9 @@ const backTargets: Record<string, { to: string; label: string }> = {
 export default function DashboardLayout() {
   const { session, loading } = useAuth();
   const { children, activeChild, isLoading: childrenLoading } = useChildren();
+  // While the device cache restores, queries don't fetch and report not-loading
+  // with no data, which would read as "no children" and open onboarding.
+  const isRestoring = useIsRestoring();
   const { prefs } = usePreferences();
   const location = useLocation();
   const role = useCurrentRole(activeChild?.id);
@@ -45,7 +49,7 @@ export default function DashboardLayout() {
   const onboardingInProgress = useOnboardingInProgress();
   const isOnboarding = onboardingInProgress || (!childrenLoading && (!children || children.length === 0));
 
-  if (loading || childrenLoading) {
+  if (loading || childrenLoading || isRestoring) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center gap-3">
         <img
