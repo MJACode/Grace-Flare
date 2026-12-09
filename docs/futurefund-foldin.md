@@ -21,7 +21,7 @@ progress). This file keeps what's still useful so nothing has to be dug out of a
 | F-008 Linked account balance (Plaid) | Read-only 529 balance, first paid feature | **Spec 003, Phase 3** candidate. Possible Flare+ feature |
 | F-009 Open a 529 via partner | Partner-held, KYC | Today: account finder + sponsor links. Partner opening is a later idea |
 | F-010 Automatic contributions | Recurring deposits | **Parked** (money movement) |
-| F-011 Premium waitlist | Test willingness to pay | **Not needed.** Flare+ already exists |
+| F-011 Premium waitlist | Test willingness to pay | **Not needed.** Flare+ already exists, and Baby Future Fund gifting is a Flare+ feature (founder, 2026-12-09) |
 
 ## Business model ideas carried over
 

@@ -187,6 +187,11 @@ automatically.
 
 **Gift page (Phase 1)**
 
+- **FR-003a**: Creating or reopening a gift page, accepting gifts, and using the gift log MUST require the child's
+  owner to have Flare+, checked in the database or server path (Constitution VII), not only in the UI. The
+  account finder, account list and reminders MUST stay free.
+- **FR-003b**: When the owner's Flare+ ends, the public page MUST close, and every received gift, message and
+  video MUST stay viewable, downloadable and deletable by the parent.
 - **FR-004**: A parent or co-parent MUST be able to create one gift page per child with: display name, optional note,
   one or more ways to give (529 gift code + plan name, Venmo handle, PayPal.me handle, "Ask me directly").
 - **FR-005**: The public link MUST use an unguessable token (at least 128 bits) and MUST be readable without login
@@ -200,8 +205,6 @@ automatically.
 
 - **FR-008**: Givers MUST be able to submit: name (required), amount, email, occasion, written message (up to 1,000
   characters), and video (up to 60 seconds and 100 MB, recorded or picked from the device).
-- **FR-008a**: Video recording MUST be offered only when the child's owner has Flare+ (checked server-side at
-  upload, not only in the UI). Without it, the page offers written messages only and shows givers no upgrade prompt.
 - **FR-009**: Submissions MUST be rate-limited per page and per device or IP.
 - **FR-010**: Videos MUST be stored privately and readable only by the child's owner and co-parents via short-lived
   signed URLs.
@@ -241,7 +244,9 @@ automatically.
 
 ## Success Criteria *(mandatory)*
 
-- **SC-001**: At least 30% of parents who open Baby Future Fund create a gift page within 30 days.
+- **SC-001**: At least 30% of Flare+ parents who open Baby Future Fund create a gift page within 30 days.
+- **SC-001a**: Baby Future Fund drives Flare+ upgrades: track the share of new Flare+ subscriptions started from
+  the Baby Future Fund gifting card (first-party event, no third-party tracking).
 - **SC-002**: Gift pages that are shared get at least 1 gift each on average within 60 days.
 - **SC-003 (Phase 2 gate)**: At least 100 families have received at least one gift through a gift page, and at least
   25% of givers chose a method that sends money to the parent rather than the 529 code. That shows demand for card
@@ -263,19 +268,22 @@ automatically.
 ## Founder Decisions (2026-12-09)
 
 1. **Name:** "Baby Future Fund", used for the tab, the page title and the notification category.
-2. **Flare+:** Baby Future Fund includes Flare+ features. Proposed split (**pending founder confirmation**):
-   - **Free:** the account finder and account list, one gift page per child, written messages, every way to give,
-     and the full gift log (Received, Thanked, Moved, total). Free keeps the growth loop open to every family.
-   - **Flare+:** video messages on the gift page (givers can record only when the page owner has Flare+), saving
-     videos to the phone, and a yearly "gift book" export of messages and gift amounts. The parent pays; givers
-     never do.
-   - Givers never see a paywall. If Flare+ lapses, videos already received stay viewable and downloadable
-     (Constitution IV); new videos are turned off.
+2. **Flare+ (decided):** education stays free; sending and receiving money is Flare+.
+   - **Free for everyone:** the account finder, the account list and explainers, opened status, and reminders
+     (unchanged from spec 001).
+   - **Flare+ only:** the gift page and link, giving (messages, videos, every way to give), the gift log (Received,
+     Thanked, Moved, total), saving videos to the phone, and the "move gift money" card. Phase 2 card giving is
+     Flare+ too.
+   - Free parents see one calm, clearly labeled Flare+ card in Baby Future Fund that explains gifting. No
+     pre-checked upsell, no repeat prompts (Constitution I; no dark patterns).
+   - Givers never pay and never see a paywall.
+   - If Flare+ ends: the gift page closes (the link shows "This gift page is closed"), and nothing is deleted. The
+     parent can still view, download and delete every gift, message and video already received (Constitution IV).
+     Restarting Flare+ reopens the same link.
 3. **Video review:** yes. Videos stay hidden until the parent opens them, with no autoplay.
 4. **Venmo and PayPal handles** may be shown on the public gift page. The setup screen MUST tell the parent, in
    plain words, that anyone with the link will see them.
 
 ## Open Decisions (founder)
 
-1. Confirm the Flare+ split above.
-2. **Phase 2 partner.** Stripe Connect is the default candidate; compare it with others in the Phase 2 plan.
+1. **Phase 2 partner.** Stripe Connect is the default candidate; compare it with others in the Phase 2 plan.
