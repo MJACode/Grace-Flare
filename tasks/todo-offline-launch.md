@@ -33,6 +33,12 @@ The existing `readStoredSession()` fallback only kicks in *after* that wait.
 - [x] **No flash of onboarding during cache restore.** Check that
       `DashboardLayout` doesn't treat "children not restored yet" as "no
       children".
+- [x] **QA fixes (cd67a67 review).** An automatic sign-out (`SIGNED_OUT` with
+      no tap) clears memory only and keeps the persisted store, so unsynced
+      logs replay on the next sign-in. Auth requests time out at 8 s (REST stays
+      10 s). The cache restore is time-boxed at 5 s and marks the store
+      read-failed. The caller's abort stays wired through the body read.
+      Legal log entry 2026-12-09.
 - [ ] Tests for each, then QA.
 
 ## Out of scope

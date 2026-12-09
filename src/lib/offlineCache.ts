@@ -131,7 +131,13 @@ let writesEnabled = true;
 export type OfflinePersister = Persister & {
   /** Writes the store now, skipping the throttle — for when the app is backgrounded. */
   flush: (queryClient: QueryClient) => Promise<void>;
+  /** The store couldn't be read in time: leave it untouched for this session. */
+  markReadFailed: () => void;
 };
+
+// After backgrounding, iOS WebKit can leave IndexedDB calls hanging rather
+// than failing. The app opens without the cache after this long.
+export const RESTORE_TIMEOUT_MS = 5_000;
 
 const READ_ATTEMPTS = 3;
 
@@ -178,7 +184,13 @@ export function createOfflinePersister(
     ...base,
     restoreClient: async () => {
       const restored = await base.restoreClient();
+      // A read that hung past the restore timeout and then landed must not
+      // hydrate over a session that has already moved on without it.
+      if (readFailed) return undefined;
       return restored ? prepareRestoredClient(restored, uid) : undefined;
+    },
+    markReadFailed: () => {
+      readFailed = true;
     },
     flush: async (queryClient) => {
       if (!canWrite()) return;

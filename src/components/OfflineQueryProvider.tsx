@@ -6,10 +6,11 @@ import { useAuth } from "@/hooks/useAuth";
 import { setBeforeOnline } from "@/lib/networkStatus";
 import { supabase } from "@/integrations/supabase/client";
 import { holdWritesForRestore, pruneChildren } from "@/lib/offlineLogs";
+import { clearUnsavedReactionFoods } from "@/lib/unsavedReactionFoods";
 import {
   OFFLINE_CACHE_BUSTER,
+  RESTORE_TIMEOUT_MS,
   checkAccount,
-  clearDeviceStore,
   clearForRemovedAccount,
   createOfflinePersister,
   dehydrateOptions,
@@ -57,21 +58,21 @@ export function OfflineQueryProvider({ children }: { children: ReactNode }) {
   const lastUid = useRef<string | null>(null);
 
   // Queued writes and cached rows belong to the account that made them; the
-  // next account on this device must never see or replay them.
+  // next account on this device must never see or replay them. Memory is
+  // dropped here; the restore below removes another account's persisted store.
+  // A session that ended on its own (a failed token refresh, a remote
+  // sign-out) keeps this account's store, so unsynced logs replay when the
+  // same account signs back in. Signing out yourself, Delete Account and a
+  // removed account wipe it through clearDeviceStore instead.
   useEffect(() => {
     if (loading) return;
     const previous = lastUid.current;
     lastUid.current = uid;
     if (!previous || previous === uid) return;
-    if (uid) {
-      // Switched straight to another account: drop memory here; the restore
-      // below removes the previous account's persisted store without
-      // touching this one's.
-      queryClient.getMutationCache().clear();
-      queryClient.clear();
-    } else {
-      void clearDeviceStore(queryClient);
-    }
+    queryClient.getMutationCache().clear();
+    queryClient.clear();
+    clearUnsavedReactionFoods();
+    if (!uid) setRestoredUid(null);
   }, [uid, loading, queryClient]);
 
   useEffect(() => {
@@ -81,27 +82,42 @@ export function OfflineQueryProvider({ children }: { children: ReactNode }) {
     const persister = createOfflinePersister(uid);
     const releaseWrites = holdWritesForRestore();
     void (async () => {
+      const restore = async () => {
+        try {
+          await removeOtherUsersCaches(uid);
+        } catch (err) {
+          // Listing keys can fail when iOS drops the IndexedDB connection. Other
+          // accounts' stores are never read under this uid, so carry on and
+          // restore this one — skipping it would let the first save overwrite
+          // this account's queued writes with an empty cache.
+          console.error("couldn't list offline stores", err);
+        }
+        try {
+          await persistQueryClientRestore({
+            queryClient,
+            persister,
+            // Queued writes never expire; cached reads are trimmed to 7 days in
+            // prepareRestoredClient instead.
+            maxAge: Infinity,
+            buster: OFFLINE_CACHE_BUSTER,
+          });
+        } catch (err) {
+          console.error("offline cache restore failed", err);
+        }
+      };
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timedOut = new Promise<true>((resolve) => {
+        timer = setTimeout(() => resolve(true), RESTORE_TIMEOUT_MS);
+      });
       try {
-        await removeOtherUsersCaches(uid);
-      } catch (err) {
-        // Listing keys can fail when iOS drops the IndexedDB connection. Other
-        // accounts' stores are never read under this uid, so carry on and
-        // restore this one — skipping it would let the first save overwrite
-        // this account's queued writes with an empty cache.
-        console.error("couldn't list offline stores", err);
-      }
-      try {
-        await persistQueryClientRestore({
-          queryClient,
-          persister,
-          // Queued writes never expire; cached reads are trimmed to 7 days in
-          // prepareRestoredClient instead.
-          maxAge: Infinity,
-          buster: OFFLINE_CACHE_BUSTER,
-        });
-      } catch (err) {
-        console.error("offline cache restore failed", err);
+        if (await Promise.race([restore().then(() => false), timedOut])) {
+          // Open without the cache rather than sit on "Loading...", and leave
+          // the unread store (and the queued writes in it) alone.
+          console.error("offline cache restore timed out");
+          persister.markReadFailed();
+        }
       } finally {
+        clearTimeout(timer);
         releaseWrites();
       }
       if (cancelled) return;

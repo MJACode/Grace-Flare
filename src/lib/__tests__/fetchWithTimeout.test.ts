@@ -1,5 +1,10 @@
 import { createClient } from "@supabase/supabase-js";
-import { SUPABASE_FETCH_TIMEOUT_MS, TIMEOUT_MESSAGE, createTimeoutFetch } from "@/lib/fetchWithTimeout";
+import {
+  AUTH_FETCH_TIMEOUT_MS,
+  SUPABASE_FETCH_TIMEOUT_MS,
+  TIMEOUT_MESSAGE,
+  createTimeoutFetch,
+} from "@/lib/fetchWithTimeout";
 import { TransientSyncError, classifyPostgrestError, isTransientError } from "@/lib/offlineLogs";
 
 const BASE = "https://example.supabase.co";
@@ -24,18 +29,27 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("createTimeoutFetch", () => {
-  it.each(["/rest/v1/sleep_logs?select=*", "/auth/v1/token?grant_type=refresh_token"])(
-    "fails %s like a dropped connection after the timeout",
-    async (path) => {
-      const timedFetch = createTimeoutFetch(hangingFetch);
-      const pending = timedFetch(`${BASE}${path}`);
-      const assertion = expect(pending).rejects.toSatisfy(
-        (err: unknown) => err instanceof TypeError && (err as Error).message === TIMEOUT_MESSAGE,
-      );
-      await vi.advanceTimersByTimeAsync(SUPABASE_FETCH_TIMEOUT_MS);
-      await assertion;
-    },
-  );
+  it.each([
+    ["/rest/v1/sleep_logs?select=*", SUPABASE_FETCH_TIMEOUT_MS],
+    ["/auth/v1/token?grant_type=refresh_token", AUTH_FETCH_TIMEOUT_MS],
+  ])("fails %s like a dropped connection after %ims", async (path, ms) => {
+    const timedFetch = createTimeoutFetch(hangingFetch);
+    let settled = false;
+    const pending = timedFetch(`${BASE}${path}`).finally(() => {
+      settled = true;
+    });
+    const assertion = expect(pending).rejects.toSatisfy(
+      (err: unknown) => err instanceof TypeError && (err as Error).message === TIMEOUT_MESSAGE,
+    );
+    await vi.advanceTimersByTimeAsync(ms - 1);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await assertion;
+  });
+
+  it("gives auth a shorter timeout than REST", () => {
+    expect(AUTH_FETCH_TIMEOUT_MS).toBeLessThan(SUPABASE_FETCH_TIMEOUT_MS);
+  });
 
   it("aborts the underlying request when it times out", async () => {
     const timedFetch = createTimeoutFetch(abortableFetch);
@@ -82,6 +96,21 @@ describe("createTimeoutFetch", () => {
     const err = await pending;
     expect((err as Error).name).toBe("AbortError");
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("keeps the caller's abort wired while the body is read", async () => {
+    let passed: AbortSignal | undefined;
+    const timedFetch = createTimeoutFetch(
+      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+        passed = init?.signal ?? undefined;
+        return new Response("[]", { status: 200 });
+      }),
+    );
+    const caller = new AbortController();
+    await timedFetch(`${BASE}/rest/v1/children`, { signal: caller.signal });
+    expect(passed?.aborted).toBe(false);
+    caller.abort();
+    expect(passed?.aborted).toBe(true);
   });
 
   it("honours a signal that was already aborted", async () => {
