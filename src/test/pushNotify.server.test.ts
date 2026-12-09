@@ -268,6 +268,14 @@ describe("push copy (lock-screen rule)", () => {
     });
   });
 
+  it("gift_received push is generic: no giver name, no child name, no amount", () => {
+    expect(pushCopyFor("gift_received")).toEqual({
+      title: "New gift",
+      body: "Someone left a gift. Tap to see it.",
+      route: "/dashboard/financial",
+    });
+  });
+
   it("never interpolates anything: copy is fixed text with no placeholders", () => {
     for (const copy of Object.values(PUSH_COPY)) {
       expect(`${copy.title} ${copy.body}`).not.toMatch(/\$\{|\{|\}/);

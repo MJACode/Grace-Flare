@@ -21,6 +21,11 @@ describe("daily cap: existing-today count", () => {
     expect(countExistingToday(notes, isToday)).toBe(0);
   });
 
+  it("gift_received rows never count toward the cap", () => {
+    expect(CAP_EXEMPT_TYPES.has("gift_received")).toBe(true);
+    expect(countExistingToday([row("gift_received"), row("gift_received"), row("sleep_reminder")], isToday)).toBe(1);
+  });
+
   it("three notes plus one nudge leave room for two more under the default cap of 3", () => {
     const rows = [
       row("caregiver_note"),
@@ -41,7 +46,7 @@ describe("daily cap: existing-today count", () => {
     expect(countExistingToday(rows, isToday)).toBe(1);
   });
 
-  it("caregiver_note is the only exempt type", () => {
-    expect([...CAP_EXEMPT_TYPES]).toEqual(["caregiver_note"]);
+  it("caregiver_note and gift_received are the only exempt types (messages from people, not nudges)", () => {
+    expect([...CAP_EXEMPT_TYPES]).toEqual(["caregiver_note", "gift_received"]);
   });
 });

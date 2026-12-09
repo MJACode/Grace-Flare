@@ -3676,3 +3676,35 @@ Founder confirmed Connect to Claude is not in service yet. Verified read-only on
 **Code refs:** `src/hooks/useAuth.tsx`, `src/components/OfflineQueryProvider.tsx`, `src/lib/offlineCache.ts`, `src/lib/fetchWithTimeout.ts`, `src/integrations/supabase/client.ts`, `src/components/DashboardLayout.tsx`; PR #336, merged as `b9d8a7c` (2026-12-09).
 
 **Follow-ups:** none for policy text. P3: if a phone's last account never signs in again, its on-device copy stays until the app is deleted or another account signs in. The 24-month inactive-account purge removes the server copy but can't reach the phone. This was already the case when an expired session was never resumed.
+
+---
+
+## 2026-12-09 — Baby Future Fund, Phase 1 backend: gift pages, gift log, gift videos
+
+**Reviewer:** in-house (founder approved spec 003 and its plan, #334 and #335; Claude). **Risk level:** Medium (first logged-out data entry point, and data from people who aren't users), mitigated below. **Merging applies `20261209200000_baby_future_fund_gifts.sql` to production and deploys the `gift-page` edge function. It needs founder approval first.**
+
+**What this PR adds (backend only, no screen yet).**
+1. `public.gift_pages`: one public gift page per child, with a display name the parent chooses, an optional note, ways to give (529 gift code and plan name, Venmo handle, PayPal.me name, "ask me directly"), and a 256-bit link token. Written only through three RPCs that require the child's owner or an active co-parent, and Flare+.
+2. `public.gifts`: the gift log. Fields: giver name, optional email, amount, occasion, message, optional video path, Received / Thanked / Moved, and a submitter hash for rate limiting. The hash is an HMAC of IP and page; the raw IP is never stored, and the hash is nulled after 7 days by a daily cron.
+3. Private Storage bucket `gift-videos` (100 MB, MP4 / WebM / QuickTime), under `{owner_uid}/{child_id}/{gift_id}.{ext}`. Only the owner and co-parents can read or delete. No client upload: uploads use one-time signed URLs issued by the edge function.
+4. Edge function `gift-page` (`verify_jwt = false`). It is the only way a logged-out visitor reaches this data. It returns only the display name, note and ways to give; unknown, turned-off and non-Flare+ pages all answer `closed`. It accepts a submission, limited to 5 per submitter per hour and 50 per page per day. The anon role has no grants on the tables, functions or bucket.
+5. In-app notification `gift_received` to the owner and active co-parents, with the giver's name. Push copy is generic and names nobody. No push is sent yet. It doesn't count toward the daily reminder cap.
+
+**Access.** Caregivers can't see gifts (same as Finance today). Reads and deletes don't check Flare+, so a family whose Flare+ lapses keeps viewing, downloading and deleting what they received; writes and the public page need Flare+.
+
+**Deletion and export.** Rows cascade from `children` and `auth.users`, so child deletion, account deletion and the inactive purge remove them without changing `_purge_user_data`. `gift-videos/{uid}/` is added to `storagePurge.ts`, so account deletion and the inactive purge remove the videos. Export My Data does not include gifts yet (follow-up 2).
+
+**Disclosures.** Not changed in this PR, because nothing collects this data until the app screens (PR 2) and the public page (PR 3) ship. **PR 2 must update** Privacy § 2 (giver data: name, optional email, message, video, amount), § 5 (the gift page is shared by the parent's choice; anyone with the link sees the display name, note and payment handles), and § 8 (deletion covers gifts and videos), plus Terms (content from givers, acceptable use, givers must be adults) and the FAQ. `/subprocessors` is unchanged: Supabase only.
+
+**Tested.** Local Postgres 16 with a stub of the live schema (`supabase/tests/gifts_rls/`): the migration applies, re-applies as a no-op, and its end-of-file assertions pass. 53 role-by-role checks pass, covering owner, co-parent, caregiver, other family, free owner, anon, service_role, Flare+ lapse, the storage policies, the cron, deleting a page that has gifts, backdating a manual gift, and child-delete cascade. An independent QA pass found the page-delete bug (fixed) and the follow-ups below. Vitest: `src/test/giftPage.server.test.ts` (validation, closed-page uniformity, rate limits, signed upload, finalize checks, CORS); `storagePurge`, `pushNotify` and `notificationCap` updated.
+
+**Code refs:** `supabase/migrations/20261209200000_baby_future_fund_gifts.sql`, `supabase/functions/gift-page/index.ts`, `supabase/functions/_shared/giftPage.ts`, `supabase/functions/_shared/storagePurge.ts`, `supabase/functions/_shared/pushNotify.ts`, `supabase/functions/_shared/notificationCap.ts`, `supabase/functions/check-notifications/index.ts`, `supabase/config.toml`, `supabase/tests/gifts_rls/`. Fill in the merge hash.
+
+**Follow-ups:**
+1. After merge: on live, confirm the bucket is private at 100 MB, the 6 table policies and 2 storage policies exist, anon has no privilege on either table or the RPCs, the cron job exists, and `gift-page` answers `{ closed: true }` for a random token. P0 at merge.
+2. Add `gifts` and `gift_pages` to Export My Data (`src/lib/exportUserData.ts`) in PR 2. P1.
+3. A giver who starts a video and never finishes leaves the gift with `video_status = 'pending'`. The app should show "video didn't finish uploading" after 3 hours. PR 2. P2.
+4. Check the project's global Storage upload limit in the dashboard. If it's below 100 MB, uploads over that limit fail with 413 even though the bucket allows 100 MB. Raise the global limit or lower the bucket's before PR 3. Consider resumable (TUS) uploads for phone videos in PR 3. P1.
+5. Confirm on live which client-IP header the edge gateway sets (`cf-connecting-ip` is preferred, then the first `X-Forwarded-For` hop). Send a request with a forged `X-Forwarded-For` and check the hash doesn't change. If it does, the 5-per-hour limit for one giver can be bypassed; the 50-per-page-per-day cap still holds. P1.
+6. Gate for PR 2: deleting a child or a single gift from the app must remove its videos through the Storage API (spec SC-006). SQL can't delete Storage objects. Account deletion and the inactive purge already cover `{uid}/`. P0 for PR 2.
+7. Sweep abandoned uploads: gifts still `pending` after 3 hours, and their objects, cleaned up through the Storage API from an existing cron function. P2.

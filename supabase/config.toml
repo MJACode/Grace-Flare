@@ -70,3 +70,8 @@ verify_jwt = true
 
 [functions.weekly-insights]
 verify_jwt = false
+
+# Baby Future Fund public gift page (/gift/:token). Givers have no account:
+# the page token is the credential, checked in _shared/giftPage.ts.
+[functions.gift-page]
+verify_jwt = false

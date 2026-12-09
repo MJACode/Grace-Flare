@@ -40,7 +40,7 @@ unchanged.
 | VII. Access in the database | Pass | RLS on both tables. The Flare+ check is in RLS and in the edge function, not only in the UI. The anon role has no grants |
 | VIII. Prove it by running it | Pass, if done | Migration applied and verified on live, the edge function exercised against a preview, and the delete-account purge re-run with a gift video |
 
-## Data Model (migration `20261210000000_baby_future_fund_gifts.sql`)
+## Data Model (migration `20261209200000_baby_future_fund_gifts.sql`)
 
 **`public.gift_pages`**: one row per child.
 
@@ -97,7 +97,9 @@ inactive purge cover it).
 **Purge**: add `gifts` and `gift_pages` to `_purge_user_data` and `delete_user_account()` (rows also cascade
 from `children`, but the purge helpers list every table explicitly, per 20260507010000).
 
-**Notifications**: a new type `gift_received` in the existing `finance` category (that category's label becomes
+**Notifications** (as built: in-app only for now, written by an AFTER INSERT trigger like `caregiver_note`, and
+exempt from the daily cap; push copy is ready for when a push path exists): a new type `gift_received` in the
+existing `finance` category (that category's label becomes
 "Baby Future Fund"). It's inserted by the edge function. Push copy in `_shared/pushNotify.ts` carries no giver or
 child name: "New gift" / "Someone left a gift. Tap to see it.", routing to the financial route.
 
