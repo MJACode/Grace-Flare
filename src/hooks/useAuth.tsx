@@ -22,9 +22,16 @@ const AuthContext = createContext<AuthContextType>({
 const withOfflineFallback = (session: Session | null) =>
   session ?? (isOfflinePersistenceEnabled() ? readStoredSession() : null);
 
+// supabase-js only reports the session after initialising, which refreshes an
+// expired token first and keeps retrying for up to 30 s with no signal. On the
+// native app, open straight from the stored session and the restored cache so
+// timers and logging work offline; supabase-js's events replace it afterwards.
+const readDeviceSession = () => (isOfflinePersistenceEnabled() ? readStoredSession() : null);
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [session, setSession] = useState<Session | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [deviceSession] = useState(readDeviceSession);
+  const [session, setSession] = useState<Session | null>(deviceSession);
+  const [loading, setLoading] = useState(deviceSession === null);
 
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange(

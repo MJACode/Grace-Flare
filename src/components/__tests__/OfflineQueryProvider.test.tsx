@@ -1,5 +1,12 @@
-import { act, render, waitFor } from "@testing-library/react";
-import { dehydrate, hydrate, onlineManager, QueryClientProvider, type QueryClient } from "@tanstack/react-query";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import {
+  dehydrate,
+  hydrate,
+  onlineManager,
+  QueryClientProvider,
+  useIsRestoring,
+  type QueryClient,
+} from "@tanstack/react-query";
 
 const h = vi.hoisted(() => ({
   native: false,
@@ -10,11 +17,15 @@ const h = vi.hoisted(() => ({
   createPersister: vi.fn(),
   archived: [] as string[],
   archivedCheckFails: false,
-  lookups: [] as Array<{ table: string; inIds?: unknown; not?: unknown[] }>,
+  lookups: [] as Array<{ table: string; inIds?: unknown; not?: unknown[]; insert?: unknown }>,
   // Native-path storage controls.
   store: new Map<string, string>(),
   keysFail: false,
   readsFail: false,
+  readsHang: false,
+  readGate: null as null | Promise<void>,
+  readStarted: false,
+  restoreTimeoutMs: 50,
   appListeners: [] as Array<(s: { isActive: boolean }) => void>,
 }));
 
@@ -31,12 +42,13 @@ vi.mock("@/lib/networkStatus", () => ({
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
     from: (table: string) => {
-      const lookup: { table: string; inIds?: unknown; not?: unknown[] } = { table };
+      const lookup: { table: string; inIds?: unknown; not?: unknown[]; insert?: unknown } = { table };
       h.lookups.push(lookup);
       const chain: Record<string, unknown> = {
         select: () => chain,
         in: (_col: string, ids: unknown) => ((lookup.inIds = ids), chain),
         not: (...args: unknown[]) => ((lookup.not = args), chain),
+        insert: (row: unknown) => ((lookup.insert = row), chain),
         then: (resolve: (v: unknown) => unknown) =>
           Promise.resolve(
             h.archivedCheckFails
@@ -60,6 +72,11 @@ vi.mock("@capacitor/app", () => ({
 
 const memoryStore = () => ({
   getItem: async (k: string) => {
+    if (h.readsHang) return new Promise<string | null>(() => {});
+    if (h.readGate) {
+      h.readStarted = true;
+      await h.readGate;
+    }
     if (h.readsFail) throw new Error("Connection to Indexed Database server lost");
     return h.store.get(k) ?? null;
   },
@@ -72,6 +89,10 @@ vi.mock("@/lib/offlineCache", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/offlineCache")>();
   return {
     ...actual,
+    get RESTORE_TIMEOUT_MS() {
+      return h.restoreTimeoutMs;
+    },
+    clearDeviceStore: (queryClient: QueryClient) => actual.clearDeviceStore(queryClient, memoryStore()),
     createOfflinePersister: (uid: string) => {
       h.createPersister(uid);
       return actual.createOfflinePersister(uid, memoryStore(), { readRetryDelayMs: 0 });
@@ -103,14 +124,20 @@ const insert = (childId: string, id: string) =>
     row: { id, child_id: childId, parent_id: "user-a", logged_at: "2026-10-18T10:00:00.000Z", diaper_type: "wet" },
   }) as const;
 
+function RestoreProbe() {
+  return <span>{useIsRestoring() ? "restoring" : "ready"}</span>;
+}
+
+const tree = (client: QueryClient) => (
+  <QueryClientProvider client={client}>
+    <OfflineQueryProvider>
+      <RestoreProbe />
+    </OfflineQueryProvider>
+  </QueryClientProvider>
+);
+
 function mount(client: QueryClient) {
-  return render(
-    <QueryClientProvider client={client}>
-      <OfflineQueryProvider>
-        <span />
-      </OfflineQueryProvider>
-    </QueryClientProvider>,
-  );
+  return render(tree(client));
 }
 
 let client: QueryClient;
@@ -127,6 +154,10 @@ beforeEach(() => {
   h.store = new Map();
   h.keysFail = false;
   h.readsFail = false;
+  h.readsHang = false;
+  h.readGate = null;
+  h.readStarted = false;
+  h.restoreTimeoutMs = 50;
   h.appListeners = [];
   client = createAppQueryClient();
   onlineManager.setOnline(false);
@@ -255,6 +286,74 @@ describe("OfflineQueryProvider", () => {
       await waitFor(() => expect(countUnsyncedWrites(client)).toBe(1));
       await act(() => new Promise((r) => setTimeout(r, 1100)));
       expect(h.store.get(offlineCacheKey("user-a"))).toContain("row-1");
+    });
+
+    it("keeps unsynced logs on the phone when the session ends on its own, and replays them on sign-in", async () => {
+      await seedStoreWithQueuedWrite();
+      const view = mount(client);
+      await waitFor(() => expect(countUnsyncedWrites(client)).toBe(1));
+
+      // supabase-js fires SIGNED_OUT after a failed refresh (e.g. a reused token).
+      h.user = null;
+      view.rerender(tree(client));
+      expect(countUnsyncedWrites(client)).toBe(0);
+      await act(() => new Promise((r) => setTimeout(r, 1100)));
+      expect(h.store.get(offlineCacheKey("user-a"))).toContain("row-1");
+
+      h.getUser.mockResolvedValue({ data: { user: { id: "user-a" } }, error: null });
+      onlineManager.setOnline(true);
+      h.user = { id: "user-a" };
+      view.rerender(tree(client));
+
+      await waitFor(() =>
+        expect(h.lookups).toContainEqual(expect.objectContaining({ table: "diaper_logs", insert: expect.objectContaining({ id: "row-1" }) })),
+      );
+      await waitFor(() => expect(countUnsyncedWrites(client)).toBe(0));
+      // Let the throttled save land here rather than in the next test's store.
+      await act(() => new Promise((r) => setTimeout(r, 1100)));
+    });
+
+    it("drops a restore that lands after the session ended", async () => {
+      const previousSession = createAppQueryClient();
+      await submitOfflineLog(previousSession, insert("child-1", "row-1"));
+      previousSession.setQueryData(["children"], [{ id: "child-1" }]);
+      await (await realCreatePersister("user-a")).flush(previousSession);
+      previousSession.getMutationCache().clear();
+      // A slow read, not a hung one: the restore timeout mustn't be what drops it.
+      h.restoreTimeoutMs = 60_000;
+      let finishRead!: () => void;
+      h.readGate = new Promise<void>((resolve) => (finishRead = resolve));
+
+      const view = mount(client);
+      await waitFor(() => expect(h.readStarted).toBe(true));
+      // supabase-js signs user-a out while the store read is still pending.
+      h.user = null;
+      view.rerender(tree(client));
+      await act(async () => {
+        finishRead();
+        await new Promise((r) => setTimeout(r, 0));
+      });
+
+      expect(countUnsyncedWrites(client)).toBe(0);
+      expect(client.getQueryData(["children"])).toBeUndefined();
+    });
+
+    it("opens without the cache when IndexedDB hangs, and leaves the store on disk alone", async () => {
+      await seedStoreWithQueuedWrite();
+      h.readsHang = true;
+      mount(client);
+
+      expect(screen.getByText("restoring")).toBeTruthy();
+      await waitFor(() => expect(screen.getByText("ready")).toBeTruthy());
+
+      await submitOfflineLog(client, insert("child-1", "row-2"));
+      await act(async () => {
+        h.appListeners[0]?.({ isActive: false });
+        await new Promise((r) => setTimeout(r, 1100));
+      });
+      const stored = h.store.get(offlineCacheKey("user-a"));
+      expect(stored).toContain("row-1");
+      expect(stored).not.toContain("row-2");
     });
 
     it("releases held taps when the restore fails", async () => {
