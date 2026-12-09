@@ -1,4 +1,4 @@
-# Feature Specification: Future Fund (Finance becomes gifting + accounts)
+# Feature Specification: Baby Future Fund (Finance becomes gifting + accounts)
 
 **Feature Branch**: `claude/dreamy-keller-pn9udn` (spec only; build branches per phase)
 
@@ -20,7 +20,7 @@ child's future. Today the money arrives as checks, Venmo, and cash in birthday c
 thank-yous get forgotten, and the video from Grandma lives in a text thread.
 
 **What this replaces or simplifies:**
-- The **Finance** page becomes **Future Fund**. The account finder and account list (spec
+- The **Finance** page becomes **Baby Future Fund**. The account finder and account list (spec
   [001-finance-account-finder](../001-finance-account-finder/spec.md)) stay as the "education" half, unchanged in logic.
 - It **reverses** one decision in that spec: "no contribution log". Received gifts are now logged, because a gift log
   is what parents need for thank-yous and to know what to move into the child's account.
@@ -53,7 +53,7 @@ identity checks on the parent (KYC) and holds funds in transit.
 
 ### User Story 1 - Parent sets up and shares a gift page (Priority: P1)
 
-From Future Fund, a parent taps "Share a gift link", picks a display name (default: the child's first name), writes
+From Baby Future Fund, a parent taps "Share a gift link", picks a display name (default: the child's first name), writes
 an optional note ("We're saving for Ava's first years of school"), and chooses where gifts go. Then they share the
 link through the phone's share sheet.
 
@@ -66,10 +66,11 @@ ways to give.
 
 **Acceptance Scenarios**:
 
-1. **Given** a parent on Future Fund, **When** they create a gift page, **Then** they get a link with an unguessable
+1. **Given** a parent on Baby Future Fund, **When** they create a gift page, **Then** they get a link with an unguessable
    token and the native share sheet opens.
 2. **Given** the setup screen, **When** the parent picks ways to give, **Then** the options are: 529 gift code (with
-   the plan's name), Venmo handle, PayPal.me handle, or "Ask me directly". At least one is required.
+   the plan's name), Venmo handle, PayPal.me handle, or "Ask me directly". At least one is required. Choosing
+   Venmo or PayPal shows a note that anyone with the link will see the handle.
 3. **Given** a live gift page, **When** the parent turns it off, **Then** the link shows "This gift page is closed"
    at once, and nothing about the child shows.
 4. **Given** the public page, **When** anyone opens it, **Then** it shows no birthdate, photo, last name, location,
@@ -134,7 +135,7 @@ own contribution link. The parent marks "Moved". The total tracks moved vs. not 
 
 **Acceptance Scenarios**:
 
-1. **Given** received gifts that weren't given via the 529 gift code, **When** the parent opens Future Fund, **Then**
+1. **Given** received gifts that weren't given via the 529 gift code, **When** the parent opens Baby Future Fund, **Then**
    one calm card shows the amount not yet moved and the linked account's contribution link. No nagging, no repeats
    (Constitution I).
 2. **Given** a parent marks gifts as moved, **Then** the card disappears until a new gift arrives.
@@ -164,7 +165,7 @@ automatically.
 - **Child deleted or account deleted**: gift page, gifts, messages, and videos are deleted with it, including
   Storage objects (follow the `delete-account` Storage purge path).
 - **Inactive-account purge (24 months)**: gift data is purged with the account.
-- **Co-parent**: full access to Future Fund, the gift page, and the log. **Caregivers** do not see Future Fund
+- **Co-parent**: full access to Baby Future Fund, the gift page, and the log. **Caregivers** do not see Baby Future Fund
   (matches today's Finance rule).
 - **Givers on the team** (e.g. a grandparent caregiver): they use the same public link. No in-app giving surface.
 - **Abuse**: offensive video or message. The parent can delete it; videos are hidden until the parent opens them
@@ -179,8 +180,8 @@ automatically.
 **Rename and structure**
 
 - **FR-001**: The Finance entry points (home tile, More, onboarding "Financial planning" interest, route label) MUST
-  be renamed "Future Fund". `/records/financial` keeps working (redirect or alias) so existing links don't break.
-- **FR-002**: Future Fund MUST show, in order: gift summary and share action, the account finder, the account list.
+  be renamed "Baby Future Fund". `/records/financial` keeps working (redirect or alias) so existing links don't break.
+- **FR-002**: Baby Future Fund MUST show, in order: gift summary and share action, the account finder, the account list.
   The account finder and account list keep their current logic, sponsors rules, and reminders.
 - **FR-003**: No existing finance data or table is dropped (Constitution IV).
 
@@ -199,6 +200,8 @@ automatically.
 
 - **FR-008**: Givers MUST be able to submit: name (required), amount, email, occasion, written message (up to 1,000
   characters), and video (up to 60 seconds and 100 MB, recorded or picked from the device).
+- **FR-008a**: Video recording MUST be offered only when the child's owner has Flare+ (checked server-side at
+  upload, not only in the UI). Without it, the page offers written messages only and shows givers no upgrade prompt.
 - **FR-009**: Submissions MUST be rate-limited per page and per device or IP.
 - **FR-010**: Videos MUST be stored privately and readable only by the child's owner and co-parents via short-lived
   signed URLs.
@@ -209,7 +212,7 @@ automatically.
   for the current calendar year.
 - **FR-012**: Parents MUST be able to add a gift by hand, edit gift fields, delete a gift (and its video), and save a
   video to the device.
-- **FR-013**: A new gift MUST create one in-app notification (and push, if enabled) in a "Future Fund" notification
+- **FR-013**: A new gift MUST create one in-app notification (and push, if enabled) in a "Baby Future Fund" notification
   category that follows existing mutes, quiet hours, and the daily cap.
 - **FR-014**: Every write MUST confirm success or explain the failure (Constitution VI). This includes the public
   submit form.
@@ -238,7 +241,7 @@ automatically.
 
 ## Success Criteria *(mandatory)*
 
-- **SC-001**: At least 30% of parents who open Future Fund create a gift page within 30 days.
+- **SC-001**: At least 30% of parents who open Baby Future Fund create a gift page within 30 days.
 - **SC-002**: Gift pages that are shared get at least 1 gift each on average within 60 days.
 - **SC-003 (Phase 2 gate)**: At least 100 families have received at least one gift through a gift page, and at least
   25% of givers chose a method that sends money to the parent rather than the 529 code. That shows demand for card
@@ -257,13 +260,22 @@ automatically.
 - Phase 1 needs no payments partner and no new subprocessor, except possibly video transcoding (decide in plan).
 - The founder's original "holding account" idea is replaced by the partner model in Phase 2 (see Money principle).
 
+## Founder Decisions (2026-12-09)
+
+1. **Name:** "Baby Future Fund", used for the tab, the page title and the notification category.
+2. **Flare+:** Baby Future Fund includes Flare+ features. Proposed split (**pending founder confirmation**):
+   - **Free:** the account finder and account list, one gift page per child, written messages, every way to give,
+     and the full gift log (Received, Thanked, Moved, total). Free keeps the growth loop open to every family.
+   - **Flare+:** video messages on the gift page (givers can record only when the page owner has Flare+), saving
+     videos to the phone, and a yearly "gift book" export of messages and gift amounts. The parent pays; givers
+     never do.
+   - Givers never see a paywall. If Flare+ lapses, videos already received stay viewable and downloadable
+     (Constitution IV); new videos are turned off.
+3. **Video review:** yes. Videos stay hidden until the parent opens them, with no autoplay.
+4. **Venmo and PayPal handles** may be shown on the public gift page. The setup screen MUST tell the parent, in
+   plain words, that anyone with the link will see them.
+
 ## Open Decisions (founder)
 
-1. **Name.** "Future Fund" in the app (recommended, short and fits the brand rule "Grace Flare / Flare+"), or "Baby
-   Future Fund"?
-2. **Flare+.** Is the gift page free (recommended: it is the growth loop) with Flare+ adding, for example, unlimited
-   video length or multiple pages per child?
-3. **Video review.** Hide videos until the parent opens them (recommended) or show immediately?
-4. **Venmo and PayPal handles on a public page.** These reveal the parent's payment identity to anyone with the link.
-   OK, or offer only the 529 code and "Ask me directly" in Phase 1?
-5. **Phase 2 partner.** Stripe Connect is the default candidate; compare it with others in the Phase 2 plan.
+1. Confirm the Flare+ split above.
+2. **Phase 2 partner.** Stripe Connect is the default candidate; compare it with others in the Phase 2 plan.
