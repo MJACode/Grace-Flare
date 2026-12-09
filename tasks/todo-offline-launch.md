@@ -44,7 +44,7 @@ The existing `readStoredSession()` fallback only kicks in *after* that wait.
       listing can't delete the next account's store. While the store is
       unreadable and logs are waiting, the sync banner says "Keep the app open
       until your logs upload."
-- [ ] Tests for each, then QA.
+- [x] Tests for each, then QA (3 rounds; Pass on round 3).
 
 ## Out of scope
 - Web/PWA offline (no persisted cache on the web, by design: Privacy § 10).
@@ -52,4 +52,15 @@ The existing `readStoredSession()` fallback only kicks in *after* that wait.
 - Persisted data list unchanged, so no Privacy policy change.
 
 ## Review
-_(filled in after ship)_
+- Root cause confirmed in auth-js: an expired token makes init retry the refresh
+  for up to 30 s, and with no fetch timeout weak signal hangs much longer.
+- QA round 1 caught a real regression: seeding the session early turned a
+  cold-start automatic SIGNED_OUT into a wipe of unsynced logs. Fixed: an
+  automatic sign-out clears memory only.
+- QA round 2 caught a late restore leaking account A into the next account.
+  Fixed with `cancelRestore()`, which drops late reads without blocking saves.
+- Round 3 should-fixes (stale "unreadable" flag, banner live region) are applied.
+- Follow-ups: retry an unreadable store on app foreground; fresh install opened
+  offline with no cache still lands on onboarding.
+- Needs device check: airplane-mode cold start >1 h after last use; captive
+  Wi-Fi; revoke-session-then-sign-in (same and different account).

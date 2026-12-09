@@ -77,14 +77,14 @@ export function OfflineSyncBanner({ className }: { className?: string }) {
             <span>All caught up</span>
           </div>
         ) : null}
-      </div>
 
-      {keepOpen && (
-        <div className={cn(strip, "bg-accent/10 border-accent/30 text-foreground")}>
-          <AlertCircle aria-hidden className="w-4 h-4 shrink-0 text-accent" />
-          <span>Keep the app open until your logs upload.</span>
-        </div>
-      )}
+        {keepOpen && (
+          <div className={cn(strip, "bg-accent/10 border-accent/30 text-foreground")}>
+            <AlertCircle aria-hidden className="w-4 h-4 shrink-0 text-accent" />
+            <span>Keep the app open until your logs upload.</span>
+          </div>
+        )}
+      </div>
 
       {failures.length > 0 && (
         <div className={cn(strip, "bg-accent/10 border-accent/30 text-foreground py-1")}>

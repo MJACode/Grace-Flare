@@ -176,7 +176,8 @@ export function createOfflinePersister(
   let restoreCancelled = false;
   const markReadFailed = () => {
     readFailed = true;
-    setStoreUnreadable(true);
+    // An abandoned session's late failure must not flag the next session's store.
+    if (!restoreCancelled) setStoreUnreadable(true);
   };
   const canWrite = () => writesEnabled && !readFailed;
 

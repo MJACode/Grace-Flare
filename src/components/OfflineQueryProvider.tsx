@@ -123,7 +123,7 @@ export function OfflineQueryProvider({ children }: { children: ReactNode }) {
           // Open without the cache rather than sit on "Loading...", and leave
           // the unread store (and the queued writes in it) alone.
           console.error("offline cache restore timed out");
-          persister.markReadFailed();
+          if (!cancelled) persister.markReadFailed();
         }
       } finally {
         clearTimeout(timer);
