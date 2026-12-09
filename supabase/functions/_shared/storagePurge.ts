@@ -38,6 +38,8 @@ export const USER_STORAGE_BUCKETS = [
   // that if the bucket is (re)created its files are covered; until then the
   // purge records a "bucket not found" error for it and moves on.
   "feedback-screenshots",
+  // Baby Future Fund gift videos: {owner_uid}/{child_id}/{gift_id}.{ext}.
+  "gift-videos",
 ] as const;
 
 export type UserStorageBucket = (typeof USER_STORAGE_BUCKETS)[number];

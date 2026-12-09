@@ -4,22 +4,24 @@ Plan: [plan.md](plan.md). `[P]` = can run in parallel with the other `[P]` tasks
 
 ## PR 1: Backend (requires review; touches child data and RLS)
 
-- [ ] T001 Migration `20261210000000_baby_future_fund_gifts.sql`: `gift_pages`, `gifts`, CHECKs, `parent_id`
+- [x] T001 Migration `20261209200000_baby_future_fund_gifts.sql`: `gift_pages`, `gifts`, CHECKs, `parent_id`
       trigger, indexes on `(child_id, created_at desc)` and `gift_pages(token)`.
-- [ ] T002 Same migration: `can_use_gifting(child_id)` plus RLS (select and delete use `can_manage_child_finance`;
+- [x] T002 Same migration: `can_use_gifting(child_id)` plus RLS (select and delete use `can_manage_child_finance`;
       insert and update also require Flare+). Revoke from PUBLIC and anon; grant to authenticated.
-- [ ] T003 Same migration: RPCs `upsert_gift_page`, `set_gift_page_active`, `rotate_gift_page_token` (token from
+- [x] T003 Same migration: RPCs `upsert_gift_page`, `set_gift_page_active`, `rotate_gift_page_token` (token from
       `gen_random_bytes(32)`, validation of `ways_to_give`).
-- [ ] T004 Same migration: private `gift-videos` bucket plus `storage.objects` select and delete policies.
-- [ ] T005 Same migration: add both tables to `_purge_user_data` and `delete_user_account()`. Null out
-      `submitter_hash` after 7 days in the existing daily purge cron. End-of-file assertions, as in
-      20261206010000.
-- [ ] T006 [P] `_shared/storagePurge.ts`: add `gift-videos` to `USER_STORAGE_BUCKETS`, plus a test.
-- [ ] T007 [P] `_shared/pushNotify.ts`: `gift_received` copy (no names) and finance copy renamed to "Baby Future
+- [x] T004 Same migration: private `gift-videos` bucket plus `storage.objects` select and delete policies.
+- [x] T005 Same migration: deletion is covered by FK cascades from `children` and `auth.users`, so
+      `_purge_user_data` and `delete_user_account()` need no change (the 2026-05-24 lesson says don't redefine
+      them). A new daily cron, `gifts-submitter-hash-expiry`, nulls `submitter_hash` after 7 days. End-of-file
+      assertions, as in 20261206010000.
+- [x] T006 [P] `_shared/storagePurge.ts`: add `gift-videos` to `USER_STORAGE_BUCKETS`, plus a test.
+- [x] T007 [P] `_shared/pushNotify.ts`: `gift_received` copy (no names) and finance copy renamed to "Baby Future
       Fund", plus a test.
-- [ ] T008 Edge function `supabase/functions/gift-page/` with GET, submit and finalize, rate limits and CORS. Add
+- [x] T008 Edge function `supabase/functions/gift-page/` with GET, submit and finalize, rate limits and CORS. Add
       `[functions.gift-page] verify_jwt = false` to `supabase/config.toml`.
-- [ ] T009 Tests:
+- [x] T009 Tests (DB checks: `supabase/tests/gifts_rls/run.sh`, local Postgres 16, 53 checks; function:
+      `src/test/giftPage.server.test.ts`):
       - (a) RLS: parent B can't read or write parent A's gifts or pages; a caregiver can't read them; a co-parent
         can.
       - (b) Flare+: a free owner can't insert or update but can still select and delete.
@@ -31,6 +33,10 @@ Plan: [plan.md](plan.md). `[P]` = can run in parallel with the other `[P]` tasks
       VIII).
 
 ## PR 2: App (Baby Future Fund section + disclosures)
+
+Carried over from PR 1 (see the 2026-12-09 legal-review-log entry): add `gifts` and `gift_pages` to Export My Data,
+and show "video didn't finish uploading" for gifts stuck in `pending` for more than 3 hours. Deleting a gift or
+child from the app must remove its video through the Storage API first.
 
 - [ ] T011 Mobbin references for the gift-page setup sheet and the gift log (iOS). Cite the links in the PR.
 - [ ] T012 [P] Rename Finance to "Baby Future Fund": `FinancialTab`, `QuickNavGrid` tile, More entry, onboarding

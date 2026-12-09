@@ -11,7 +11,11 @@
 //                    person, not an app nudge; counting it would let a busy
 //                    note day suppress sleep / diaper / allergen reminders.
 
-export const CAP_EXEMPT_TYPES: ReadonlySet<string> = new Set(["caregiver_note"]);
+//   gift_received  — written by the notify_gift_received DB trigger when a
+//                    relative leaves a gift on the Baby Future Fund page.
+//                    Also a message from a person, not an app nudge.
+
+export const CAP_EXEMPT_TYPES: ReadonlySet<string> = new Set(["caregiver_note", "gift_received"]);
 
 export function countsTowardDailyCap(type: string): boolean {
   return !CAP_EXEMPT_TYPES.has(type);

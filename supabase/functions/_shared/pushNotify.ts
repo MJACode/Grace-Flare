@@ -67,17 +67,26 @@ export const PUSH_COPY: Record<string, PushCopy> = {
   // Finance one-shots: no health detail, but the name still goes.
   finance_trump_claim: {
     title: "Trump Account deposit",
-    body: "Your child may qualify for a $1,000 Treasury deposit. See how in Finance.",
+    body: "Your child may qualify for a $1,000 Treasury deposit. See how in Baby Future Fund.",
     route: "/dashboard/financial",
   },
   finance_529_newborn: {
     title: "Saving for school",
-    body: "A 529 is one way to save. See how it works in Finance.",
+    body: "A 529 is one way to save. See how it works in Baby Future Fund.",
     route: "/dashboard/financial",
   },
   finance_529_birthday: {
     title: "First birthday",
-    body: "If family asks what to give, a 529 gift is one option. See how in Finance.",
+    body: "If family asks what to give, a 529 gift is one option. See how in Baby Future Fund.",
+    route: "/dashboard/financial",
+  },
+  // In-app: "{giver} left a gift for {display name}." Written by the
+  // notify_gift_received trigger, not check-notifications, so nothing pushes
+  // it yet. The giver's name is free text from someone outside the family:
+  // dropped.
+  gift_received: {
+    title: "New gift",
+    body: "Someone left a gift. Tap to see it.",
     route: "/dashboard/financial",
   },
   // In-app: "{author} left a note: “{note}”". Written by the

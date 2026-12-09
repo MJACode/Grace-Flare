@@ -73,7 +73,7 @@ const quiet = () => vi.spyOn(console, "error").mockImplementation(() => {});
 describe("USER_STORAGE_BUCKETS", () => {
   it("covers every live bucket plus the bucket FeedbackDialog writes to", () => {
     expect([...USER_STORAGE_BUCKETS].sort()).toEqual(
-      ["child-photos", "feedback-screenshots", "milestone-photos", "pediatrician-exports"].sort(),
+      ["child-photos", "feedback-screenshots", "gift-videos", "milestone-photos", "pediatrician-exports"].sort(),
     );
   });
 });
@@ -85,6 +85,7 @@ describe("purgeUserStorage", () => {
       "milestone-photos": [`${UID}/1.png`, `${UID}/x/y/z/deep.png`],
       "pediatrician-exports": [`${UID}/visit.pdf`],
       "feedback-screenshots": [`${UID}/123.png`, `${OTHER}/456.png`],
+      "gift-videos": [`${UID}/child-1/gift-1.mp4`, `${OTHER}/child-2/gift-2.webm`],
     });
 
     const res = await purgeUserStorage(storage, UID);
@@ -94,8 +95,10 @@ describe("purgeUserStorage", () => {
       { bucket: "milestone-photos", found: 2, deleted: 2 },
       { bucket: "pediatrician-exports", found: 1, deleted: 1 },
       { bucket: "feedback-screenshots", found: 1, deleted: 1 },
+      { bucket: "gift-videos", found: 1, deleted: 1 },
     ]);
     expect([...storage.files.get("child-photos")!]).toEqual([`${OTHER}/keep.jpg`]);
+    expect([...storage.files.get("gift-videos")!]).toEqual([`${OTHER}/child-2/gift-2.webm`]);
     expect([...storage.files.get("milestone-photos")!]).toEqual([]);
     expect([...storage.files.get("feedback-screenshots")!]).toEqual([`${OTHER}/456.png`]);
     // Never lists outside the user's prefix.

@@ -211,6 +211,10 @@ const TYPE_CATEGORY: Record<string, string> = {
   // complete. Unlike reactivation it does NOT count toward the daily cap
   // (CAP_EXEMPT_TYPES in _shared/notificationCap.ts).
   caregiver_note: "reminders",
+  // Never produced by this function: the notify_gift_received DB trigger
+  // writes it when a relative leaves a gift (Baby Future Fund). Listed so the
+  // contract is complete; cap-exempt like caregiver_note.
+  gift_received: "finance",
 };
 
 function categoryOf(type: string): string {
