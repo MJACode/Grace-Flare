@@ -9,6 +9,7 @@ import {
   type OfflineLogVariables,
   type SyncFailure,
 } from "@/lib/offlineLogs";
+import { isStoreUnreadable, subscribeStoreUnreadable } from "@/lib/offlineCache";
 
 export function useIsOnline(): boolean {
   return useSyncExternalStore(
@@ -16,6 +17,11 @@ export function useIsOnline(): boolean {
     () => onlineManager.isOnline(),
     () => true,
   );
+}
+
+/** This phone's offline store couldn't be read, so new logs aren't saved to it. */
+export function useStoreUnreadable(): boolean {
+  return useSyncExternalStore(subscribeStoreUnreadable, isStoreUnreadable, () => false);
 }
 
 /** Every write still waiting to reach the server, in tap order. */

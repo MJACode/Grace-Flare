@@ -131,7 +131,32 @@ let writesEnabled = true;
 export type OfflinePersister = Persister & {
   /** Writes the store now, skipping the throttle — for when the app is backgrounded. */
   flush: (queryClient: QueryClient) => Promise<void>;
+  /** The store couldn't be read in time: leave it untouched for this session. */
+  markReadFailed: () => void;
+  /** The session moved on: a restore still in flight must not hydrate. */
+  cancelRestore: () => void;
 };
+
+// While the store is unreadable nothing is saved to it, so logs made this
+// session live only in memory until they upload.
+let storeUnreadable = false;
+const storeUnreadableListeners = new Set<() => void>();
+function setStoreUnreadable(value: boolean) {
+  if (storeUnreadable === value) return;
+  storeUnreadable = value;
+  storeUnreadableListeners.forEach((listener) => listener());
+}
+export const isStoreUnreadable = () => storeUnreadable;
+export function subscribeStoreUnreadable(listener: () => void) {
+  storeUnreadableListeners.add(listener);
+  return () => {
+    storeUnreadableListeners.delete(listener);
+  };
+}
+
+// After backgrounding, iOS WebKit can leave IndexedDB calls hanging rather
+// than failing. The app opens without the cache after this long.
+export const RESTORE_TIMEOUT_MS = 5_000;
 
 const READ_ATTEMPTS = 3;
 
@@ -141,12 +166,19 @@ export function createOfflinePersister(
   { readRetryDelayMs = 250 }: { readRetryDelayMs?: number } = {},
 ): OfflinePersister {
   writesEnabled = true;
+  setStoreUnreadable(false);
   const key = offlineCacheKey(uid);
   // iOS can drop the IndexedDB connection after backgrounding. If the store
   // can't be read, nothing in it may be deleted or overwritten this session —
   // the restore's error path removes the store, and the first save would
   // replace it with an empty cache, losing the queued writes inside.
   let readFailed = false;
+  let restoreCancelled = false;
+  const markReadFailed = () => {
+    readFailed = true;
+    // An abandoned session's late failure must not flag the next session's store.
+    if (!restoreCancelled) setStoreUnreadable(true);
+  };
   const canWrite = () => writesEnabled && !readFailed;
 
   const base = createAsyncStoragePersister({
@@ -159,7 +191,7 @@ export function createOfflinePersister(
             return (await storage.getItem(k)) ?? null;
           } catch (err) {
             if (attempt >= READ_ATTEMPTS) {
-              readFailed = true;
+              markReadFailed();
               throw err;
             }
             await new Promise((resolve) => setTimeout(resolve, readRetryDelayMs));
@@ -178,7 +210,14 @@ export function createOfflinePersister(
     ...base,
     restoreClient: async () => {
       const restored = await base.restoreClient();
+      // A read that hung past the restore timeout, or outlived its session
+      // (signed out mid-read), must not hydrate into the shared client.
+      if (readFailed || restoreCancelled) return undefined;
       return restored ? prepareRestoredClient(restored, uid) : undefined;
+    },
+    markReadFailed,
+    cancelRestore: () => {
+      restoreCancelled = true;
     },
     flush: async (queryClient) => {
       if (!canWrite()) return;
