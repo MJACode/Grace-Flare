@@ -23,6 +23,9 @@ const h = vi.hoisted(() => ({
   keysFail: false,
   readsFail: false,
   readsHang: false,
+  readGate: null as null | Promise<void>,
+  readStarted: false,
+  restoreTimeoutMs: 50,
   appListeners: [] as Array<(s: { isActive: boolean }) => void>,
 }));
 
@@ -70,6 +73,10 @@ vi.mock("@capacitor/app", () => ({
 const memoryStore = () => ({
   getItem: async (k: string) => {
     if (h.readsHang) return new Promise<string | null>(() => {});
+    if (h.readGate) {
+      h.readStarted = true;
+      await h.readGate;
+    }
     if (h.readsFail) throw new Error("Connection to Indexed Database server lost");
     return h.store.get(k) ?? null;
   },
@@ -82,7 +89,9 @@ vi.mock("@/lib/offlineCache", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/offlineCache")>();
   return {
     ...actual,
-    RESTORE_TIMEOUT_MS: 50,
+    get RESTORE_TIMEOUT_MS() {
+      return h.restoreTimeoutMs;
+    },
     clearDeviceStore: (queryClient: QueryClient) => actual.clearDeviceStore(queryClient, memoryStore()),
     createOfflinePersister: (uid: string) => {
       h.createPersister(uid);
@@ -146,6 +155,9 @@ beforeEach(() => {
   h.keysFail = false;
   h.readsFail = false;
   h.readsHang = false;
+  h.readGate = null;
+  h.readStarted = false;
+  h.restoreTimeoutMs = 50;
   h.appListeners = [];
   client = createAppQueryClient();
   onlineManager.setOnline(false);
@@ -299,6 +311,31 @@ describe("OfflineQueryProvider", () => {
       await waitFor(() => expect(countUnsyncedWrites(client)).toBe(0));
       // Let the throttled save land here rather than in the next test's store.
       await act(() => new Promise((r) => setTimeout(r, 1100)));
+    });
+
+    it("drops a restore that lands after the session ended", async () => {
+      const previousSession = createAppQueryClient();
+      await submitOfflineLog(previousSession, insert("child-1", "row-1"));
+      previousSession.setQueryData(["children"], [{ id: "child-1" }]);
+      await (await realCreatePersister("user-a")).flush(previousSession);
+      previousSession.getMutationCache().clear();
+      // A slow read, not a hung one: the restore timeout mustn't be what drops it.
+      h.restoreTimeoutMs = 60_000;
+      let finishRead!: () => void;
+      h.readGate = new Promise<void>((resolve) => (finishRead = resolve));
+
+      const view = mount(client);
+      await waitFor(() => expect(h.readStarted).toBe(true));
+      // supabase-js signs user-a out while the store read is still pending.
+      h.user = null;
+      view.rerender(tree(client));
+      await act(async () => {
+        finishRead();
+        await new Promise((r) => setTimeout(r, 0));
+      });
+
+      expect(countUnsyncedWrites(client)).toBe(0);
+      expect(client.getQueryData(["children"])).toBeUndefined();
     });
 
     it("opens without the cache when IndexedDB hangs, and leaves the store on disk alone", async () => {

@@ -14,6 +14,7 @@ import {
   clearForRemovedAccount,
   createOfflinePersister,
   dehydrateOptions,
+  idbStorage,
   isOfflinePersistenceEnabled,
   removeOtherUsersCaches,
 } from "@/lib/offlineCache";
@@ -84,7 +85,14 @@ export function OfflineQueryProvider({ children }: { children: ReactNode }) {
     void (async () => {
       const restore = async () => {
         try {
-          await removeOtherUsersCaches(uid);
+          // A listing that lands after this session ended must not delete the
+          // next account's store.
+          await removeOtherUsersCaches(uid, {
+            ...idbStorage,
+            removeItem: async (key) => {
+              if (!cancelled) await idbStorage.removeItem(key);
+            },
+          });
         } catch (err) {
           // Listing keys can fail when iOS drops the IndexedDB connection. Other
           // accounts' stores are never read under this uid, so carry on and
@@ -92,6 +100,7 @@ export function OfflineQueryProvider({ children }: { children: ReactNode }) {
           // this account's queued writes with an empty cache.
           console.error("couldn't list offline stores", err);
         }
+        if (cancelled) return;
         try {
           await persistQueryClientRestore({
             queryClient,
@@ -141,6 +150,7 @@ export function OfflineQueryProvider({ children }: { children: ReactNode }) {
     })();
     return () => {
       cancelled = true;
+      persister.cancelRestore();
       releaseWrites();
       unsubscribe?.();
     };

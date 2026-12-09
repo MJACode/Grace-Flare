@@ -6,7 +6,7 @@ import { AlertCircle, CheckCircle2, CloudOff, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useChildren } from "@/hooks/useChildren";
-import { useIsOnline, usePendingLogWrites, useSyncFailures } from "@/hooks/useOfflineSync";
+import { useIsOnline, usePendingLogWrites, useStoreUnreadable, useSyncFailures } from "@/hooks/useOfflineSync";
 import {
   fixRouteFor,
   canRetrySyncFailure,
@@ -28,6 +28,9 @@ export function OfflineSyncBanner({ className }: { className?: string }) {
   const online = useIsOnline();
   const writes = usePendingLogWrites();
   const failures = useSyncFailures();
+  // Logs can't be saved to this phone this session, so closing the app before
+  // they upload would lose them.
+  const keepOpen = useStoreUnreadable() && writes.length > 0;
   const [sheetOpen, setSheetOpen] = useState(false);
   const [caughtUp, setCaughtUp] = useState(false);
   // Only a queue that built up offline (or is retrying) is worth narrating —
@@ -51,7 +54,7 @@ export function OfflineSyncBanner({ className }: { className?: string }) {
     return () => clearTimeout(t);
   }, [caughtUp]);
 
-  if (online && !syncing && !caughtUp && failures.length === 0) return null;
+  if (online && !syncing && !caughtUp && failures.length === 0 && !keepOpen) return null;
 
   const strip = "shrink-0 px-4 py-2 flex items-center gap-2 text-sm min-h-[48px] border-b";
 
@@ -75,6 +78,13 @@ export function OfflineSyncBanner({ className }: { className?: string }) {
           </div>
         ) : null}
       </div>
+
+      {keepOpen && (
+        <div className={cn(strip, "bg-accent/10 border-accent/30 text-foreground")}>
+          <AlertCircle aria-hidden className="w-4 h-4 shrink-0 text-accent" />
+          <span>Keep the app open until your logs upload.</span>
+        </div>
+      )}
 
       {failures.length > 0 && (
         <div className={cn(strip, "bg-accent/10 border-accent/30 text-foreground py-1")}>

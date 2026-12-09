@@ -39,6 +39,11 @@ The existing `readStoredSession()` fallback only kicks in *after* that wait.
       10 s). The cache restore is time-boxed at 5 s and marks the store
       read-failed. The caller's abort stays wired through the body read.
       Legal log entry 2026-12-09.
+- [x] **QA round 2 (031b759).** A restore still reading when its session ends
+      is cancelled, so it can't hydrate into the next account, and a late key
+      listing can't delete the next account's store. While the store is
+      unreadable and logs are waiting, the sync banner says "Keep the app open
+      until your logs upload."
 - [ ] Tests for each, then QA.
 
 ## Out of scope
