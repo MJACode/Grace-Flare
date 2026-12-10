@@ -62,7 +62,7 @@ export function GiftPageSheet({ open, onOpenChange, api, childFirstName }: GiftP
   // Reset the form each time the sheet opens, from the saved page if any.
   useEffect(() => {
     if (!open) return;
-    setDisplayName(page?.display_name ?? childFirstName);
+    setDisplayName(page?.display_name ?? "");
     setNote(page?.note ?? "");
     setWays(draftFrom(page?.ways ?? [{ type: "ask" }]));
     setShowErrors(false);

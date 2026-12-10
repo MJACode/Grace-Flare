@@ -75,20 +75,29 @@ Carried over from PR 2: flip `GIFT_PAGES_LIVE` to true; check the global Storage
 (consider TUS); verify the edge gateway's client-IP header on live; sweep abandoned `pending` uploads (backend
 follow-ups 4, 5, 7).
 
-- [ ] T021 Route `/gift/:token` in `App.tsx` (logged out), `GiftPage.tsx`: closed state, ways to give,
+- [x] T021 Route `/gift/:token` in `App.tsx` (logged out), `GiftPage.tsx`: closed state, ways to give,
       submit form, thank-you state, plain error states (rate limited, closed, network, upload failed).
-- [ ] T022 `VideoRecorder` (MediaRecorder with a 60-second cap, preview, re-record; falls back to a file picker
+- [x] T022 `VideoRecorder` (MediaRecorder with a 60-second cap, preview, re-record; falls back to a file picker
       with `capture`). Size check before upload.
-- [ ] T023 Make sure no analytics, sponsor or tracking code loads on this route.
-- [ ] T024 Tests: form validation, closed state, video too long or too large.
+- [x] T023 Make sure no analytics, sponsor or tracking code loads on this route.
+- [x] T024 Tests: form validation, closed state, video too long or too large.
 
 PR 3 additions (founder decisions 2026-12-10):
 
-- [ ] T024a Read `?for=` on `/gift/:token`, accept only the fixed occasions, pre-select it in the form.
-- [ ] T024b `GiftPageSheet`: display name starts blank (FR-024).
-- [ ] T024c Giver assent: "You must be 18 or older. By sending, you agree to the Terms and Privacy Policy." with an
+- [x] T024a Read `?for=` on `/gift/:token`, accept only the fixed occasions, pre-select it in the form.
+- [x] T024b `GiftPageSheet`: display name starts blank (FR-024).
+- [x] T024c Giver assent: "You must be 18 or older. By sending, you agree to the Terms and Privacy Policy." with an
       18+ checkbox; `noindex` on the route; enforce the 60-second video cap client-side.
-- [ ] T024d Flip `GIFT_PAGES_LIVE` to true.
+- [x] T024d Flip `GIFT_PAGES_LIVE` to true.
+
+PR 3 notes. T023: no analytics, tracking or sponsor SDK exists anywhere in the app (`index.html`, `src`,
+`package.json`), and `/gift/:token` renders no sponsor or account-finder content. `vercel.json` sends
+`X-Robots-Tag: noindex`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store` on `/gift/*`, and the page
+adds the matching meta tags. `robots.txt` stays open on purpose: a crawler blocked there never sees `noindex` and
+can still list the bare URL. The 60-second cap: recording stops itself at 60 seconds, and a chosen file over 60
+seconds, or whose length the browser can't read, is refused. The server checks type and size only. Mobbin
+references: Uber "Customize your gift", Postmates gift note and video, Cash App "Contribute to" (form);
+Instagram, TikTok and Snapchat camera timers (recorder). The giver-removal runbook is `docs/runbook-gift-removal.md`.
 
 ## PR 4: Invites (User Story 6)
 

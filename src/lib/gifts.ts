@@ -14,7 +14,7 @@ export const OCCASION_LABELS: Record<GiftOccasion, string> = {
 };
 
 export function isOccasion(v: unknown): v is GiftOccasion {
-  return typeof v === "string" && v in OCCASION_LABELS;
+  return typeof v === "string" && Object.prototype.hasOwnProperty.call(OCCASION_LABELS, v);
 }
 
 /** A video that hasn't finished uploading after this long is treated as failed. */
@@ -85,8 +85,7 @@ export function deleteGiftDescription(gift: Pick<Gift, "giver_name" | "video_pat
 }
 
 /**
- * The public /gift/:token page ships in PR 3. Until then a shared link would
- * open nothing, so gift-page setup stays hidden and only the gift log shows.
- * PR 3 flips this to true.
+ * Gift-page setup and sharing show in the app. The public /gift/:token page
+ * shipped in PR 3; set false to hide setup again without a schema change.
  */
-export const GIFT_PAGES_LIVE = false;
+export const GIFT_PAGES_LIVE = true;
