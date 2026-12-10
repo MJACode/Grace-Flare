@@ -8,6 +8,7 @@ const state = vi.hoisted(() => ({
   hasPlus: true,
   gifts: [] as Gift[],
   updates: [] as unknown[],
+  page: null as Record<string, unknown> | null,
 }));
 
 vi.mock("@/hooks/usePremium", () => ({
@@ -30,7 +31,7 @@ vi.mock("@/integrations/supabase/client", () => ({
         state.updates.push(patch);
         return self;
       };
-      self.maybeSingle = async () => ({ data: null, error: null });
+      self.maybeSingle = async () => ({ data: table === "gift_pages" ? state.page : null, error: null });
       self.then = (resolve: (v: unknown) => void) =>
         resolve(
           table === "gifts" && op === "select"
@@ -66,7 +67,17 @@ beforeEach(() => {
   state.hasPlus = true;
   state.gifts = [];
   state.updates = [];
+  state.page = null;
 });
+
+function page(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "p1", child_id: "c1", parent_id: "owner-1", token: "t".repeat(43), display_name: "Ada",
+    note: null, ways_to_give: [{ type: "ask" }], is_active: true,
+    created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+    ...overrides,
+  };
+}
 
 describe("GiftSection", () => {
   it("shows the year total, unmoved total and the log", async () => {
@@ -158,5 +169,34 @@ describe("deleteGiftDescription", () => {
     expect(deleteGiftDescription({ giver_name: "Rose", video_path: null })).toBe(
       "This deletes Rose's gift and message from Grace Flare for you and your co-parent. This can't be undone.",
     );
+  });
+
+  describe("Send an invite", () => {
+    it("is offered when the page is on and Flare+ is active", async () => {
+      state.page = page();
+      renderSection();
+      expect(await screen.findByRole("button", { name: /Send an invite/ })).toBeInTheDocument();
+    });
+
+    it("isn't offered when the page is off", async () => {
+      state.page = page({ is_active: false });
+      renderSection();
+      expect(await screen.findByText(/Off\. The link shows the page as closed/)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Send an invite/ })).not.toBeInTheDocument();
+    });
+
+    it("isn't offered without Flare+", async () => {
+      state.hasPlus = false;
+      state.page = page();
+      renderSection();
+      expect(await screen.findByText(/Closed while Flare\+ is off/)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Send an invite/ })).not.toBeInTheDocument();
+    });
+
+    it("isn't offered before a page exists", async () => {
+      renderSection();
+      expect(await screen.findByRole("button", { name: "Set up" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Send an invite/ })).not.toBeInTheDocument();
+    });
   });
 });

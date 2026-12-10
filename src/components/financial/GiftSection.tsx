@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Gift as GiftIcon, Plus, Settings2 } from "lucide-react";
+import { Gift as GiftIcon, Plus, Send, Settings2 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -8,6 +8,7 @@ import { AddGiftDialog } from "@/components/financial/AddGiftDialog";
 import { GiftDetailSheet } from "@/components/financial/GiftDetailSheet";
 import { GiftLog } from "@/components/financial/GiftLog";
 import { GiftPageSheet } from "@/components/financial/GiftPageSheet";
+import { InviteComposer } from "@/components/financial/InviteComposer";
 import { MoveGiftMoneyCard } from "@/components/financial/MoveGiftMoneyCard";
 import { useChildOwnerPremium } from "@/hooks/usePremium";
 import { useGiftPage, type GiftPage } from "@/hooks/useGiftPage";
@@ -31,12 +32,15 @@ export function GiftSection({ child }: GiftSectionProps) {
   const { isChildOwnerPremium: hasPlus, isLoading: plusLoading } = useChildOwnerPremium(child.id);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [pageSheetOpen, setPageSheetOpen] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
 
   const selected = gifts.gifts.find((g) => g.id === selectedId) ?? null;
   const editing = gifts.gifts.find((g) => g.id === editingId) ?? null;
   const { summary } = gifts;
+  // Invites only for a page that's on and while Flare+ is active (US6 scenario 5).
+  const canInvite = GIFT_PAGES_LIVE && hasPlus && !!giftPage.page?.is_active;
 
   const openGift = (gift: Gift) => {
     setSelectedId(gift.id);
@@ -119,19 +123,26 @@ export function GiftSection({ child }: GiftSectionProps) {
 
       {GIFT_PAGES_LIVE && (giftPage.page || hasPlus) && (
         <Card className="border-0 bg-finance-bg">
-          <CardContent className="p-4 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-finance/15 flex items-center justify-center shrink-0">
-              <GiftIcon className="w-5 h-5 text-finance" />
+          <CardContent className="p-4 space-y-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-finance/15 flex items-center justify-center shrink-0">
+                <GiftIcon className="w-5 h-5 text-finance" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-semibold">Gift page</p>
+                <p className="text-xs text-muted-foreground">
+                  {giftPage.page ? pageStatus(giftPage.page, hasPlus) : "One link for family to leave a gift and a message."}
+                </p>
+              </div>
+              {hasPlus && (
+                <Button size="sm" className="touch-target shrink-0" onClick={() => setPageSheetOpen(true)}>
+                  {giftPage.page ? <><Settings2 className="w-4 h-4 mr-1" /> Manage</> : "Set up"}
+                </Button>
+              )}
             </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-semibold">Gift page</p>
-              <p className="text-xs text-muted-foreground">
-                {giftPage.page ? pageStatus(giftPage.page, hasPlus) : "One link for family to leave a gift and a message."}
-              </p>
-            </div>
-            {hasPlus && (
-              <Button size="sm" className="touch-target shrink-0" onClick={() => setPageSheetOpen(true)}>
-                {giftPage.page ? <><Settings2 className="w-4 h-4 mr-1" /> Manage</> : "Set up"}
+            {canInvite && (
+              <Button variant="outline" className="touch-target w-full bg-background" onClick={() => setInviteOpen(true)}>
+                <Send className="w-4 h-4 mr-2" /> Send an invite
               </Button>
             )}
           </CardContent>
@@ -182,6 +193,14 @@ export function GiftSection({ child }: GiftSectionProps) {
       )}
       {GIFT_PAGES_LIVE && hasPlus && (
         <GiftPageSheet open={pageSheetOpen} onOpenChange={setPageSheetOpen} api={giftPage} childFirstName={firstName} />
+      )}
+      {canInvite && giftPage.page && (
+        <InviteComposer
+          open={inviteOpen}
+          onOpenChange={setInviteOpen}
+          displayName={giftPage.page.display_name}
+          pageUrl={giftPage.page.url}
+        />
       )}
     </section>
   );

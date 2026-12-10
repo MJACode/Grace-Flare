@@ -3805,7 +3805,7 @@ Founder confirmed Connect to Claude is not in service yet. Verified read-only on
 | R4 | Display name defaulted to the child's first name | Medium (COPPA disclosure) | Fixed: blank by default (FR-024) |
 | R5 | No process for a giver's removal request (PR 2 follow-up 12) | Low | `docs/runbook-gift-removal.md` |
 
-**Code refs:** `src/pages/GiftPage.tsx`, `src/components/gift/VideoRecorder.tsx`, `src/lib/giftVideoFile.ts`, `src/lib/giftPageApi.ts`, `src/lib/gifts.ts` (`GIFT_PAGES_LIVE`, `isOccasion`), `src/components/financial/GiftPageSheet.tsx`, `src/App.tsx`, `vercel.json`; tests `src/pages/__tests__/GiftPage.test.tsx`, `src/lib/__tests__/giftPageApi.test.ts`, `src/lib/__tests__/giftVideoFile.test.ts`; runbook `docs/runbook-gift-removal.md`. PR #TBD.
+**Code refs:** `src/pages/GiftPage.tsx`, `src/components/gift/VideoRecorder.tsx`, `src/lib/giftVideoFile.ts`, `src/lib/giftPageApi.ts`, `src/lib/gifts.ts` (`GIFT_PAGES_LIVE`, `isOccasion`), `src/components/financial/GiftPageSheet.tsx`, `src/App.tsx`, `vercel.json`; tests `src/pages/__tests__/GiftPage.test.tsx`, `src/lib/__tests__/giftPageApi.test.ts`, `src/lib/__tests__/giftVideoFile.test.ts`; runbook `docs/runbook-gift-removal.md`. PR #342, merged as `c46a666` (2026-12-10).
 
 **Follow-ups:**
 1. Founder, before or right after merge: (a) Check the global Storage upload limit in the Supabase dashboard is at least 100 MB (PR 2 follow-up 4). (b) Confirm the client-IP header on live with one real submission (PR 2 follow-up 5). P1.
@@ -3814,3 +3814,30 @@ Founder confirmed Connect to Claude is not in service yet. Verified read-only on
 4. Counsel questions 1–3 from the PR 2 entry stand.
 5. Self-host the Nunito and Quicksand fonts so no third party is contacted from `/gift/*`. P3.
 6. Idempotent submit: if a submit reaches the server but the reply is lost, sending again creates a second gift. Add a client-generated key that the server dedupes on. P3; the parent can delete a duplicate.
+
+## 2026-12-10 — Baby Future Fund, PR 4: invites made and sent on the parent's phone
+
+**Reviewer:** in-house (Claude pre-review, not legal advice; founder sign-off at merge). **Risk level:** Low. No migration, no edge-function change, no new subprocessor, no new data collected or stored, no Privacy or Terms text change.
+
+**What changed.** A "Send an invite" button on the gift-page card (shown only when the page is on and Flare+ is active) opens `InviteComposer`. The parent picks an occasion and edits a starting message. They can add an event name and date, a photo, and one of three card designs (or no card). The app draws the card on the phone and opens the share sheet with the card, the message and the gift link tagged `?for=<occasion>`. On the web it uses Web Share; if files can't be attached it copies the text and downloads the card; there is also an Email (mailto) and a Copy option.
+
+**Data.**
+- **Nothing is sent to or stored by Grace Flare** (FR-020, FR-022). The message, event name, date and photo live only in the open sheet and are cleared when it closes or reopens. Nothing is written to the database, Storage, local storage or analytics.
+- **The photo** is decoded on the device into an offscreen canvas and re-encoded as a JPEG card, so its EXIF data (location, camera, time) is not carried into the card. On iOS the card is written to the app's cache for the share sheet and deleted right after (`giftInviteShare.ts`, `finally`). On the web it is downloaded only in the copy fallback, to the parent's own downloads.
+- **Recipients**: Grace Flare never sees who the invite goes to. The parent sends it from their own Mail, Messages or other app. No contact access is requested.
+- **The card** shows the page's display name (which the parent chose and which anyone with the link already sees), the event name and date if entered, the photo if chosen, "Give to [name]'s future" and "Made with Grace Flare". It does not show the link token (FR-023); the link travels in the message.
+- **The `?for=` tag** only pre-selects the occasion on the public page (PR 3; fixed list; unknown values ignored). It isn't stored beyond the giver's own choice of occasion, which was already disclosed.
+
+**COPPA.** A parent can put their child's photo and the event details on a card, but the card is created on and sent from the parent's device to people the parent chooses. Grace Flare doesn't collect, store, or disclose it, so it isn't a collection or disclosure by the operator under 16 CFR § 312.2. The photo never reaches our servers. Copy in the composer says so: "Your photo stays on this phone. It's never uploaded."
+
+**Disclosures.** None needed: no new category, purpose or recipient. Privacy § 2 (gift page details the parent enters) and § 5 (people the parent shares the link with) already cover the link being shared. Optional later: a FAQ line "Can I send an invite?" (not required).
+
+| # | Item | Risk | Resolution |
+|---|---|---|---|
+| R1 | Child's photo on an invite card | Low | Made and kept on the device; EXIF dropped by re-encode; cache file deleted after sharing |
+| R2 | Relatives' contacts | None | Never accessed or stored; the parent's own apps send it |
+| R3 | Link token on the card image | Low | Not printed on the card; travels only in the message text |
+
+**Code refs:** `src/components/financial/InviteComposer.tsx`, `src/components/financial/GiftSection.tsx` (entry point and gating), `src/lib/giftInvites.ts`, `src/lib/giftInviteCard.ts`, `src/lib/giftInviteShare.ts`, `src/index.css` (`--invite-*` tokens); tests `src/lib/__tests__/giftInvites.test.ts`, `src/lib/__tests__/giftInviteShare.test.ts`, `src/components/__tests__/InviteComposer.test.tsx`, `src/components/__tests__/GiftSection.test.tsx`. PR #TBD.
+
+**Follow-ups:** none required. Optional: an FAQ entry for invites. P3.
