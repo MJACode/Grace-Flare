@@ -3907,18 +3907,32 @@ A later copy pass may add the section name, e.g. "Profile → Privacy & account 
 
 **What changed.**
 - The account finder asks four tap-only questions instead of two. The two new ones are whether the parent is comfortable with the
-  child controlling the money at 18 to 21, and whether the child is a U.S. citizen with a Social Security number. The answer to the second is
-  only yes / not yet / not sure; the number itself is never asked for or stored (`child_finance_finder.citizen_ssn`).
+  child controlling the money at 18 to 21, and whether the child is a U.S. citizen with a Social Security number. The control answer is
+  stored (`child_finance_finder.control_ok`). The citizenship answer is **kept only in the parent's device storage and never sent to
+  Grace Flare** (QA 2026-12-10: citizenship status is CPRA sensitive personal information; storing it would be a material change to
+  children's data under Privacy § 12). The `citizen_ssn` column was removed from the migration before it was applied. The number is
+  never asked for.
 - Terms (Account finder paragraph), FAQ ("Is this financial advice?") and Privacy (sponsored-content paragraph) said "two questions" /
-  "two answers". All three now say four, and Terms names them. This is a non-material clarification: no new purpose, no new recipient,
-  no change to who sees the data. "Last reviewed" already reads December 10, 2026.
+  "two answers". All three now say four, and Terms names them.
+- Privacy § 2 "Baby Future Fund planning data" now lists every new stored item: the control answer, "not for us", and the optional
+  plan name, gift code and contribution link, and says the citizenship answer stays on the device.
+- Cash App and Zelle are added wherever ways to give are listed: Privacy § 2 (twice), Privacy § 5, Terms § 4 Gifts, FAQ (twice).
+- **Materiality call:** non-material. Reasoning: the new stored fields are parent-entered planning preferences and account labels of
+  the same kind already disclosed (finder answers, opened accounts, 529 gift code on the gift page), used for the same purpose, seen
+  by the same people (the parent and co-parents), with no new recipient, processor or sharing. The only sensitive item (citizenship)
+  is not collected. Zelle email or phone is shown only when the parent opts in, under the same public-handle warning the founder
+  accepted for Venmo and PayPal (spec 003, 2026-12-09 #4). Founder approved merging this PR in session on 2026-12-10.
+  "Last reviewed" already reads December 10, 2026.
 - Accounts can be marked "Not for us"; that also stops the reminder for that account (a row exists).
 - The public gift page shows Cash App (link with the amount filled in) and Zelle (email or phone with a copy button). Setup warns that
   anyone with the link sees them, the same as Venmo and PayPal (spec 003 decision 2026-12-09 #4).
 
 | # | Item | Risk | Resolution |
 |---|---|---|---|
-| R1 | Citizenship / SSN question could read as collecting an SSN | Low | Copy says "we never ask for or store the number"; stored value is a 3-option enum |
+| R1 | Citizenship / SSN question: sensitive PI under CPRA | Low | Answer stays on the device; column removed before apply; copy says so |
+| R1a | Privacy § 2 didn't list the new stored finder/account fields | Low | Updated in this PR (QA 2026-12-10 blocker) |
+| R1b | Cash App and Zelle missing from Privacy, Terms and FAQ lists | Low | Updated in this PR (QA 2026-12-10 blocker) |
+| R1c | Older installed iOS builds read any account row as Opened, so a "Not for us" account shows as Opened there | Low | Accepted: display-only, no data loss; fixed by updating the app |
 | R2 | Terms / FAQ / Privacy described the finder as two questions | Low | Updated in this PR |
 | R3 | Zelle shows a parent's email or phone to anyone with the link | Low | Parent opts in; same warning as other handles; can turn the way off or rotate the link |
 | R4 | Sponsored links vs. the now-ranked account list (Privacy says sponsors "never appear in your account-finder results") | Low | **Resolved (founder, 2026-12-10):** sponsored links show only on the neutral, unranked list before the finder is answered; once answered, no card carries a sponsor. Privacy § sponsored-content text stays accurate unchanged. Test: `FinancialTab.test.tsx` "sponsored links" |
