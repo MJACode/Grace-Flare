@@ -124,6 +124,25 @@ CORS is limited to the app's web origins. Everything else returns 404. Tests go 
 | Save video | `@capacitor/share` + `@capacitor/filesystem` (already installed) on iOS; a download link on web | Signed URL valid 5 minutes, fetched on tap |
 | Public page | New `src/pages/GiftPage.tsx` at `/gift/:token`, plus `src/components/gift/VideoRecorder.tsx` (MediaRecorder, 60-second cap, re-record) | No auth, no analytics, no sponsor components. Reads only from the edge function |
 
+## Invites (founder decisions 2026-12-10)
+
+- **No backend change.** The `gift-page` function already accepts `occasion`; the public page reads `?for=` from the
+  URL, checks it against the occasion list, and pre-selects it. Nothing about an invite is stored.
+- **Composer**: new `src/components/financial/InviteComposer.tsx` (sheet), opened from the gift-page card. Steps on
+  one screen: occasion chips, message (template per occasion in `src/lib/giftInvites.ts`, editable), event name and
+  date (optional), photo (Capacitor Camera picker on iOS, `<input type="file" accept="image/*">` on web), card design
+  (3 designs on brand tokens), preview, Share.
+- **Card image**: drawn on an offscreen `<canvas>` at 1080×1350 from brand HSL tokens read from CSS variables, with
+  Quicksand/Nunito already loaded. Exported as PNG, written to `Directory.Cache` and shared with `Share.share({
+  files, text, url })` on iOS, then deleted. On web: Web Share with files where supported, else download the card
+  and open `mailto:` with the message and link, else copy.
+- **Photo**: read locally into the canvas, never uploaded. EXIF is dropped because the canvas re-encodes the image.
+  Downscaled before drawing.
+- **Copy templates**: warm, short, one per occasion, using the display name and event details; no pressure language
+  or suggested amounts (Constitution I).
+- **Disclosures**: none expected (no new collection, no new recipient). Log entry confirms the photo never leaves the
+  device. Mobbin references first (invite composer, card picker).
+
 ## Risks
 
 - **Abuse via public upload**: rate limits, size and length caps, videos hidden until opened, parent can delete.
@@ -139,5 +158,7 @@ CORS is limited to the app's web origins. Everything else returns 404. Tests go 
    child data and RLS).
 2. **App**: rename and the gifts section in Baby Future Fund. Disclosures and the legal-review-log entry ship in
    this PR (Constitution II).
-3. **Public gift page**: `/gift/:token` and the video recorder.
-4. **Verify**: run the end-to-end check in [tasks.md](tasks.md) on a preview and on live after deploy.
+3. **Public gift page**: `/gift/:token` and the video recorder, `?for=` occasion pre-fill, blank display name,
+   giver 18+ and Terms assent line, `noindex`, and flipping `GIFT_PAGES_LIVE`.
+4. **Invites**: the invite composer, occasion templates and card designs (User Story 6).
+5. **Verify**: run the end-to-end check in [tasks.md](tasks.md) on a preview and on live after deploy.
