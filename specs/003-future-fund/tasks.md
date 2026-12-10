@@ -82,6 +82,26 @@ follow-ups 4, 5, 7).
 - [ ] T023 Make sure no analytics, sponsor or tracking code loads on this route.
 - [ ] T024 Tests: form validation, closed state, video too long or too large.
 
+PR 3 additions (founder decisions 2026-12-10):
+
+- [ ] T024a Read `?for=` on `/gift/:token`, accept only the fixed occasions, pre-select it in the form.
+- [ ] T024b `GiftPageSheet`: display name starts blank (FR-024).
+- [ ] T024c Giver assent: "You must be 18 or older. By sending, you agree to the Terms and Privacy Policy." with an
+      18+ checkbox; `noindex` on the route; enforce the 60-second video cap client-side.
+- [ ] T024d Flip `GIFT_PAGES_LIVE` to true.
+
+## PR 4: Invites (User Story 6)
+
+- [ ] T030 Mobbin references: invitation composer and card/template picker (iOS). Cite in the PR.
+- [ ] T031 `src/lib/giftInvites.ts`: occasion templates, `inviteUrl(token, occasion)`, message builder. Unit tests.
+- [ ] T032 `InviteComposer` sheet: occasion chips, editable message, event name and date, photo picker, design picker,
+      live preview. Offered only when the gift page is active and Flare+.
+- [ ] T033 Card renderer (canvas, 1080×1350, 3 brand designs, photo downscaled, EXIF dropped by re-encode).
+- [ ] T034 Share: iOS share sheet with card file + text + link (cache file deleted after); web: Web Share with files,
+      else download card + `mailto:`, else copy. Every failure explained (Constitution VI).
+- [ ] T035 Tests: templates, tagged URL, composer gating, share fallbacks. Legal-review-log entry confirming no new
+      collection (photo stays on device).
+
 ## Verify (before showing to real users)
 
 - [ ] T025 End to end on a preview:
