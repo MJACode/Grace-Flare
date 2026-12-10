@@ -23,7 +23,8 @@ vi.mock("@/hooks/useChildren", () => ({
     activeChild: { id: "child-1", name: "Ada Lovelace" },
   }),
 }));
-vi.mock("@/hooks/usePremium", () => ({
+vi.mock("@/hooks/usePremium", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/usePremium")>()),
   usePremium: () => ({
     isPremium: state.isPremium,
     isEarlyAccess: state.isEarlyAccess,
@@ -77,6 +78,13 @@ beforeEach(() => {
   state.roleResolved = true;
 });
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const ACTIVITY_TIP = "Tip: The Activity Library is under Milestones → Activities";
+const MEAL_PLAN_TIP = "Tip: Weekly meal plans are under Food → Solids";
+
 describe("ProfilePage Flare+ row", () => {
   it("shows a free parent what Flare+ includes and links to /upgrade", () => {
     renderPage();
@@ -86,17 +94,43 @@ describe("ProfilePage Flare+ row", () => {
     expect(screen.getByText("Upgrade page")).toBeInTheDocument();
   });
 
-  it("tells an early-access parent it's free", () => {
+  it("shows an early-access parent a feature tip instead of a plan status", () => {
     state.isPremium = true;
     state.isEarlyAccess = true;
     renderPage();
-    expect(flarePlusRow()).toHaveTextContent("Free during early access");
+    const row = flarePlusRow();
+    expect(row).toHaveTextContent(/Tip: /);
+    expect(row).not.toHaveTextContent("Free during early access");
+    expect(row).not.toHaveTextContent("See everything Flare+ includes");
+    fireEvent.click(row!);
+    expect(screen.getByText("Upgrade page")).toBeInTheDocument();
   });
 
-  it("tells a paying parent their plan is active", () => {
+  it("shows a paying parent a feature tip too", () => {
     state.isPremium = true;
     renderPage();
-    expect(flarePlusRow()).toHaveTextContent("Your plan is active");
+    expect(flarePlusRow()).toHaveTextContent(/Tip: /);
+    expect(flarePlusRow()).not.toHaveTextContent("Your plan is active");
+  });
+
+  it("keeps the same tip all day and moves on the next day", () => {
+    state.isPremium = true;
+    state.isEarlyAccess = true;
+    vi.useFakeTimers({ toFake: ["Date"] });
+
+    vi.setSystemTime(new Date(2026, 11, 10, 0, 5));
+    const { unmount } = renderPage();
+    expect(flarePlusRow()).toHaveTextContent(ACTIVITY_TIP);
+    unmount();
+
+    vi.setSystemTime(new Date(2026, 11, 10, 23, 55));
+    const second = renderPage();
+    expect(flarePlusRow()).toHaveTextContent(ACTIVITY_TIP);
+    second.unmount();
+
+    vi.setSystemTime(new Date(2026, 11, 11, 9, 0));
+    renderPage();
+    expect(flarePlusRow()).toHaveTextContent(MEAL_PLAN_TIP);
   });
 
   it("is hidden from a caregiver", () => {

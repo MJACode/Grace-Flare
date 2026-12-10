@@ -1,10 +1,13 @@
 import { useNavigate, useLocation, Link } from "react-router-dom";
-import { Sparkles, Activity, Users, BarChart3, Check, X, Crown, Stethoscope } from "lucide-react";
+import { Sparkles, Activity, Users, BarChart3, Check, ChevronRight, X, Crown, Stethoscope } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
-import { FLARE_PLUS_EARLY_ACCESS, usePremium } from "@/hooks/usePremium";
+import { FEATURE_GUIDE, FLARE_PLUS_EARLY_ACCESS, PREMIUM_FEATURES, type PremiumFeature, usePremium } from "@/hooks/usePremium";
 import { useAuth } from "@/hooks/useAuth";
+
+const EARLY_ACCESS_PROMISE =
+  "If Flare+ ever costs money, we'll tell you at least 30 days ahead in the app and by email, and you'll decide then whether to keep it.";
 
 const PERKS = [
   { i: Sparkles, t: "Nap & feed predictions", s: "Next nap and feed, learned from your own logs." },
@@ -30,6 +33,9 @@ function EarlyAccess() {
   // A deep link to /upgrade has no history entry to go back to.
   const goBack = () => (location.key === "default" ? navigate("/dashboard") : navigate(-1));
 
+  const isMember = !!user && isPremium;
+  const features = Object.keys(PREMIUM_FEATURES) as PremiumFeature[];
+
   return (
     <div className="min-h-screen bg-background text-foreground pb-12">
       <div className="max-w-lg mx-auto px-5 pt-safe">
@@ -49,12 +55,14 @@ function EarlyAccess() {
             Flare+
           </span>
           <h1 className="font-display text-3xl font-bold leading-tight mt-5">
-            Flare+ is free during early access
+            {isMember ? "Everything in your Flare+" : "Flare+ is free during early access"}
           </h1>
           <p className="text-sm text-muted-foreground mt-3 leading-relaxed">
-            {user
-              ? "You already have everything below. There's nothing to buy and nothing to cancel. If Flare+ ever costs money, we'll tell you at least 30 days ahead in the app and by email, and you'll decide then whether to keep it."
-              : "Flare+ is free during early access. Sign in to use it."}
+            {isMember
+              ? "Tap a feature to go straight to it."
+              : user
+                ? `You already have everything below. There's nothing to buy and nothing to cancel. ${EARLY_ACCESS_PROMISE}`
+                : "Flare+ is free during early access. Sign in to use it."}
           </p>
           {user && !isLoading && !isPremium && (
             <p className="text-sm text-muted-foreground mt-3 leading-relaxed">
@@ -64,19 +72,45 @@ function EarlyAccess() {
         </div>
 
         <ul className="mt-6 divide-y divide-border">
-          {PERKS.map(({ i: Icon, t, s }) => (
-            <li key={t} className="flex items-start gap-3 py-3.5">
-              <div className="w-9 h-9 rounded-xl bg-primary/10 flex items-center justify-center shrink-0">
-                <Icon className="w-4 h-4 text-primary" />
-              </div>
-              <div className="flex-1">
-                <div className="text-sm font-semibold">{t}</div>
-                <div className="text-xs text-muted-foreground mt-0.5">{s}</div>
-              </div>
-              <Check className="w-4 h-4 text-primary mt-2.5 shrink-0" />
-            </li>
-          ))}
+          {features.map((key) => {
+            const { icon: Icon, description, where, route } = FEATURE_GUIDE[key];
+            const body = (
+              <>
+                <div className="w-9 h-9 rounded-xl bg-primary/10 flex items-center justify-center shrink-0">
+                  <Icon className="w-4 h-4 text-primary" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="text-sm font-semibold">{PREMIUM_FEATURES[key]}</div>
+                  <div className="text-xs text-muted-foreground mt-0.5">{description}</div>
+                  {isMember && where && (
+                    <div className="text-xs font-semibold text-primary mt-1">{where}</div>
+                  )}
+                </div>
+              </>
+            );
+            return (
+              <li key={key}>
+                {isMember && route ? (
+                  <Link to={route} className="flex items-center gap-3 py-3.5 min-h-[48px] active:scale-[0.99] transition-transform">
+                    {body}
+                    <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
+                  </Link>
+                ) : (
+                  <div className="flex items-start gap-3 py-3.5">
+                    {body}
+                    <Check className="w-4 h-4 text-primary mt-2.5 shrink-0" />
+                  </div>
+                )}
+              </li>
+            );
+          })}
         </ul>
+
+        {isMember && (
+          <p className="text-xs text-muted-foreground mt-6 leading-relaxed">
+            Flare+ is free during early access. There's nothing to buy and nothing to cancel. {EARLY_ACCESS_PROMISE}
+          </p>
+        )}
 
         {user ? (
           <Button size="lg" className="w-full mt-7 h-14 rounded-2xl font-bold text-base" onClick={goBack}>
