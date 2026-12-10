@@ -28,8 +28,12 @@
 --      for the account. That stays right for 'skipped' ("Not for us" means
 --      don't remind me).
 --   3. child_finance_finder: control_ok (comfortable with the child
---      controlling the money at 18-21) and citizen_ssn (yes/no/not_sure),
---      both nullable so rows saved by the old three-question finder stay valid.
+--      controlling the money at 18-21), nullable so rows saved by the old
+--      three-question finder stay valid. The finder's citizenship / SSN
+--      question is deliberately NOT stored: a child's citizenship status is
+--      CPRA sensitive personal information, so the app keeps that answer on
+--      the device only (data minimization; QA on PR #347). The end-of-file
+--      assertion fails the migration if a citizen_ssn column exists.
 --   4. public.gift_events: saved events (birthday, shower, ...) with an
 --      optional goal and linked account. One gift link per child; an event
 --      is /gift/<token>?e=<event id>. "Open" = closed_at IS NULL AND
@@ -158,25 +162,15 @@ COMMENT ON COLUMN public.child_account_status.opened_at IS
   'When the parent marked the account. For status skipped, when they chose "Not for us".';
 
 -- ---------------------------------------------------------------------------
--- 3. child_finance_finder: two new tap-only answers
+-- 3. child_finance_finder: one new tap-only answer (citizenship stays on-device)
 -- ---------------------------------------------------------------------------
 
 ALTER TABLE public.child_finance_finder
-  ADD COLUMN IF NOT EXISTS control_ok boolean,
-  ADD COLUMN IF NOT EXISTS citizen_ssn text;
-
-ALTER TABLE public.child_finance_finder
-  DROP CONSTRAINT IF EXISTS child_finance_finder_citizen_ssn_check;
-ALTER TABLE public.child_finance_finder
-  ADD CONSTRAINT child_finance_finder_citizen_ssn_check
-    CHECK (citizen_ssn IS NULL OR citizen_ssn IN ('yes', 'no', 'not_sure'));
+  ADD COLUMN IF NOT EXISTS control_ok boolean;
 
 COMMENT ON COLUMN public.child_finance_finder.control_ok IS
   'Finder answer: comfortable with the child controlling the money at 18-21 '
   '(529 vs custodial). NULL = answered by the older finder.';
-COMMENT ON COLUMN public.child_finance_finder.citizen_ssn IS
-  'Finder answer: is the child a U.S. citizen with an SSN (Trump Account). '
-  'yes | no | not_sure; NULL = answered by the older finder.';
 
 -- ---------------------------------------------------------------------------
 -- 4. public.gift_events
@@ -388,7 +382,7 @@ BEGIN
   FROM (VALUES
     ('child_account_status', 'status'), ('child_account_status', 'plan_name'),
     ('child_account_status', 'gift_code'), ('child_account_status', 'contribution_url'),
-    ('child_finance_finder', 'control_ok'), ('child_finance_finder', 'citizen_ssn'),
+    ('child_finance_finder', 'control_ok'),
     ('gifts', 'event_id')
   ) AS w(tbl, col)
   WHERE NOT EXISTS (
@@ -397,6 +391,15 @@ BEGIN
   );
   IF _missing IS NOT NULL THEN
     RAISE EXCEPTION 'future_fund_redesign: missing columns %', _missing;
+  END IF;
+
+  -- Citizenship / SSN status is never stored server-side (on-device only).
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns c
+    WHERE c.table_schema = 'public' AND c.table_name = 'child_finance_finder'
+      AND c.column_name = 'citizen_ssn'
+  ) THEN
+    RAISE EXCEPTION 'future_fund_redesign: child_finance_finder.citizen_ssn must not exist';
   END IF;
 
   -- Ways: new types accepted, existing ones unchanged.

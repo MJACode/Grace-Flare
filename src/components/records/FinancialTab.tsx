@@ -131,7 +131,8 @@ function AccountsSection({ child, finance }: { child: Child; finance: ReturnType
         // Sponsors show only on the neutral, unranked list (before the finder is
         // answered). Once ranked, every card is a finder result, and Privacy says
         // sponsored links never appear there (founder decision 2026-12-10).
-        sponsor={answers ? undefined : finance.sponsors.get(key)}
+        // Gated on lastAnswers so they stay hidden while answers are being changed.
+        sponsor={lastAnswers ? undefined : finance.sponsors.get(key)}
         sponsorsSettled={finance.sponsorsSettled}
         highlight={key === "trump" ? trumpHighlight(isOpened) : undefined}
         reason={entry.reason}

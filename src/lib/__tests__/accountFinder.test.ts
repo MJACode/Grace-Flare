@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CITIZEN_SSN_ANSWERS,
   FINDER_GOALS,
@@ -8,6 +8,8 @@ import {
   isCitizenSsn,
   isTrumpEligible,
   rankAccounts,
+  readLocalCitizenSsn,
+  writeLocalCitizenSsn,
   type CitizenSsn,
   type FinderGoal,
   type RankInput,
@@ -204,5 +206,37 @@ describe("rankAccounts is independent of sponsors (FR-008)", () => {
         }
       }
     }
+  });
+});
+
+describe("citizenship answer on this device", () => {
+  afterEach(() => {
+    localStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  it("round-trips per child under its own key", () => {
+    writeLocalCitizenSsn("c1", "yes");
+    writeLocalCitizenSsn("c2", "no");
+    expect(localStorage.getItem("gf.finder.citizenSsn.c1")).toBe("yes");
+    expect(readLocalCitizenSsn("c1")).toBe("yes");
+    expect(readLocalCitizenSsn("c2")).toBe("no");
+  });
+
+  it("reads a missing or unreadable value as not sure", () => {
+    expect(readLocalCitizenSsn("c1")).toBe("not_sure");
+    localStorage.setItem("gf.finder.citizenSsn.c1", "maybe");
+    expect(readLocalCitizenSsn("c1")).toBe("not_sure");
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("SecurityError");
+    });
+    expect(readLocalCitizenSsn("c1")).toBe("not_sure");
+  });
+
+  it("doesn't throw when storage refuses the write", () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("QuotaExceededError");
+    });
+    expect(() => writeLocalCitizenSsn("c1", "yes")).not.toThrow();
   });
 });

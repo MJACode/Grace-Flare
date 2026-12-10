@@ -20,6 +20,28 @@ export function isCitizenSsn(value: unknown): value is CitizenSsn {
   return typeof value === "string" && (CITIZEN_SSN_ANSWERS as readonly string[]).includes(value);
 }
 
+// The citizenship answer never leaves the device (data minimization), so a
+// co-parent's phone or a reinstall reads "not_sure".
+const citizenSsnKey = (childId: string) => `gf.finder.citizenSsn.${childId}`;
+
+export function readLocalCitizenSsn(childId: string): CitizenSsn {
+  try {
+    const value = localStorage.getItem(citizenSsnKey(childId));
+    return isCitizenSsn(value) ? value : "not_sure";
+  } catch {
+    // Storage unavailable (private mode): rank as if unanswered.
+    return "not_sure";
+  }
+}
+
+export function writeLocalCitizenSsn(childId: string, value: CitizenSsn): void {
+  try {
+    localStorage.setItem(citizenSsnKey(childId), value);
+  } catch {
+    // Storage unavailable: this session still ranks from the in-memory answer.
+  }
+}
+
 /** How many of the top "to look into" accounts get the full recommendation block. */
 export const MAX_RECOMMENDATIONS = 2;
 
@@ -43,7 +65,7 @@ export interface RankInput {
   goal: FinderGoal;
   /** null = answered by the older finder; treated as "not sure". */
   controlOk: boolean | null;
-  /** null = answered by the older finder; treated as "not sure". */
+  /** null is treated as "not sure". */
   citizenSsn: CitizenSsn | null;
   childName: string;
 }

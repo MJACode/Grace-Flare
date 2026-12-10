@@ -5,7 +5,13 @@ import type { Tables } from "@/integrations/supabase/types";
 import { toast } from "@/hooks/use-toast";
 import { isRlsViewerDenied } from "@/lib/handleRlsError";
 import { isAccountKey, type AccountKey } from "@/lib/accountOptions";
-import { isCitizenSsn, isFinderGoal, type CitizenSsn, type FinderGoal } from "@/lib/accountFinder";
+import {
+  isFinderGoal,
+  readLocalCitizenSsn,
+  writeLocalCitizenSsn,
+  type CitizenSsn,
+  type FinderGoal,
+} from "@/lib/accountFinder";
 
 export type FinanceSponsor = Tables<"finance_account_sponsors">;
 
@@ -14,8 +20,8 @@ export interface FinderAnswers {
   familyContributes: boolean;
   /** null when saved by the older two-question finder. */
   controlOk: boolean | null;
-  /** null when saved by the older two-question finder. */
-  citizenSsn: CitizenSsn | null;
+  /** Kept on this device only; "not_sure" where this device has no answer. */
+  citizenSsn: CitizenSsn;
 }
 
 export interface AccountDetails {
@@ -73,7 +79,7 @@ export function useFinanceAccounts(childId: string | undefined) {
     queryFn: async (): Promise<FinderAnswers | null> => {
       const full = await supabase
         .from("child_finance_finder")
-        .select("goal, family_contributes, control_ok, citizen_ssn")
+        .select("goal, family_contributes, control_ok")
         .eq("child_id", childId!)
         .maybeSingle();
       if (full.error && !isUndefinedColumn(full.error)) throw full.error;
@@ -84,7 +90,7 @@ export function useFinanceAccounts(childId: string | undefined) {
           goal: data.goal,
           familyContributes: data.family_contributes,
           controlOk: data.control_ok,
-          citizenSsn: isCitizenSsn(data.citizen_ssn) ? data.citizen_ssn : null,
+          citizenSsn: readLocalCitizenSsn(childId!),
         };
       }
       const { data, error } = await supabase
@@ -94,7 +100,12 @@ export function useFinanceAccounts(childId: string | undefined) {
         .maybeSingle();
       if (error) throw error;
       if (!data || !isFinderGoal(data.goal)) return null;
-      return { goal: data.goal, familyContributes: data.family_contributes, controlOk: null, citizenSsn: null };
+      return {
+        goal: data.goal,
+        familyContributes: data.family_contributes,
+        controlOk: null,
+        citizenSsn: readLocalCitizenSsn(childId!),
+      };
     },
     enabled: !!childId,
   });
@@ -153,10 +164,11 @@ export function useFinanceAccounts(childId: string | undefined) {
   const saveFinder = useMutation({
     mutationFn: async (answers: FinderAnswers) => {
       if (!childId) throw new Error("No child selected");
+      writeLocalCitizenSsn(childId, answers.citizenSsn);
       const base = { child_id: childId, goal: answers.goal, family_contributes: answers.familyContributes };
       let { data, error } = await supabase
         .from("child_finance_finder")
-        .upsert({ ...base, control_ok: answers.controlOk, citizen_ssn: answers.citizenSsn }, { onConflict: "child_id" })
+        .upsert({ ...base, control_ok: answers.controlOk }, { onConflict: "child_id" })
         .select("child_id");
       if (error && isUndefinedColumn(error)) {
         ({ data, error } = await supabase
@@ -266,7 +278,19 @@ export function useFinanceAccounts(childId: string | undefined) {
       toast({ title: "Saved for family" });
       return invalidate();
     },
-    onError: saveError,
+    onError: (err) => {
+      // 0 rows here usually means the account was undone or moved to Not for
+      // us on another device, not an access problem.
+      if (err instanceof NoRowsError) {
+        toast({
+          title: "Details weren't saved",
+          description: "This account changed on another device. Refresh and try again.",
+          variant: "destructive",
+        });
+        return invalidate();
+      }
+      saveError(err);
+    },
   });
 
   const { opened, skipped, details } = useMemo(() => {

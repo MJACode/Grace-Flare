@@ -59,10 +59,14 @@ export function AccountFinder({ childName, isExpected, onComplete, onCancel }: A
     <Question
       key="citizen"
       prompt={`${isExpected ? "Will" : "Is"} ${childName} ${isExpected ? "be " : ""}a U.S. citizen with a Social Security number?`}
-      hint="This decides the Trump Account. We never ask for or store the number."
+      hint="We don't ask for the number, and this answer stays on this phone."
       options={[
         { key: "yes", label: "Yes", onSelect: () => next({ citizenSsn: "yes" }) },
-        { key: "no", label: isExpected ? "No" : "Not yet", onSelect: () => next({ citizenSsn: "no" }) },
+        isExpected
+          ? { key: "no", label: "No", onSelect: () => next({ citizenSsn: "no" }) }
+          : // A newborn still waiting on an SSN is the main eligible group, so
+            // "Not yet" keeps the Trump Account in place.
+            { key: "not_yet", label: "Not yet", onSelect: () => next({ citizenSsn: "not_sure" }) },
         { key: "not_sure", label: "Not sure", onSelect: () => next({ citizenSsn: "not_sure" }) },
       ]}
     />,

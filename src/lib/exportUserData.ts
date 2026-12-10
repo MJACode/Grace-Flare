@@ -51,7 +51,7 @@ export const EXPORT_TABLES: readonly ExportTable[] = [
   { key: "illnessLogs", table: "illness_logs", label: "illness logs" },
   { key: "medicationLogs", table: "medication_logs", label: "medication logs" },
   { key: "chatConversations", table: "chat_conversations", label: "insight conversations", select: "id, title, created_at", userColumn: "user_id" },
-  { key: "financeFinder", table: "child_finance_finder", label: "account finder answers", select: "child_id, goal, family_contributes, control_ok, citizen_ssn, updated_at", legacySelect: "child_id, goal, family_contributes, updated_at", orderBy: ["child_id"] },
+  { key: "financeFinder", table: "child_finance_finder", label: "account finder answers", select: "child_id, goal, family_contributes, control_ok, updated_at", legacySelect: "child_id, goal, family_contributes, updated_at", orderBy: ["child_id"] },
   { key: "accountStatus", table: "child_account_status", label: "account status", select: "child_id, account_key, status, opened_at, plan_name, gift_code, contribution_url", legacySelect: "child_id, account_key, opened_at", orderBy: ["child_id", "account_key"] },
 
   {

@@ -674,7 +674,6 @@ export type Database = {
       child_finance_finder: {
         Row: {
           child_id: string
-          citizen_ssn: string | null
           control_ok: boolean | null
           family_contributes: boolean
           goal: string
@@ -683,7 +682,6 @@ export type Database = {
         }
         Insert: {
           child_id: string
-          citizen_ssn?: string | null
           control_ok?: boolean | null
           family_contributes: boolean
           goal: string
@@ -692,7 +690,6 @@ export type Database = {
         }
         Update: {
           child_id?: string
-          citizen_ssn?: string | null
           control_ok?: boolean | null
           family_contributes?: boolean
           goal?: string

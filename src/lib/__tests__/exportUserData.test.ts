@@ -77,7 +77,9 @@ describe("EXPORT_TABLES", () => {
     expect(EXPORT_TABLES.find((e) => e.table === "child_account_status")?.select).toMatch(
       /status.*plan_name.*gift_code.*contribution_url/,
     );
-    expect(EXPORT_TABLES.find((e) => e.table === "child_finance_finder")?.select).toMatch(/control_ok.*citizen_ssn/);
+    expect(EXPORT_TABLES.find((e) => e.table === "child_finance_finder")?.select).toMatch(/\bcontrol_ok\b/);
+    // Citizenship / SSN status stays on the device; it is never a column.
+    expect(EXPORT_TABLES.find((e) => e.table === "child_finance_finder")?.select).not.toMatch(/citizen/);
   });
 
   it("has unique keys and keeps every previously exported key", () => {

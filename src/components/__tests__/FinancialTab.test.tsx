@@ -11,6 +11,7 @@ const db = vi.hoisted(() => ({
   gifts: [] as Row[],
   sponsors: [] as Row[],
   legacy: false,
+  selects: [] as string[],
   writes: [] as { table: string; op: string; payload?: unknown; filters: [string, unknown][] }[],
   child: {
     id: "c1",
@@ -36,7 +37,12 @@ vi.mock("@/components/financial/GiftSection", () => ({
   ),
 }));
 
-const NEW_COLUMNS = /\b(status|control_ok|citizen_ssn)\b/;
+const NEW_COLUMNS = /\b(status|control_ok)\b/;
+
+const toastMock = vi.hoisted(() => vi.fn());
+vi.mock("@/hooks/use-toast", () => ({ toast: toastMock, useToast: () => ({ toast: toastMock, toasts: [] }) }));
+
+const SSN_KEY = "gf.finder.citizenSsn.c1";
 
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
@@ -83,7 +89,10 @@ vi.mock("@/integrations/supabase/client", () => ({
         if (op !== "select") db.writes.push({ table, op, payload, filters });
       };
       self.select = (c: string) => {
-        if (op === "select") cols = c;
+        if (op === "select") {
+          cols = c;
+          db.selects.push(c);
+        }
         return self;
       };
       self.eq = (c: string, v: unknown) => {
@@ -151,8 +160,17 @@ beforeEach(() => {
   db.sponsors = [];
   db.legacy = false;
   db.writes = [];
+  db.selects = [];
   db.hasPlus = true;
   db.child = { ...db.child, date_of_birth: "2026-03-01", due_date: null, is_expected: false };
+  toastMock.mockClear();
+  localStorage.clear();
+});
+
+afterEach(() => {
+  // The citizenship answer must never reach Supabase, on any write.
+  for (const w of db.writes) expect(JSON.stringify(w.payload ?? {})).not.toMatch(/citizen/);
+  for (const cols of db.selects) expect(cols).not.toMatch(/citizen/);
 });
 
 describe("FinancialTab accounts", () => {
@@ -170,22 +188,25 @@ describe("FinancialTab accounts", () => {
 
     expect(screen.getByText("Question 3 of 4")).toBeInTheDocument();
     expect(screen.getByText("Is Lulu a U.S. citizen with a Social Security number?")).toBeInTheDocument();
-    expect(screen.getByText(/never ask for or store the number/)).toBeInTheDocument();
+    expect(screen.getByText("We don't ask for the number, and this answer stays on this phone.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "No" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Not sure" }));
 
     expect(screen.getByText("Question 4 of 4")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Back/ }));
     expect(screen.getByText("Question 3 of 4")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Not sure" }));
+    // A born baby still waiting on an SSN keeps the Trump Account in place.
+    fireEvent.click(screen.getByRole("button", { name: "Not yet" }));
     fireEvent.click(screen.getByRole("button", { name: "Yes" }));
 
     await waitFor(() => expect(db.finder).not.toBeNull());
-    expect(db.finder).toMatchObject({
+    expect(db.finder).toEqual({
+      child_id: "c1",
       goal: "anything",
       family_contributes: true,
       control_ok: false,
-      citizen_ssn: "not_sure",
     });
+    expect(localStorage.getItem(SSN_KEY)).toBe("not_sure");
 
     const list = groupOf("To look into");
     expect(cardNames(list)).toEqual([
@@ -210,11 +231,34 @@ describe("FinancialTab accounts", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Education" }));
     fireEvent.click(screen.getByRole("button", { name: "Yes" }));
     expect(screen.getByText("Will Lulu be a U.S. citizen with a Social Security number?")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "No" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Not yet" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "No" }));
+    fireEvent.click(screen.getByRole("button", { name: "No" }));
+
+    await waitFor(() => expect(localStorage.getItem(SSN_KEY)).toBe("no"));
+    const names = cardNames(groupOf("To look into"));
+    expect(names[names.length - 1]).toBe("Trump Account");
+    expect(screen.getByText("Needs a Social Security number, so it's not one for now.")).toBeInTheDocument();
+  });
+
+  it("ranks from this device's citizenship answer", async () => {
+    db.finder = { goal: "education", family_contributes: true, control_ok: true };
+    localStorage.setItem(SSN_KEY, "yes");
+    renderTab();
+    expect(await screen.findByText("May qualify for a $1,000 Treasury deposit.")).toBeInTheDocument();
+  });
+
+  it("reads a missing citizenship answer (a co-parent's phone) as not sure", async () => {
+    db.finder = { goal: "education", family_contributes: true, control_ok: true };
+    localStorage.setItem("gf.finder.citizenSsn.other-child", "no");
+    renderTab();
+    expect(await screen.findByText(/if Lulu is a U.S. citizen with a Social Security number/)).toBeInTheDocument();
+    expect(cardNames(groupOf("To look into"))[0]).toBe("Trump Account");
+    expect(screen.getByText("$1,000 Treasury deposit")).toBeInTheDocument();
   });
 
   it("keeps answers from the older finder without asking again", async () => {
-    db.finder = { goal: "education", family_contributes: false, control_ok: null, citizen_ssn: null };
+    db.finder = { goal: "education", family_contributes: false, control_ok: null };
     renderTab();
     expect(await screen.findByRole("button", { name: "Change answers" })).toBeInTheDocument();
     expect(screen.queryByText(/Question \d of 4/)).not.toBeInTheDocument();
@@ -222,7 +266,7 @@ describe("FinancialTab accounts", () => {
   });
 
   it("Not for us folds an account into the collapsed group, and Bring back restores it", async () => {
-    db.finder = { goal: "education", family_contributes: true, control_ok: true, citizen_ssn: "yes" };
+    db.finder = { goal: "education", family_contributes: true, control_ok: true };
     db.status = [statusRow("hysa", "opened")];
     renderTab();
     await screen.findByText("1 of 6 decided");
@@ -243,7 +287,7 @@ describe("FinancialTab accounts", () => {
   });
 
   it("offers the family follow-up after opening a 529, saves it, and shows it on the card", async () => {
-    db.finder = { goal: "education", family_contributes: true, control_ok: true, citizen_ssn: "yes" };
+    db.finder = { goal: "education", family_contributes: true, control_ok: true };
     renderTab();
     await screen.findByText("0 of 6 decided");
 
@@ -274,8 +318,28 @@ describe("FinancialTab accounts", () => {
     expect(screen.getByTestId("gift-section")).toHaveTextContent("https://ugift529.com/x");
   });
 
+  it("explains a details save that hit an account changed on another device", async () => {
+    db.finder = { goal: "education", family_contributes: true, control_ok: true };
+    db.status = [statusRow("529", "opened")];
+    renderTab();
+    fireEvent.click(await screen.findByRole("button", { name: "Add 529 education savings details" }));
+    fireEvent.change(await screen.findByLabelText("Plan name"), { target: { value: "NY 529" } });
+    // Undone on the co-parent's phone while this sheet was open.
+    db.status = [];
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(toastMock).toHaveBeenCalledWith({
+        title: "Details weren't saved",
+        description: "This account changed on another device. Refresh and try again.",
+        variant: "destructive",
+      }),
+    );
+    expect(JSON.stringify(toastMock.mock.calls)).not.toMatch(/shared with parents and co-parents/);
+  });
+
   it("Skip closes the follow-up without saving", async () => {
-    db.finder = { goal: "anything", family_contributes: true, control_ok: true, citizen_ssn: "no" };
+    db.finder = { goal: "anything", family_contributes: true, control_ok: true };
     renderTab();
     await screen.findByText("0 of 6 decided");
     fireEvent.click(screen.getByRole("button", { name: "I opened this: Custodial account (UGMA/UTMA)" }));
@@ -287,7 +351,7 @@ describe("FinancialTab accounts", () => {
   });
 
   it("swaps the Trump $1,000 callout for the family-gift total once opened", async () => {
-    db.finder = { goal: "education", family_contributes: true, control_ok: true, citizen_ssn: "yes" };
+    db.finder = { goal: "education", family_contributes: true, control_ok: true };
     db.status = [statusRow("trump", "opened")];
     db.gifts = [{ id: "g1", amount_cents: 12500, received: true, moved: false, source: "manual", viewed_at: null, created_at: new Date().toISOString() }];
     renderTab();
@@ -297,7 +361,7 @@ describe("FinancialTab accounts", () => {
   });
 
   it("shows the $1,000 callout while the Trump Account isn't opened", async () => {
-    db.finder = { goal: "education", family_contributes: true, control_ok: true, citizen_ssn: "yes" };
+    db.finder = { goal: "education", family_contributes: true, control_ok: true };
     renderTab();
     expect(await screen.findByText("$1,000 Treasury deposit")).toBeInTheDocument();
   });
@@ -334,9 +398,18 @@ describe("sponsored links", () => {
 
   it("never show once the list is ranked by the finder", async () => {
     db.sponsors = [sponsor];
-    db.finder = { goal: "education", family_contributes: true, control_ok: true, citizen_ssn: "yes" };
+    db.finder = { goal: "education", family_contributes: true, control_ok: true };
     renderTab();
     await screen.findByText(/of 6 decided/);
+    expect(screen.queryByRole("link", { name: /Acme Bank/ })).not.toBeInTheDocument();
+  });
+
+  it("stay hidden while saved answers are being changed", async () => {
+    db.sponsors = [sponsor];
+    db.finder = { goal: "education", family_contributes: true, control_ok: true };
+    renderTab();
+    fireEvent.click(await screen.findByRole("button", { name: "Change answers" }));
+    expect(await screen.findByText("Question 1 of 4")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Acme Bank/ })).not.toBeInTheDocument();
   });
 });

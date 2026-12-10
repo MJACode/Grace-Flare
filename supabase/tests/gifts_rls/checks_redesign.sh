@@ -89,12 +89,12 @@ r=$(as authenticated $A "UPDATE public.child_account_status SET plan_name=NULL, 
 expect "owner clears account details" "ok" "$r"
 
 # ---- Finder -------------------------------------------------------------------
-r=$(as authenticated $A "INSERT INTO public.child_finance_finder (child_id, goal, family_contributes, control_ok, citizen_ssn) VALUES ('$a2','education',true,false,'not_sure') RETURNING citizen_ssn")
-expect "finder saves the new answers" "not_sure" "$r"
-r=$(as authenticated $A "UPDATE public.child_finance_finder SET citizen_ssn='maybe' WHERE child_id='$a2'")
-expect "unknown citizen_ssn rejected" "citizen_ssn_check" "$r"
-r=$(as authenticated $A "INSERT INTO public.child_finance_finder (child_id, goal, family_contributes) VALUES ('$a3','anything',false) RETURNING coalesce(control_ok::text,'null')||coalesce(citizen_ssn,'null')")
-expect "old three-question row still valid" "nullnull" "$r"
+r=$(as authenticated $A "INSERT INTO public.child_finance_finder (child_id, goal, family_contributes, control_ok) VALUES ('$a2','education',true,false) RETURNING 'control_ok='||control_ok::text")
+expect "finder saves the new answer" "control_ok=false" "$r"
+r=$(as authenticated $A "INSERT INTO public.child_finance_finder (child_id, goal, family_contributes) VALUES ('$a3','anything',false) RETURNING 'control_ok='||coalesce(control_ok::text,'null')")
+expect "old three-question row still valid" "control_ok=null" "$r"
+r=$(q -c "SELECT 'n='||count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='child_finance_finder' AND column_name='citizen_ssn'")
+expect "citizenship answer is not stored (no citizen_ssn column)" "n=0" "$r"
 
 # ---- gift_events --------------------------------------------------------------
 E1=e1e1e1e1-0000-4000-8000-0000000000e1
