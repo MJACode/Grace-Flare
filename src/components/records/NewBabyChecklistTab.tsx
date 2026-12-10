@@ -5,7 +5,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { CheckCircle2, Clock, AlertTriangle, Lightbulb, Calendar } from "lucide-react";
-import { format } from "date-fns";
+import { format, parseISO } from "date-fns";
 import { resolveAllChecklistItems, type ChecklistItemKey, type ChecklistUrgency, type ResolvedChecklistItem } from "@/lib/checklistDeadlines";
 import { BirthCertificateForm } from "@/components/records/BirthCertificateTab";
 import { WhyThisMatters } from "@/components/records/WhyThisMatters";
@@ -95,7 +95,7 @@ export function NewBabyChecklistTab({ childId, parentId, childName, childDob }: 
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["child-checklist-items", childId] }),
   });
 
-  const dob = useMemo(() => new Date(childDob), [childDob]);
+  const dob = useMemo(() => parseISO(childDob), [childDob]);
   const resolved = useMemo(() => resolveAllChecklistItems(dob), [dob]);
 
   // Derive effective status per item: prefer explicit row, otherwise infer from sibling tables.

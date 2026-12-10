@@ -278,7 +278,7 @@ export async function buildPreVisitPdf(args: BuildPreVisitPdfArgs) {
   h.bodyText(`Sleep sessions logged: ${recent.sleepCount}`);
   h.bodyText(`Diapers logged: ${recent.diaperCount}`);
   if (recent.latestMeasuredAt) {
-    const measuredOn = format(new Date(recent.latestMeasuredAt), "MMM d, yyyy");
+    const measuredOn = format(parseChildDate(recent.latestMeasuredAt), "MMM d, yyyy");
     const parts: string[] = [];
     if (recent.latestWeightOz != null) {
       const lb = Math.floor(recent.latestWeightOz / 16);
