@@ -25,8 +25,7 @@ interface ToolItem {
   parentsOnly?: boolean;
 }
 
-// Baby Future Fund leads (product call, 2026-12-10). It's parents-only, so for
-// caregivers/viewers Vitamins — the only daily log here — is first.
+// Baby Future Fund leads and Vitamins sits last (product calls, 2026-12-10).
 const tools: ToolItem[] = [
   {
     label: "Baby Future Fund",
@@ -36,14 +35,6 @@ const tools: ToolItem[] = [
     colorClass: "bg-finance/10",
     iconClass: "text-finance",
     parentsOnly: true,
-  },
-  {
-    label: "Vitamins",
-    description: "Vitamin D and other daily supplements",
-    icon: Pill,
-    path: "/dashboard/vitamins",
-    colorClass: "bg-feeding/10",
-    iconClass: "text-feeding",
   },
   {
     label: "Medical",
@@ -101,6 +92,14 @@ const tools: ToolItem[] = [
     path: "/dashboard/profile",
     colorClass: "bg-muted",
     iconClass: "text-foreground",
+  },
+  {
+    label: "Vitamins",
+    description: "Vitamin D and other daily supplements",
+    icon: Pill,
+    path: "/dashboard/vitamins",
+    colorClass: "bg-feeding/10",
+    iconClass: "text-feeding",
   },
 ];
 
