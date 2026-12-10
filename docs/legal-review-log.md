@@ -3842,3 +3842,32 @@ Founder confirmed Connect to Claude is not in service yet. Verified read-only on
 **Code refs:** `src/components/financial/InviteComposer.tsx`, `src/components/financial/GiftSection.tsx` (entry point and gating), `src/lib/giftInvites.ts`, `src/lib/giftInviteCard.ts`, `src/lib/giftInviteShare.ts`, `src/index.css` (`--invite-*` tokens); tests `src/lib/__tests__/giftInvites.test.ts`, `src/lib/__tests__/giftInviteShare.test.ts`, `src/components/__tests__/InviteComposer.test.tsx`, `src/components/__tests__/GiftSection.test.tsx`. PR #TBD.
 
 **Follow-ups:** none required. Optional: an FAQ entry for invites. P3.
+
+## 2026-12-10 — Profile & Settings reorganized into collapsible sections; Delete Account moved inside "Privacy & account"
+
+**Reviewer:** in-house (Claude pre-review, not legal advice; founder approved the layout in session). **Risk level:** Low. No Privacy, Terms or FAQ text change, no migration, no new data, no change to what deletion or export does.
+
+**What changed.** `src/pages/dashboard/ProfilePage.tsx` now groups settings into six sections that start collapsed: Family & sharing, Notifications, Preferences, Reports & exports, AI & Claude, Privacy & account. **Export My Data**, the FAQ / Privacy Policy / Terms links, and the **Delete Account** button (Danger Zone) now sit inside "Privacy & account". Before, they were always visible at the bottom of the page.
+
+**Deletion and access rights (Privacy § 7–8, COPPA § 312.6).** Both remain self-serve. Each is one tap further away (open the section), on the same screen. The section summary reads "Export, privacy, delete account", so the controls are named before the section is opened. The Delete Account confirmation dialog and the `delete-account` edge-function path are unchanged. Delete Account keeps its destructive styling, and its touch target was raised to 48px. This is the same pattern iOS Settings uses, and it doesn't make deletion harder in a way that would be a dark pattern.
+
+**AI-processing disclosure.** The paragraph "Grace Flare uses AI to generate… processed by our AI provider" moved into "Privacy & account", next to the Privacy Policy link. It is collapsed by default. The disclosure of record is still Privacy § 4 and `/subprocessors`; the Profile paragraph is a convenience summary.
+
+**Copy that names the location.** These "Profile → X" / "Settings → X" paths still work. Each control is on the same Profile screen inside a section whose label or summary names it. The wording was left unchanged, so `COPPA_DIRECT_NOTICE_VERSION` doesn't need a bump and Privacy's "Last reviewed" date stays the same:
+- `PrivacyPage.tsx` (Profile → Export My Data, Profile → Delete Account, Profile → What Grace Flare remembers, Settings → Connect to Claude)
+- `FAQPage.tsx` (Profile → Delete Account)
+- `CoppaDirectNotice.tsx` (the versioned COPPA direct notice)
+- `McpConsentPage.tsx:268` (Settings → Connect to Claude)
+
+A later copy pass may add the section name, e.g. "Profile → Privacy & account → Delete Account". That would need a direct-notice version bump.
+
+| # | Item | Risk | Resolution |
+|---|---|---|---|
+| R1 | Delete Account behind one collapsed section | Low | Section label names it; same screen; one extra tap; confirmation unchanged |
+| R2 | Export My Data behind one collapsed section | Low | Same as R1 |
+| R3 | "Profile → X" paths in Privacy, FAQ, direct notice, MCP consent | Low | Still accurate (same screen, labelled section); wording accepted as-is |
+| R4 | AI-processing summary paragraph now collapsed | Low | Moved next to the Privacy Policy link; Privacy § 4 and `/subprocessors` are the disclosures of record |
+
+**Code refs:** `src/pages/dashboard/ProfilePage.tsx`; chevron-class fix in `src/components/ExportHistory.tsx` and `src/components/ConnectClaudeSettings.tsx`. PR #TBD.
+
+**Follow-ups:** none required.
