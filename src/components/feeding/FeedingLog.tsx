@@ -1,6 +1,6 @@
 import { forwardRef, useState, useMemo, useCallback, useEffect, useImperativeHandle, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { MobileDateTimePicker } from "@/components/MobileDateTimePicker";
+import { TimeRangeField } from "@/components/logging/TimeRangeField";
 import { getErrorMessage } from "@/lib/handleRlsError";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -203,6 +203,8 @@ const FeedingLog = forwardRef<FeedingLogHandle, FeedingLogProps>(function Feedin
   // active feeding_logs row from the timer. Save then UPDATEs that row instead
   // of INSERTing a new one.
   const [activeRow, setActiveRow] = useState<ActiveFeedRow | null>(null);
+  // NursingTimer's face is on a running session (or one is starting), bound or not.
+  const [timerLive, setTimerLive] = useState(false);
   // What's bound right now, readable synchronously. The bottle effect and
   // NursingTimer can both push within one tick, so a state read would answer
   // for the previous render. bindActiveRow is the only writer of either.
@@ -235,15 +237,18 @@ const FeedingLog = forwardRef<FeedingLogHandle, FeedingLogProps>(function Feedin
   // different session is a different feed: it keeps its own start, and it stays
   // running rather than becoming the row Save overwrites, so the entry the
   // parent was typing is still inserted as its own feed.
-  const handleActiveRowChange = useCallback((row: ActiveFeedRow | null) => {
+  // Answers whether the row was taken, so the timer can stop showing one that
+  // wasn't instead of pushing its minutes and side into this entry.
+  const handleActiveRowChange = useCallback((row: ActiveFeedRow | null): boolean => {
     if (!row) {
       bindActiveRow(null);
-      return;
+      return true;
     }
     const authored = authoredStart.current;
-    if (authored && authored.forRowId !== row.id) return;
+    if (authored && authored.forRowId !== row.id) return false;
     bindActiveRow(row);
     if (!authored) setDerivedStart(new Date(row.logged_at));
+    return true;
   }, [bindActiveRow, setDerivedStart]);
 
   // When the user arrives on the Feeding page with an active timer running
@@ -259,12 +264,16 @@ const FeedingLog = forwardRef<FeedingLogHandle, FeedingLogProps>(function Feedin
     if (isSolids || !pageActiveFeed || !isMilkFeedType(pageActiveFeed.feeding_type)) return;
     if (autoOpenedFor.current === pageActiveFeed.id) return;
     autoOpenedFor.current = pageActiveFeed.id;
+    // Already open: the parent is mid-entry, and the session's type and side
+    // aren't theirs. Binding (or declining) it is the timer's and bottle
+    // effect's call.
+    if (dialogOpen) return;
     setEditingId(null);
     setEditingRow(null);
     setFeedType(pageActiveFeed.feeding_type);
     setSide(pageActiveFeed.side ?? "");
     setDialogOpen(true);
-  }, [isSolids, pageActiveFeed?.id, pageActiveFeed?.feeding_type, pageActiveFeed?.side]);
+  }, [isSolids, dialogOpen, pageActiveFeed?.id, pageActiveFeed?.feeding_type, pageActiveFeed?.side]);
 
   // Bottle no longer has an in-app timer (you just log the oz), but the Apple
   // Watch can still start a bottle timer — an active row with source='timer'
@@ -280,7 +289,13 @@ const FeedingLog = forwardRef<FeedingLogHandle, FeedingLogProps>(function Feedin
     if (editingId || feedType === "breast") return;
     const row = feedType === "bottle" && pageActiveFeed?.feeding_type === "bottle" ? pageActiveFeed : null;
     handleActiveRowChange(row);
-    if (!row && !authoredStart.current) setDerivedStart(new Date());
+    // A start the app chose came with the timer's minutes, and those aren't the
+    // parent's either: kept against a fresh start they'd put the end in the
+    // future (a 30-minute live nursing session becoming a bottle ending at now + 30).
+    if (!row && !authoredStart.current) {
+      setDerivedStart(new Date());
+      setDurationMin("");
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [feedType, editingId, pageActiveFeed?.id, pageActiveFeed?.feeding_type]);
 
@@ -375,6 +390,9 @@ const FeedingLog = forwardRef<FeedingLogHandle, FeedingLogProps>(function Feedin
   // A bound live timer decides the type; otherwise the most-used (or pinned)
   // type comes first and is pre-selected.
   const openNew = () => {
+    // The last reset ran when the dialog closed, possibly hours ago. A bound
+    // session keeps its own start.
+    if (!authoredStart.current && !boundRowId.current) setDerivedStart(new Date());
     if (!isSolids) {
       const live = pageActiveFeed?.feeding_type;
       setFeedType(isMilkFeedType(live) ? live : feedOrder[0]);
@@ -419,6 +437,16 @@ const FeedingLog = forwardRef<FeedingLogHandle, FeedingLogProps>(function Feedin
     setDialogOpen(true);
   };
 
+  // The length a feed starting at loggedAt can have had by now. Both the
+  // displayed end and the saved duration read this, so neither can land in the
+  // future however Started, Ended and the timer were combined. A bound live
+  // session can't exceed it: its counters only ran between its start and now.
+  const effectiveDurationMin = (): number => {
+    const typed = Number(durationMin) || 0;
+    const elapsed = Math.max(0, Math.round((Date.now() - loggedAt.getTime()) / 60_000));
+    return Math.min(typed, elapsed);
+  };
+
   const getPayload = () => ({
     feeding_type: feedType,
     side: feedType === "breast"
@@ -426,7 +454,7 @@ const FeedingLog = forwardRef<FeedingLogHandle, FeedingLogProps>(function Feedin
       : feedType === "pump"
         ? (amountOzLeft && amountOzRight ? "both" : amountOzLeft ? "left" : amountOzRight ? "right" : null)
         : null,
-    duration_minutes: feedType === "pump" ? null : durationMin ? Number(durationMin) : null,
+    duration_minutes: feedType === "pump" ? null : effectiveDurationMin() || null,
     amount_oz: feedType === "pump"
       ? ((Number(amountOzLeft) || 0) + (Number(amountOzRight) || 0)) || null
       : amountOz ? Number(amountOz) : null,
@@ -774,6 +802,23 @@ const FeedingLog = forwardRef<FeedingLogHandle, FeedingLogProps>(function Feedin
     ? editingId ? "Update solids" : "Save solids"
     : editingId ? "Update Feed" : "Save Feed";
   const selectedMilkType = isMilkFeedType(feedType) ? feedType : null;
+  // A live session's end isn't known yet — "Adjust times" corrects a running
+  // feed. That includes one the timer is showing or starting but the form
+  // didn't bind: its next minute push would overwrite a typed end.
+  const showEnded = (feedType === "breast" || feedType === "bottle") && !activeRow
+    && !(feedType === "breast" && timerLive);
+  // The end is derived from Started + duration, so setting it sets the duration
+  // and moving Started carries the end along. Capped at now: the wheels aren't
+  // bound by maxDate, and a feed can't have ended in the future.
+  const setEndedAt = (end: Date) => {
+    const endMs = Math.min(end.getTime(), Date.now());
+    const minutes = Math.max(0, Math.round((endMs - loggedAt.getTime()) / 60_000));
+    setDurationMin(minutes > 0 ? String(minutes) : "");
+    // An end the parent chose makes this their feed: a session arriving later
+    // is someone else's and must not be bound and overwritten by Save.
+    authoredStart.current ??= { forRowId: boundRowId.current };
+  };
+  const shownDurationMin = effectiveDurationMin();
 
   return (
     <div className="space-y-5">
@@ -850,6 +895,7 @@ const FeedingLog = forwardRef<FeedingLogHandle, FeedingLogProps>(function Feedin
                 onTimerStartAt={setDerivedStart}
                 onPastStartApplied={setAuthoredStart}
                 onActiveRowChange={handleActiveRowChange}
+                onLiveChange={setTimerLive}
                 initialMinutes={durationMin ? Number(durationMin) : undefined}
                 editMode={!!editingId}
               />
@@ -1011,9 +1057,12 @@ const FeedingLog = forwardRef<FeedingLogHandle, FeedingLogProps>(function Feedin
               </div>
             )}
 
-            <div className="space-y-1">
-              <MobileDateTimePicker value={loggedAt} onChange={setAuthoredStart} maxDate={new Date()} label="Started" />
-            </div>
+            <TimeRangeField
+              startAt={loggedAt}
+              onStartChange={setAuthoredStart}
+              endAt={showEnded ? deriveEnd(loggedAt, shownDurationMin) : null}
+              onEndChange={showEnded ? setEndedAt : undefined}
+            />
 
             <div className="space-y-1">
               <Label>Notes (optional)</Label>

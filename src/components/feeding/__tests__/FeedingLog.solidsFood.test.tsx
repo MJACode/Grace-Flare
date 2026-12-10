@@ -297,6 +297,7 @@ describe("Log solids allergen suggestion", () => {
     expect(screen.queryByText("Scrambled egg contains egg")).not.toBeInTheDocument();
     expect(tracker()).toHaveLength(0);
 
+    fireEvent.click(screen.getByTestId("time-range-toggle"));
     fireEvent.click(screen.getByTestId("pick-Started"));
     save();
     await waitFor(() => expect(of("allergen_exposure_logs", "insert")).toHaveLength(1));
