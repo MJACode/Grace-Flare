@@ -417,7 +417,7 @@ async function handleApprove(req: Request, origin: string) {
   }
   const userId = userData.user.id;
 
-  // Flare+ gate: connecting an external Claude is a premium-tier feature.
+  // Flare+ gate: connecting an external AI assistant (Claude, ChatGPT, Grok) is a premium-tier feature.
   // Only NEW grants are blocked here — existing access tokens keep working so
   // the user isn't yanked offline mid-billing-cycle. Gate is on the connecting
   // user's own subscription; partner caregivers (added via Partner Access) are
@@ -434,7 +434,7 @@ async function handleApprove(req: Request, origin: string) {
   if (!isPremium) {
     return oauthError(
       "access_denied",
-      `Connecting an external Claude requires Flare+. Upgrade at ${origin}/upgrade to enable this connection.`,
+      `Connecting an AI assistant requires Flare+. Upgrade at ${origin}/upgrade to enable this connection.`,
       403,
     );
   }

@@ -145,3 +145,17 @@ prominent line. Writing a rule for the model is not the same as applying it.
 `weekly-insights/index.ts` has a similar rolling-window empty state ("Start
 logging {name}'s sleep to see weekly patterns here"). Milder than the briefing
 string was, different surface, out of scope for this change.
+
+# AI Assistant section (2026-12-10)
+
+Founder decisions: own page at /dashboard/ai-assistant + row in Profile and More; Claude, ChatGPT, Grok;
+"What Grace Flare remembers" stays in Profile; Flare+ gate unchanged. Pattern ported from Signal Base
+(betting-model/mobile AiAssistantScreen + lib/aiAssistant.ts).
+
+- [ ] Frontend: AiAssistantPage with per-assistant setup tabs, server URL, connected list, revoke
+- [ ] Profile: "AI & Claude" section -> "AI Assistant" row; keep "What Grace Flare remembers"
+- [ ] More: AI Assistant row
+- [ ] Copy: Privacy § 4/§ 5, Subprocessors, FAQ, McpConsentPage, mcp edge-function gate message
+- [ ] Legal-review-log entry
+- [ ] Legal + QA review, tests/type-check/lint green
+- [ ] PR
