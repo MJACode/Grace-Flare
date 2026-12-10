@@ -306,8 +306,11 @@ function renderFeeding(h: PdfHelpers, data: ReportData) {
 
     const renderSuppList = (names: string[]) => {
       names.forEach((name) => {
-        // A supplement can have several courses (each restart adds one); report the active one.
-        const courses: SupplementRow[] = supplements.filter((s: SupplementRow) => s.name.toLowerCase() === name.toLowerCase());
+        // A supplement can have several courses (each restart adds one); report the active
+        // one, else the most recently started.
+        const courses: SupplementRow[] = supplements
+          .filter((s: SupplementRow) => s.name.toLowerCase() === name.toLowerCase())
+          .sort((a: SupplementRow, b: SupplementRow) => (b.started_at ?? "").localeCompare(a.started_at ?? ""));
         const supp = courses.find((s) => s.is_active) ?? courses[0];
         const active = supp?.is_active ? "Yes" : "No";
         const freq = supp?.frequency ?? "—";
@@ -328,7 +331,7 @@ function renderFeeding(h: PdfHelpers, data: ReportData) {
   h.spacer();
 }
 
-type SupplementRow = { name: string; is_active: boolean; frequency: string | null; form: string | null };
+type SupplementRow = { name: string; is_active: boolean; started_at: string | null; frequency: string | null; form: string | null };
 
 // ── Diapers ──
 function renderDiapers(h: PdfHelpers, data: ReportData) {

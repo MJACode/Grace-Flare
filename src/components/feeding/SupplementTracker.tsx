@@ -229,7 +229,7 @@ export default function SupplementTracker() {
   const activeSupps = supplements?.filter(s => s.is_active) ?? [];
   // Most recently stopped first, so a supplement's latest course sits at the top.
   const inactiveSupps = (supplements?.filter(s => !s.is_active) ?? []).sort((a, b) =>
-    (b.stopped_at ?? "").localeCompare(a.stopped_at ?? ""),
+    (b.stopped_at ?? "").localeCompare(a.stopped_at ?? "") || b.created_at.localeCompare(a.created_at),
   );
   const addedNames = new Set(supplements?.map(s => s.name.toLowerCase()) ?? []);
   const suggestableDefaults = DEFAULT_SUPPLEMENTS.filter(d => !addedNames.has(d.toLowerCase()));
