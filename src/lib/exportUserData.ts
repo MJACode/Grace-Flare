@@ -25,7 +25,10 @@ export interface ExportTable {
  *
  * Deliberately excluded:
  * - Credentials: mcp_access_tokens, mcp_authorization_grants, mcp_clients; the
- *   profiles.vpc_second_token* columns; partner_invitations.invite_code.
+ *   profiles.vpc_second_token* columns; partner_invitations.invite_code;
+ *   gift_pages.token (the public link).
+ * - Abuse controls: gifts.submitter_hash (a 7-day rate-limit hash, not data
+ *   about the parent or child).
  * - Reference/content: allergens, speech, speech_categories, financial_checklist_items,
  *   finance_account_sponsors.
  * - Audit/metering: rights_requests (the request log itself), voice_parse_events
@@ -101,6 +104,19 @@ export const EXPORT_TABLES: readonly ExportTable[] = [
     table: "partner_invitations",
     label: "partner invitations",
     select: "id, owner_id, invitee_label, role, caregiver_coach, status, accepted_by, expires_at, created_at, updated_at",
+  },
+  {
+    key: "giftPages",
+    table: "gift_pages",
+    label: "gift pages",
+    select: "id, child_id, display_name, note, ways_to_give, is_active, created_at, updated_at, rotated_at",
+  },
+  {
+    key: "gifts",
+    table: "gifts",
+    label: "gifts",
+    select:
+      "id, child_id, gift_page_id, source, giver_name, giver_email, amount_cents, occasion, message, video_path, video_status, viewed_at, received, thanked, moved, created_at, updated_at",
   },
   { key: "notifications", table: "notifications", label: "notifications", userColumn: "user_id" },
   { key: "feedback", table: "feedback", label: "feedback", userColumn: "user_id" },

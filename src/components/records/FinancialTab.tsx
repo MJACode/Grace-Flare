@@ -6,6 +6,7 @@ import { useFinanceAccounts } from "@/hooks/useFinanceAccounts";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { AccountFinder } from "@/components/financial/AccountFinder";
 import { AccountCard } from "@/components/financial/AccountCard";
+import { GiftSection } from "@/components/financial/GiftSection";
 import { ACCOUNT_OPTIONS, getAccountOption, type AccountKey } from "@/lib/accountOptions";
 import { eligibilityDate, isTrumpEligible } from "@/lib/accountFinder";
 import { cn } from "@/lib/utils";
@@ -22,7 +23,7 @@ export function FinancialTab() {
   if (!activeChild) return null;
 
   if (isResolved && (role === "caregiver" || role === "viewer")) {
-    return <p className="text-sm text-muted-foreground">Finance is shared with parents and co-parents only.</p>;
+    return <p className="text-sm text-muted-foreground">Baby Future Fund is shared with parents and co-parents only.</p>;
   }
 
   const eligibleOn = eligibilityDate(activeChild);
@@ -47,6 +48,8 @@ export function FinancialTab() {
 
   return (
     <div className="space-y-8">
+      <GiftSection key={`gifts-${activeChild.id}`} child={activeChild} />
+
       <AccountFinder
         key={activeChild.id}
         childName={activeChild.name}

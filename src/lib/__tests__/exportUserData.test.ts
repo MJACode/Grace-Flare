@@ -65,6 +65,10 @@ describe("EXPORT_TABLES", () => {
     // These two tables hold credentials, so they must use an explicit column list, never "*".
     expect(EXPORT_TABLES.find((e) => e.table === "profiles")?.select).toBeDefined();
     expect(EXPORT_TABLES.find((e) => e.table === "partner_invitations")?.select).toBeDefined();
+    // The gift-page link is a credential and submitter_hash is an abuse
+    // control; both tables list columns so neither can slip in.
+    expect(EXPORT_TABLES.find((e) => e.table === "gift_pages")?.select).not.toMatch(/token/);
+    expect(EXPORT_TABLES.find((e) => e.table === "gifts")?.select).not.toMatch(/submitter_hash/);
   });
 
   it("has unique keys and keeps every previously exported key", () => {

@@ -1734,6 +1734,137 @@ export type Database = {
         }
         Relationships: []
       }
+      gift_pages: {
+        Row: {
+          child_id: string
+          created_at: string
+          display_name: string
+          id: string
+          is_active: boolean
+          note: string | null
+          parent_id: string
+          rotated_at: string | null
+          token: string
+          updated_at: string
+          ways_to_give: Json
+        }
+        Insert: {
+          child_id: string
+          created_at?: string
+          display_name: string
+          id?: string
+          is_active?: boolean
+          note?: string | null
+          parent_id: string
+          rotated_at?: string | null
+          token: string
+          updated_at?: string
+          ways_to_give: Json
+        }
+        Update: {
+          child_id?: string
+          created_at?: string
+          display_name?: string
+          id?: string
+          is_active?: boolean
+          note?: string | null
+          parent_id?: string
+          rotated_at?: string | null
+          token?: string
+          updated_at?: string
+          ways_to_give?: Json
+        }
+        Relationships: [
+          {
+            foreignKeyName: "gift_pages_child_id_fkey"
+            columns: ["child_id"]
+            isOneToOne: true
+            referencedRelation: "children"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      gifts: {
+        Row: {
+          amount_cents: number | null
+          child_id: string
+          created_at: string
+          gift_page_id: string | null
+          giver_email: string | null
+          giver_name: string
+          id: string
+          message: string | null
+          moved: boolean
+          occasion: string | null
+          parent_id: string
+          received: boolean
+          source: string
+          submitter_hash: string | null
+          thanked: boolean
+          updated_at: string
+          video_path: string | null
+          video_status: string
+          viewed_at: string | null
+        }
+        Insert: {
+          amount_cents?: number | null
+          child_id: string
+          created_at?: string
+          gift_page_id?: string | null
+          giver_email?: string | null
+          giver_name: string
+          id?: string
+          message?: string | null
+          moved?: boolean
+          occasion?: string | null
+          parent_id: string
+          received?: boolean
+          source: string
+          submitter_hash?: string | null
+          thanked?: boolean
+          updated_at?: string
+          video_path?: string | null
+          video_status?: string
+          viewed_at?: string | null
+        }
+        Update: {
+          amount_cents?: number | null
+          child_id?: string
+          created_at?: string
+          gift_page_id?: string | null
+          giver_email?: string | null
+          giver_name?: string
+          id?: string
+          message?: string | null
+          moved?: boolean
+          occasion?: string | null
+          parent_id?: string
+          received?: boolean
+          source?: string
+          submitter_hash?: string | null
+          thanked?: boolean
+          updated_at?: string
+          video_path?: string | null
+          video_status?: string
+          viewed_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "gifts_child_id_fkey"
+            columns: ["child_id"]
+            isOneToOne: false
+            referencedRelation: "children"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "gifts_gift_page_id_fkey"
+            columns: ["gift_page_id"]
+            isOneToOne: false
+            referencedRelation: "gift_pages"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       health_insurance: {
         Row: {
           carrier_name: string | null
@@ -2203,6 +2334,7 @@ export type Database = {
       notifications: {
         Row: {
           caregiver_note_id: string | null
+          gift_id: string | null
           child_id: string | null
           created_at: string
           id: string
@@ -2213,6 +2345,7 @@ export type Database = {
         }
         Insert: {
           caregiver_note_id?: string | null
+          gift_id?: string | null
           child_id?: string | null
           created_at?: string
           id?: string
@@ -2223,6 +2356,7 @@ export type Database = {
         }
         Update: {
           caregiver_note_id?: string | null
+          gift_id?: string | null
           child_id?: string | null
           created_at?: string
           id?: string
@@ -2232,6 +2366,13 @@ export type Database = {
           user_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "notifications_gift_id_fkey"
+            columns: ["gift_id"]
+            isOneToOne: false
+            referencedRelation: "gifts"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "notifications_caregiver_note_id_fkey"
             columns: ["caregiver_note_id"]
@@ -3735,6 +3876,50 @@ export type Database = {
       partner_can_write: { Args: { _owner_id: string }; Returns: boolean }
       partner_seat_limit: { Args: { _owner_id: string }; Returns: number }
       partner_seats_used: { Args: { _owner_id: string }; Returns: number }
+      rotate_gift_page_token: {
+        Args: { p_child_id: string }
+        Returns: {
+          child_id: string
+          created_at: string
+          display_name: string
+          id: string
+          is_active: boolean
+          note: string | null
+          parent_id: string
+          rotated_at: string | null
+          token: string
+          updated_at: string
+          ways_to_give: Json
+        }
+        SetofOptions: {
+          from: "*"
+          to: "gift_pages"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      set_gift_page_active: {
+        Args: { p_active: boolean; p_child_id: string }
+        Returns: {
+          child_id: string
+          created_at: string
+          display_name: string
+          id: string
+          is_active: boolean
+          note: string | null
+          parent_id: string
+          rotated_at: string | null
+          token: string
+          updated_at: string
+          ways_to_give: Json
+        }
+        SetofOptions: {
+          from: "*"
+          to: "gift_pages"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       set_partner_access_paused: {
         Args: { _partner_id: string; _paused: boolean }
         Returns: undefined
@@ -3813,6 +3998,28 @@ export type Database = {
         SetofOptions: {
           from: "*"
           to: "sleep_day_todos"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      upsert_gift_page: {
+        Args: { p_child_id: string; p_display_name: string; p_note: string; p_ways_to_give: Json }
+        Returns: {
+          child_id: string
+          created_at: string
+          display_name: string
+          id: string
+          is_active: boolean
+          note: string | null
+          parent_id: string
+          rotated_at: string | null
+          token: string
+          updated_at: string
+          ways_to_give: Json
+        }
+        SetofOptions: {
+          from: "*"
+          to: "gift_pages"
           isOneToOne: true
           isSetofReturn: false
         }

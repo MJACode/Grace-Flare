@@ -18,7 +18,7 @@ const SUBPROCESSORS: Subprocessor[] = [
   {
     name: "Supabase, Inc.",
     purpose: "Authentication, Postgres database, file storage, and edge functions that power Grace Flare.",
-    dataCategories: "All account, child profile, tracking, saved chat history, and technical data described in Privacy Policy § 2.",
+    dataCategories: "All account, child profile, tracking, gift (including gift videos and what givers enter on a gift page), saved chat history, and technical data described in Privacy Policy § 2.",
     location: "United States",
     transferMechanism: "Direct U.S.-based processing. EU/EEA and UK users are not currently served (geo-block at signup).",
     website: "https://supabase.com",
@@ -60,7 +60,7 @@ export default function SubprocessorsPage() {
       <div className="space-y-1 mb-6">
         <h1 className="font-display text-2xl font-bold">Subprocessors</h1>
         <p className="text-xs text-muted-foreground">
-          Effective: May 8, 2026 · Last reviewed: November 22, 2026
+          Effective: May 8, 2026 · Last reviewed: December 10, 2026
         </p>
       </div>
 

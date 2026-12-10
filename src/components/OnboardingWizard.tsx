@@ -108,7 +108,7 @@ const INTEREST_OPTIONS: { id: PrimaryInterest; label: string; preview: string }[
     preview: "Map every milestone by age, see what's coming next, and get expert guidance when you need it." },
   { id: "speech", label: "Speech and language",
     preview: "The Word Journal tracks language development from first words to sentences." },
-  { id: "financial", label: "Financial planning",
+  { id: "financial", label: "Baby Future Fund",
     preview: "Answer two quick questions and see which accounts to open for your baby — and how to open them." },
 ];
 

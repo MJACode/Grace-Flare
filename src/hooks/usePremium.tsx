@@ -107,6 +107,7 @@ export const PREMIUM_FEATURES = {
   "activity-library": "Activity Library & weekly play plans",
   "baby-signs": "Sign Language — ASL-based program",
   "meal-plan": "Weekly solids meal plans",
+  "gifting": "Gift page & gift log",
 } as const;
 
 export type PremiumFeature = keyof typeof PREMIUM_FEATURES;

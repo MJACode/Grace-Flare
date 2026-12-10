@@ -4,6 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { differenceInMonths, differenceInWeeks, differenceInDays } from "date-fns";
 import { ageInMonthsAt, getAgeAnchorDate, parseChildDate } from "@/lib/childAge";
+import { removeChildGiftVideos } from "@/lib/giftVideos";
 
 // Zero rows deleted: the profile was already deleted (another device or a stale
 // tab) or the caller isn't the owner. The button is owner-only, so lead with the first.
@@ -68,6 +69,18 @@ export function useChildren() {
   // rows with no error, so the row count is the only signal it happened.
   const deleteChild = useMutation({
     mutationFn: async ({ id }: { id: string }) => {
+      // Gift videos first (spec 003): storage.protect_delete means the row's
+      // cascade can't reach Storage, and once the child is gone nothing would.
+      // Only the owner can delete a child, and their videos sit under their
+      // uid, so this never depends on what's cached. A co-parent's sweep finds
+      // nothing under their own uid, and RLS then refuses the row delete.
+      if (!user) throw new Error(DELETE_CHILD_FAILED_MESSAGE);
+      try {
+        await removeChildGiftVideos(user.id, id);
+      } catch (err) {
+        console.error("Could not delete gift videos", err);
+        throw new Error(DELETE_CHILD_FAILED_MESSAGE);
+      }
       const { data, error } = await supabase
         .from("children")
         .delete()

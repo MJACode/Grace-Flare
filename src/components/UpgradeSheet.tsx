@@ -60,6 +60,10 @@ const FEATURE_HOOK: Record<PremiumFeature, { headline: string; sub: string }> = 
     headline: "Fresh meal ideas every week.",
     sub: "Flare+ builds a new weekly plan of solids ideas, matched to your baby's age, feeding style, and the allergens you've introduced.",
   },
+  "gifting": {
+    headline: "Let family give to your baby's future.",
+    sub: "Share one link. Family leaves a message or a short video and sees how to give, and you track every gift until it's in your child's account.",
+  },
 };
 
 const PERKS = [

@@ -12,6 +12,17 @@ const db = vi.hoisted(() => ({
 
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "owner-1" } }) }));
 
+const videos = vi.hoisted(() => ({
+  calls: [] as string[],
+  fail: false,
+}));
+vi.mock("@/lib/giftVideos", () => ({
+  removeChildGiftVideos: async (ownerId: string, childId: string) => {
+    videos.calls.push(`${ownerId}/${childId}`);
+    if (videos.fail) throw new Error("storage down");
+  },
+}));
+
 vi.mock("@/integrations/supabase/client", () => {
   const builder = () => {
     let op: "select" | "delete" = "select";
@@ -48,6 +59,8 @@ beforeEach(() => {
   ];
   db.deleteResult = { data: [], error: null };
   db.deleteCalls = [];
+  videos.calls = [];
+  videos.fail = false;
 });
 
 describe("useChildren.deleteChild", () => {
@@ -108,5 +121,32 @@ describe("useChildren.deleteChild", () => {
       act(() => result.current.deleteChild.mutateAsync({ id: "child-a" })),
     ).rejects.toThrow(DELETE_CHILD_FAILED_MESSAGE);
     spy.mockRestore();
+  });
+
+  it("removes the child's gift videos before deleting the row", async () => {
+    const { result } = setup();
+    await waitFor(() => expect(result.current.children).toHaveLength(2));
+
+    db.deleteResult = { data: [{ id: "child-a" }], error: null };
+    await act(() => result.current.deleteChild.mutateAsync({ id: "child-a" }));
+
+    expect(videos.calls).toEqual(["owner-1/child-a"]);
+    expect(db.deleteCalls).toEqual([{ column: "id", value: "child-a" }]);
+  });
+
+  it("keeps the child when its gift videos can't be removed", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { result } = setup();
+    await waitFor(() => expect(result.current.children).toHaveLength(2));
+
+    videos.fail = true;
+    db.deleteResult = { data: [{ id: "child-a" }], error: null };
+    let error: unknown;
+    await act(async () => {
+      error = await result.current.deleteChild.mutateAsync({ id: "child-a" }).catch((e: unknown) => e);
+    });
+    expect(error).toEqual(new Error(DELETE_CHILD_FAILED_MESSAGE));
+    expect(videos.calls).toEqual(["owner-1/child-a"]);
+    expect(db.deleteCalls).toEqual([]);
   });
 });

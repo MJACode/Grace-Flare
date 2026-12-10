@@ -21,7 +21,7 @@ export const financeKeys = {
   sponsors: (childId: string | undefined) => ["finance", childId, "sponsors"] as const,
 };
 
-const NO_ACCESS_MESSAGE = "Finance is shared with parents and co-parents only.";
+const NO_ACCESS_MESSAGE = "Baby Future Fund is shared with parents and co-parents only.";
 
 // RLS blocks surface two ways: 42501 on INSERT, or 0 rows with no error on
 // UPDATE/DELETE. Both mean the same thing to a parent.
