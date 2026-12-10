@@ -11,6 +11,10 @@ export interface SetupGuide {
   note: string;
 }
 
+/** Last step of every guide. Vendor-neutral so menu renames don't make it wrong. */
+export const TRAINING_STEP =
+  "Optional: in your assistant's settings, turn off any option that lets it use your chats to improve its models.";
+
 export function buildSetupGuides(serverUrl: string): SetupGuide[] {
   return [
     {
@@ -21,6 +25,7 @@ export function buildSetupGuides(serverUrl: string): SetupGuide[] {
         `Tap Add custom connector and paste ${serverUrl}.`,
         "Tap Connect, sign in with your Grace Flare email and tap Approve access.",
         "Start a new chat and ask about your baby's sleep, feeds or milestones.",
+        TRAINING_STEP,
       ],
       note: "Free Claude plans allow one custom connector.",
     },
@@ -32,6 +37,7 @@ export function buildSetupGuides(serverUrl: string): SetupGuide[] {
         "Under Advanced settings, turn on Developer mode if ChatGPT asks for it.",
         `Choose Create app, paste ${serverUrl} and pick OAuth.`,
         "Sign in with your Grace Flare email, tap Approve access, then pick Grace Flare in a new chat.",
+        TRAINING_STEP,
       ],
       note: "Set it up on the web. Menu names differ between ChatGPT plans.",
     },
@@ -43,6 +49,7 @@ export function buildSetupGuides(serverUrl: string): SetupGuide[] {
         "Tap New Connector, then Custom.",
         `Paste ${serverUrl}, sign in with your Grace Flare email and tap Approve access.`,
         "Ask Grok about your baby's sleep in a new chat.",
+        TRAINING_STEP,
       ],
       note: "Set it up on grok.com.",
     },
@@ -57,16 +64,13 @@ export const TRY_ASKING: string[] = [
   "What milestones has she hit so far?",
 ];
 
-const KNOWN_ASSISTANTS: [RegExp, string][] = [
-  [/claude/i, "Claude"],
-  [/chatgpt|openai/i, "ChatGPT"],
-  [/grok|\bx\.?ai\b/i, "Grok"],
-];
-
+/**
+ * The name the app registered itself under, as-is. Registration is open, so
+ * any app can claim any name: we never upgrade it to a brand ("Not Claude"
+ * must not read as "Claude"). Resolving the brand from the verified redirect
+ * host is a follow-up (needs an RPC change).
+ */
 export function assistantDisplayName(clientName: string | null | undefined): string {
   const registered = (clientName ?? "").trim();
-  for (const [pattern, name] of KNOWN_ASSISTANTS) {
-    if (pattern.test(registered)) return name;
-  }
   return registered.length > 0 ? registered.slice(0, 40) : "An app";
 }

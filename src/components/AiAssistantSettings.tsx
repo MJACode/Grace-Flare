@@ -234,9 +234,9 @@ export default function AiAssistantSettings() {
         </CardContent>
       </Card>
 
-      {/* LEGAL: MCP Stage 2 — reworded assistant-neutral 2026-12-10, pending review */}
+      {/* LEGAL: reviewed copy (2026-12-10) */}
       <p className="text-xs text-muted-foreground leading-relaxed">
-        Answers come from your assistant and can be wrong. When you connect your own AI assistant, your child's data is sent to that assistant and handled under your own agreement with the company that provides it (Anthropic for Claude, OpenAI for ChatGPT, xAI for Grok) — separate from how Grace Flare uses AI inside the app. Disconnect any time on this page.
+        Answers come from your assistant, can be wrong, and aren't medical advice. Ask your pediatrician about health concerns. When you connect your own AI assistant, your child's data is sent to it and handled under your own agreement and settings with the company that provides it (for example Anthropic for Claude, OpenAI for ChatGPT, xAI for Grok), including whether it can be used to train their AI. Check that setting before you connect. This is separate from how Grace Flare uses AI inside the app. Disconnect any time on this page.
       </p>
     </div>
   );

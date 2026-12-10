@@ -258,14 +258,17 @@ export default function McpConsentPage() {
 
           {/* LEGAL: reviewed copy */}
           <p className="text-xs text-muted-foreground leading-relaxed">
-            When you approve, your child's data is sent to <strong>your own AI assistant</strong>
-            (for example Claude, ChatGPT or Grok) and processed under the terms of the company that
-            provides it (Anthropic, OpenAI or xAI). This is you sharing your data with your own AI
-            tool — it is separate from Grace Flare's in-app AI features and from how Grace Flare
-            itself uses Anthropic. Once your child's data is in your own assistant, Grace Flare can
-            no longer control or delete it — it's kept and managed under your account with that
-            assistant, not by us, so deleting data in Grace Flare won't remove copies already read
-            into it. You can revoke this connection any time at Profile → AI Assistant.
+            When you approve, your child's data is sent to <strong>your own AI assistant</strong>{" "}
+            (for example Claude, ChatGPT or Grok) and handled under your agreement with the company that
+            provides it (for example Anthropic, OpenAI or xAI).{" "}
+            <strong>
+              Depending on your settings with that company, it may be used to train their AI. Check your
+              assistant's data-training setting before you approve.
+            </strong>{" "}
+            This is separate from Grace Flare's in-app AI features and from how Grace Flare itself uses
+            Anthropic. Once your child's data is in your assistant, Grace Flare can't control or delete it,
+            so deleting data in Grace Flare won't remove copies already read into it. You can revoke this
+            connection any time at Profile → AI Assistant.
           </p>
 
           {error && (

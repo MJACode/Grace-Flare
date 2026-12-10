@@ -3978,37 +3978,45 @@ parent must turn on per event. No new processor, no new recipient, no child data
 
 ## 2026-12-10 — Connect to Claude becomes "AI Assistant" (Claude, ChatGPT, Grok)
 
-**Reviewer:** in-house (Claude pre-review, not legal advice; founder approved scope in session: own page, three assistants,
-Flare+ gate unchanged). **Risk level:** Medium (new user-directed recipients of child data).
+**Reviewer:** in-house (Claude pre-review via the `legal` agent, not legal advice; founder approved scope in session: own page,
+three assistants, Flare+ gate unchanged). **Risk level:** Medium. **Status:** copy shipped behind 0 live grants; the open items below
+must close before the first parent connects.
 
 **What changed.** The MCP card moved out of Profile into its own page, Profile → AI Assistant (`/dashboard/ai-assistant`, also
-listed in More). The page gives setup steps for Claude, ChatGPT, and Grok. The server is unchanged: same read-only tools, same
-OAuth consent screen, same per-connection revoke, same Flare+ gate. Nothing on the server was ever Claude-only (open dynamic
-client registration plus PKCE), so ChatGPT and Grok could already connect; this change says so and gives the steps.
+in More). The page gives setup steps for Claude, ChatGPT, and Grok, each ending in an optional "turn off model training" step.
+Server unchanged: same read-only tools, same consent screen, same Flare+ gate. Registration was never Claude-only (open dynamic
+client registration plus PKCE). **Not yet proven:** `mcp_clients` on live has 0 rows, so no assistant, Claude included, has
+completed a connection against production. ChatGPT and Grok need a real end-to-end test before parents are pointed at them.
 
-**Disclosures updated in this PR.**
-- Privacy § 4: names Claude (Anthropic), ChatGPT (OpenAI), and Grok (xAI) as assistants a parent may connect. States that the
-  data goes into the parent's own account under the parent's agreement with that provider, that OpenAI and xAI are **not**
-  Grace Flare subprocessors, and that deleting in Grace Flare doesn't remove copies already read. Dropped the earlier sentence
-  saying our Anthropic DPA "covers that transmission": the data goes to the parent's own account, not to Anthropic as our
-  processor, so that sentence wasn't accurate even for Claude, and it can't apply to OpenAI or xAI.
-- Privacy § 5: the recipient line covers all three assistants; the revoke location is now Profile → AI Assistant.
-- `/subprocessors`: the Anthropic row is renamed to AI Assistant and notes that OpenAI and xAI receive data only as the
-  parent's own provider.
-- FAQ: new entry, "Can I connect my own Claude, ChatGPT, or Grok?"
-- Consent screen (`McpConsentPage.tsx`): neutral wording ("your own AI assistant"); revoke location updated.
+**Disclosures updated.**
+- Privacy § 4: names Claude, ChatGPT, and Grok "or another assistant that supports this kind of connection" (open registration
+  means the list can't be closed). Says the parent's own agreement and settings with that provider decide retention **and
+  model training**, and recommends checking the training setting. Says these providers aren't subprocessors, and that a
+  co-parent or caregiver with access can also connect their own assistant (true of the current code; see L1). Dropped the old
+  sentence that our Anthropic DPA "covers that transmission": the parent's own Claude pulls the data under the parent's terms,
+  so Anthropic isn't processing it for us, and the sentence wasn't accurate even for Claude.
+- Privacy § 5: same recipient wording; each person revokes their own connections.
+- `/subprocessors`: all MCP wording removed from the Anthropic row. "Not used to train models" is now scoped to "data Grace
+  Flare sends to Anthropic". New section, "Assistants you connect yourself (not subprocessors)", outside the list.
+- FAQ: new entry on connecting an assistant (includes the training-setting line). The "third parties" answer now mentions it.
+- Consent screen: neutral recipient wording plus a bold training-setting line; fixed a missing space after "your own AI assistant".
+- Page footnote: answers can be wrong, aren't medical advice; training-setting line.
 
-**Materiality call:** material in substance (new possible recipients) but no existing consent is affected. Connect to Claude has
-had no live grants since the 2026-11-23 check (addendum 5), and every new connection goes through the consent screen, which
-now names the recipient as "your own AI assistant". No 30-day subprocessor notice is needed, because no subprocessor was
-added: OpenAI and xAI act for the parent, not for Grace Flare.
+**Materiality call: open, founder decision (L3).** The pre-review flagged that calling this "material" while sending no
+§ 13 notice is self-contradictory. Two options: reclassify as non-material because every disclosure needs a new
+per-connection opt-in on the consent screen and there are 0 existing grants, or send 30-day notice.
 
 | # | Item | Risk | Resolution |
 |---|---|---|---|
-| A1 | Child data reaches OpenAI / xAI under consumer terms Grace Flare can't vet | Medium | Parent-initiated, Flare+ only, explicit consent screen, Privacy § 4 and FAQ say so plainly; revoke per connection |
-| A2 | Grok and ChatGPT may train on connector data depending on the user's own settings | Medium | Disclosed as governed by the parent's own agreement; **follow-up:** consider a one-line hint in the Grok/ChatGPT steps to check the provider's data-training setting |
-| A3 | Connection names come from the client's self-registered `client_name` and could claim a brand it isn't | Low | Display only; consent screen and revoke unaffected. **Follow-up:** resolve the name from the redirect host, as Signal Base does (needs an RPC change) |
-| A4 | Vendor menu names change | Low | Steps name the place and action; each guide has a note on where it varies. Re-check quarterly |
+| L1 | Co-parents and caregivers can grant their own assistant access to the owner's child; the owner can't see or revoke it | High | **Open, founder decision.** A: owner-only grants (backend). B: keep, and disclose (done) plus owner visibility and notice |
+| L2 | Consent screen doesn't name who's asking; open registration allows a phishing client | High | **Open.** Show the verified redirect host on the consent screen, with a warning for unrecognised hosts |
+| L3 | Material-change notice (Privacy § 13) | High | **Open, founder decision** (see above) |
+| L4 | COPPA direct notice (`CoppaDirectNotice.tsx`) doesn't mention the assistant path | Medium | **Open.** One added sentence; check whether it reopens the attestation flow |
+| L5 | Consumer AI may train on child data | Medium | Disclosed in Privacy, FAQ, consent, footnote; training-off step in every guide |
+| L6 | Spoofable `client_name` in the connected list | Low | Shown raw, never upgraded to a brand; host-based name is a follow-up with L2 |
+| L7 | Vendor menu names change | Low | Steps name the place and action; re-check quarterly |
+| Q | For outside counsel when commissioned: is a parent-directed release to a training-capable consumer AI a § 312.2 "disclosure" (email-plus would then be unavailable)? | — | Logged |
 
 **Code refs:** `src/pages/PrivacyPage.tsx`, `src/pages/SubprocessorsPage.tsx`, `src/pages/FAQPage.tsx`,
-`src/pages/McpConsentPage.tsx`, `src/pages/dashboard/AiAssistantPage.tsx`, `supabase/functions/mcp/index.ts` (gate message only).
+`src/pages/McpConsentPage.tsx`, `src/components/AiAssistantSettings.tsx`, `src/lib/aiAssistantGuides.ts`,
+`src/pages/dashboard/AiAssistantPage.tsx`, `supabase/functions/mcp/index.ts` (gate message only).

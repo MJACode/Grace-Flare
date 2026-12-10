@@ -100,6 +100,7 @@ const tools: ToolItem[] = [
     path: "/dashboard/ai-assistant",
     colorClass: "bg-primary/10",
     iconClass: "text-primary",
+    premium: true,
   },
   {
     label: "Profile",

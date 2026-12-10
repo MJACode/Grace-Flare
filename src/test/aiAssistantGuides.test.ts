@@ -2,19 +2,16 @@ import { describe, it, expect } from "vitest";
 import {
   MCP_SERVER_URL,
   SETUP_GUIDES,
+  TRAINING_STEP,
   assistantDisplayName,
   buildSetupGuides,
 } from "@/lib/aiAssistantGuides";
 
 describe("assistantDisplayName", () => {
-  it("maps known registered client names", () => {
+  it("shows the registered name as-is, never upgrading it to a brand", () => {
     expect(assistantDisplayName("Claude")).toBe("Claude");
-    expect(assistantDisplayName("claude.ai connector")).toBe("Claude");
-    expect(assistantDisplayName("ChatGPT")).toBe("ChatGPT");
-    expect(assistantDisplayName("OpenAI Apps")).toBe("ChatGPT");
-    expect(assistantDisplayName("Grok")).toBe("Grok");
-    expect(assistantDisplayName("xAI")).toBe("Grok");
-    expect(assistantDisplayName("x.ai connector")).toBe("Grok");
+    expect(assistantDisplayName("Not Claude – data export")).toBe("Not Claude – data export");
+    expect(assistantDisplayName("OpenAI Apps")).toBe("OpenAI Apps");
   });
 
   it("keeps unknown names, truncated to 40 characters", () => {
@@ -40,6 +37,7 @@ describe("SETUP_GUIDES", () => {
     for (const guide of SETUP_GUIDES) {
       expect(guide.steps.some((s) => s.includes(MCP_SERVER_URL))).toBe(true);
       expect(guide.note.length).toBeGreaterThan(0);
+      expect(guide.steps[guide.steps.length - 1]).toBe(TRAINING_STEP);
     }
   });
 

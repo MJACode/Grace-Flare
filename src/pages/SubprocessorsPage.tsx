@@ -24,10 +24,9 @@ const SUBPROCESSORS: Subprocessor[] = [
     website: "https://supabase.com",
   },
   {
-    /* LEGAL: MCP Stage 2 — pending review */
     name: "Anthropic, PBC",
-    purpose: "AI provider for daily briefings, weekly insights, Word Journal speech insights, pediatrician visit-prep question suggestions, weekly solids meal ideas (Meal Plan), and the Flare+ weekly plans (Speech Class, Weekly Play Plan, and Sign Language). Also receives child data through the optional \"AI Assistant\" (MCP) integration when a parent connects their own Claude account and explicitly grants read-only access. (A parent can instead connect their own ChatGPT or Grok account; OpenAI and xAI then receive that data as the parent's own provider, not as Grace Flare subprocessors.)",
-    dataCategories: `Depends on feature. Briefings / weekly insights: child first name, age, the relevant logged activity, selected interests and temperament, and up to 20 saved AI-memory notes. Word Journal insights: child first name, age, and up to 30 recently logged words. Visit Prep: child first name, age and prematurity status, visit date and type, 30-day sleep/feeding/diaper summaries, recent temperature, illness, and growth records, open milestone topics, existing reminder-list text, and saved child notes. Speech Class: child first name, age (corrected if premature), and up to 30 recent Word Journal entries. Weekly Play Plan: child first name, age (corrected if premature), selected interests and temperament, and titles of recently tried curated activities. Sign Language plan: child age in months (corrected if premature) and, for each built-in sign, its progress, whether it is a focus sign and for how many days, and how many of the last 28 days it was modeled; no name, birth date, or notes. Meal Plan: child age in months (corrected if premature), how the family offers solids (baby-led, spoon-fed, or a mix), and the foods from Grace Flare's built-in food list that suit that age, whose allergens are marked as introduced with no reaction noted, and that the family hasn't chosen to leave out (food names can show which allergens the child already eats; no separate allergen list, no avoid list, and nothing says why a food was left out); no name, birth date, or notes. AI Assistant (MCP), when a parent connects their own Claude: the child's tracked logs (${MCP_CATEGORY_LIST}) that the parent's own Claude reads over the authenticated connection. Not used to train models. Data processed for Grace Flare is retained by Anthropic for a limited period of safety/abuse review per its Usage Policy, then deleted; data accessed via a parent's own Claude is additionally governed by that parent's separate agreement with Anthropic.`,
+    purpose: "AI provider for daily briefings, weekly insights, Word Journal speech insights, pediatrician visit-prep question suggestions, weekly solids meal ideas (Meal Plan), and the Flare+ weekly plans (Speech Class, Weekly Play Plan, and Sign Language).",
+    dataCategories: `Depends on feature. Briefings / weekly insights: child first name, age, the relevant logged activity, selected interests and temperament, and up to 20 saved AI-memory notes. Word Journal insights: child first name, age, and up to 30 recently logged words. Visit Prep: child first name, age and prematurity status, visit date and type, 30-day sleep/feeding/diaper summaries, recent temperature, illness, and growth records, open milestone topics, existing reminder-list text, and saved child notes. Speech Class: child first name, age (corrected if premature), and up to 30 recent Word Journal entries. Weekly Play Plan: child first name, age (corrected if premature), selected interests and temperament, and titles of recently tried curated activities. Sign Language plan: child age in months (corrected if premature) and, for each built-in sign, its progress, whether it is a focus sign and for how many days, and how many of the last 28 days it was modeled; no name, birth date, or notes. Meal Plan: child age in months (corrected if premature), how the family offers solids (baby-led, spoon-fed, or a mix), and the foods from Grace Flare's built-in food list that suit that age, whose allergens are marked as introduced with no reaction noted, and that the family hasn't chosen to leave out (food names can show which allergens the child already eats; no separate allergen list, no avoid list, and nothing says why a food was left out); no name, birth date, or notes. Data Grace Flare sends to Anthropic is not used to train models. Data processed for Grace Flare is retained by Anthropic for a limited period of safety/abuse review per its Usage Policy, then deleted.`,
     location: "United States",
     transferMechanism: "Direct U.S.-based processing under a Data Processing Addendum accepted May 8, 2026. SCCs Module Two and Module Three (Decision 2021/914) plus UK and Swiss addenda are incorporated for any future cross-border transfer — see Privacy Policy § 4.",
     website: "https://www.anthropic.com",
@@ -113,6 +112,17 @@ export default function SubprocessorsPage() {
               </dl>
             </div>
           ))}
+        </section>
+
+        {/* LEGAL: assistants a parent connects are not subprocessors (2026-12-10) */}
+        <section>
+          <h2 className="font-semibold text-foreground mb-2">Assistants you connect yourself (not subprocessors)</h2>
+          <p>
+            If you use the optional AI Assistant integration, your own assistant, such as Claude (Anthropic), ChatGPT
+            (OpenAI) or Grok (xAI), can read your child's tracked logs ({MCP_CATEGORY_LIST}) over a read-only
+            connection you approve. That provider acts for you under your own agreement and settings with it,
+            including any model-training setting, not for Grace Flare, so it is not listed above. See Privacy Policy § 4.
+          </p>
         </section>
 
         <section>
