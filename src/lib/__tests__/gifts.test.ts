@@ -16,6 +16,7 @@ function gift(overrides: Partial<Gift> = {}): Gift {
     child_id: "c1",
     parent_id: "p1",
     gift_page_id: null,
+    event_id: null,
     source: "manual",
     giver_name: "Rose",
     giver_email: null,

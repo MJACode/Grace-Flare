@@ -7,6 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import type { GiftPatch, useGifts } from "@/hooks/useGifts";
 import { isOccasion, OCCASION_LABELS, parseDollars, type Gift, type GiftOccasion } from "@/lib/gifts";
+import { eventOccasion, type GiftEvent } from "@/lib/giftEvents";
 
 interface AddGiftDialogProps {
   open: boolean;
@@ -15,6 +16,8 @@ interface AddGiftDialogProps {
   ownerId: string;
   /** Present to edit an existing gift instead of adding one (FR-012). */
   gift?: Gift | null;
+  /** The child's events, offered as an optional "Event" pick. Omit (or pass none) to hide it. */
+  events?: readonly GiftEvent[];
 }
 
 const NONE = "none";
@@ -29,13 +32,14 @@ function centsToInput(cents: number | null): string {
  * or edit one. On a gift from the gift page, the giver's name and message are
  * their own words and stay as sent; amount and occasion can still change.
  */
-export function AddGiftDialog({ open, onOpenChange, api, ownerId, gift }: AddGiftDialogProps) {
+export function AddGiftDialog({ open, onOpenChange, api, ownerId, gift, events = [] }: AddGiftDialogProps) {
   const editing = !!gift;
   const giverWordsLocked = gift?.source === "page";
   const [giverName, setGiverName] = useState("");
   const [amount, setAmount] = useState("");
   const [occasion, setOccasion] = useState<string>(NONE);
   const [message, setMessage] = useState("");
+  const [eventId, setEventId] = useState<string>(NONE);
   const [showErrors, setShowErrors] = useState(false);
 
   useEffect(() => {
@@ -44,6 +48,7 @@ export function AddGiftDialog({ open, onOpenChange, api, ownerId, gift }: AddGif
     setAmount(centsToInput(gift?.amount_cents ?? null));
     setOccasion(gift && isOccasion(gift.occasion) ? gift.occasion : NONE);
     setMessage(gift?.message ?? "");
+    setEventId(gift?.event_id ?? NONE);
     setShowErrors(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reset only when the dialog opens
   }, [open]);
@@ -59,10 +64,12 @@ export function AddGiftDialog({ open, onOpenChange, api, ownerId, gift }: AddGif
       return;
     }
     const occasionValue = occasion === NONE ? null : (occasion as GiftOccasion);
+    const eventValue = eventId === NONE ? null : eventId;
     const done = { onSuccess: () => onOpenChange(false) };
 
     if (gift) {
       const patch: GiftPatch = { amount_cents: parsed.cents, occasion: occasionValue };
+      if (eventValue !== (gift.event_id ?? null)) patch.event_id = eventValue;
       if (!giverWordsLocked) {
         patch.giver_name = giverName.trim();
         patch.message = message.trim() || null;
@@ -71,7 +78,7 @@ export function AddGiftDialog({ open, onOpenChange, api, ownerId, gift }: AddGif
       return;
     }
     api.addManual.mutate(
-      { ownerId, giverName, amountCents: parsed.cents, occasion: occasionValue, message },
+      { ownerId, giverName, amountCents: parsed.cents, occasion: occasionValue, message, eventId: eventValue },
       done,
     );
   };
@@ -116,6 +123,29 @@ export function AddGiftDialog({ open, onOpenChange, api, ownerId, gift }: AddGif
               </SelectContent>
             </Select>
           </div>
+          {events.length > 0 && (
+            <div className="space-y-1.5">
+              <Label htmlFor="gift-event">Event (optional)</Label>
+              <Select
+                value={eventId}
+                onValueChange={(v) => {
+                  setEventId(v);
+                  const picked = events.find((e) => e.id === v);
+                  if (picked && occasion === NONE) setOccasion(eventOccasion(picked));
+                }}
+              >
+                <SelectTrigger id="gift-event">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NONE}>No event</SelectItem>
+                  {events.map((e) => (
+                    <SelectItem key={e.id} value={e.id}>{e.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
           {!giverWordsLocked && (
             <div className="space-y-1.5">
               <Label htmlFor="gift-note-manual">Note (optional)</Label>

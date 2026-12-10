@@ -12,6 +12,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Progress } from "@/components/ui/progress";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -21,11 +22,13 @@ import { VideoRecorder, type RecordedVideo } from "@/components/gift/VideoRecord
 import { formatCents, OCCASION_LABELS, parseDollars, type GiftOccasion } from "@/lib/gifts";
 import type { GiftWay } from "@/lib/giftWays";
 import { formatZelle, payHref, payNote } from "@/lib/giftPayLinks";
+import { formatEventDate } from "@/lib/giftInvites";
 import {
   GiftPageError,
   MAX_GIFT_MESSAGE,
   MAX_GIVER_NAME,
   describeGiftPageError,
+  eventIdFromQuery,
   finalizeGift,
   loadGiftPage,
   occasionFromQuery,
@@ -193,6 +196,7 @@ export default function GiftPage() {
   const { token = "" } = useParams<{ token: string }>();
   const [params] = useSearchParams();
   const presetOccasion = useMemo(() => occasionFromQuery(params.get("for")), [params]);
+  const linkEventId = useMemo(() => eventIdFromQuery(params.get("e")), [params]);
 
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [name, setName] = useState("");
@@ -216,12 +220,13 @@ export default function GiftPage() {
   const fetchPage = useCallback(async () => {
     setLoad({ kind: "loading" });
     try {
-      const res = await loadGiftPage(token);
+      const res = await loadGiftPage(token, linkEventId);
+      if (res.kind === "open" && res.page.event && !presetOccasion) setOccasion(res.page.event.occasion);
       setLoad(res.kind === "open" ? { kind: "open", page: res.page } : { kind: "closed" });
     } catch (e) {
       setLoad({ kind: "error", message: describeGiftPageError(e) });
     }
-  }, [token]);
+  }, [token, linkEventId, presetOccasion]);
 
   useEffect(() => {
     fetchPage();
@@ -276,6 +281,8 @@ export default function GiftPage() {
       return;
     }
     setStep("saving");
+    // An ended event still shows, but new gifts aren't added to it.
+    const event = load.kind === "open" && load.page.event?.is_open ? load.page.event : null;
     try {
       const res = await submitGift(token, {
         giver_name: name.trim().replace(/\s+/g, " "),
@@ -284,6 +291,7 @@ export default function GiftPage() {
         occasion,
         message: message.trim() || null,
         video: video ? { mime: video.mime, size: video.blob.size } : null,
+        ...(event ? { event_id: event.id } : {}),
       });
       if (video && res.upload) {
         await uploadAndFinalize(res.giftId, res.upload, video);
@@ -403,7 +411,33 @@ export default function GiftPage() {
     <Shell>
       <header className="space-y-2">
         <p className="text-xs font-semibold uppercase tracking-wide text-primary">Baby Future Fund</p>
-        <h1 className="font-display text-2xl font-bold">A gift for {page.display_name}</h1>
+        {page.event ? (
+          <>
+            <h1 className="font-display text-2xl font-bold">{page.event.name}</h1>
+            <p className="text-sm text-muted-foreground">
+              {[`A gift for ${page.display_name}`, formatEventDate(page.event.event_date ?? undefined)].filter(Boolean).join(" · ")}
+            </p>
+          </>
+        ) : (
+          <h1 className="font-display text-2xl font-bold">A gift for {page.display_name}</h1>
+        )}
+        {page.event?.progress && (
+          <div className="space-y-1.5 pt-1">
+            <p className="text-sm font-semibold tabular-nums">
+              {formatCents(page.event.progress.raised_cents)} of {formatCents(page.event.progress.goal_cents)}
+            </p>
+            <Progress
+              value={Math.min(100, Math.floor((page.event.progress.raised_cents / page.event.progress.goal_cents) * 100))}
+              aria-label={`${formatCents(page.event.progress.raised_cents)} of ${formatCents(page.event.progress.goal_cents)} goal`}
+              className="h-2 bg-muted"
+            />
+          </div>
+        )}
+        {page.event && !page.event.is_open && (
+          <p className="rounded-xl bg-muted p-3 text-sm">
+            This event has ended. You can still leave a gift for {page.display_name}.
+          </p>
+        )}
         {page.note && (
           <blockquote className="rounded-xl bg-muted p-4 text-sm whitespace-pre-line">{page.note}</blockquote>
         )}

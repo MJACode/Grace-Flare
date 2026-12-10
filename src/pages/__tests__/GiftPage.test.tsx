@@ -71,7 +71,7 @@ it("shows the page name, note and ways to give, and marks the page noindex", asy
   expect(venmo).toHaveAttribute("rel", "noopener noreferrer");
   expect(document.head.querySelector('meta[name="robots"]')).toHaveAttribute("content", "noindex, nofollow");
   expect(document.head.querySelector('meta[name="referrer"]')).toHaveAttribute("content", "no-referrer");
-  expect(api.load).toHaveBeenCalledWith(TOKEN);
+  expect(api.load).toHaveBeenCalledWith(TOKEN, null);
 });
 
 it("asks for the amount first, then how to send it, then the note", async () => {
@@ -302,5 +302,66 @@ describe("video upload", () => {
     expect(await screen.findByText(/your video didn't upload/)).toBeInTheDocument();
     expect(screen.getByText(/send the video to the parents another way/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Try the video again/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("a saved event from ?e=", () => {
+  const EVENT_ID = "0b7e3c1a-1111-4222-8333-944455556666";
+  const withEvent = (event: Record<string, unknown>) => ({
+    kind: "open",
+    page: { ...OPEN.page, event: { id: EVENT_ID, name: "Rosie's 1st birthday", occasion: "birthday", event_date: "2027-03-14", is_open: true, progress: null, ...event } },
+  });
+  const fillAndSend = async () => {
+    fireEvent.change(await screen.findByLabelText("Your name"), { target: { value: "Nana" } });
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: SUBMIT }));
+    await screen.findByRole("heading", { name: "Thank you!" });
+  };
+
+  it("asks the server for the event, shows its name and date, and picks its occasion", async () => {
+    api.load.mockResolvedValue(withEvent({}));
+    renderAt(`/gift/${TOKEN}?e=${EVENT_ID}`);
+    expect(await screen.findByRole("heading", { level: 1, name: "Rosie's 1st birthday" })).toBeInTheDocument();
+    expect(screen.getByText("A gift for Rosie · Sunday, March 14")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Birthday" })).toHaveAttribute("aria-pressed", "true");
+    expect(api.load).toHaveBeenCalledWith(TOKEN, EVENT_ID);
+  });
+
+  it("shows amounts only when the parent turned progress on", async () => {
+    api.load.mockResolvedValue(withEvent({}));
+    const { unmount } = renderAt(`/gift/${TOKEN}?e=${EVENT_ID}`);
+    await screen.findByRole("heading", { level: 1, name: "Rosie's 1st birthday" });
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    expect(screen.queryByText(/ of \$/)).not.toBeInTheDocument();
+    unmount();
+
+    api.load.mockResolvedValue(withEvent({ progress: { raised_cents: 4000, goal_cents: 10000 } }));
+    renderAt(`/gift/${TOKEN}?e=${EVENT_ID}`);
+    expect(await screen.findByText("$40 of $100")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar")).toBeInTheDocument();
+  });
+
+  it("keeps ?for= over the event's occasion", async () => {
+    api.load.mockResolvedValue(withEvent({}));
+    renderAt(`/gift/${TOKEN}?e=${EVENT_ID}&for=holiday`);
+    expect(await screen.findByRole("button", { name: "Holiday" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Birthday" })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("sends the event with the gift while it's open", async () => {
+    api.load.mockResolvedValue(withEvent({}));
+    api.submit.mockResolvedValue({ giftId: "g1", upload: null });
+    renderAt(`/gift/${TOKEN}?e=${EVENT_ID}`);
+    await fillAndSend();
+    expect(api.submit).toHaveBeenCalledWith(TOKEN, expect.objectContaining({ event_id: EVENT_ID, occasion: "birthday" }));
+  });
+
+  it("says an ended event has ended and sends the gift without it", async () => {
+    api.load.mockResolvedValue(withEvent({ is_open: false }));
+    api.submit.mockResolvedValue({ giftId: "g1", upload: null });
+    renderAt(`/gift/${TOKEN}?e=${EVENT_ID}`);
+    expect(await screen.findByText("This event has ended. You can still leave a gift for Rosie.")).toBeInTheDocument();
+    await fillAndSend();
+    expect(api.submit.mock.calls[0][1]).not.toHaveProperty("event_id");
   });
 });
