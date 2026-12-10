@@ -341,3 +341,38 @@ automatically.
 ## Open Decisions (founder)
 
 1. **Phase 2 partner.** Stripe Connect is the default candidate; compare it with others in the Phase 2 plan.
+
+## Founder Decisions (2026-12-10, redesign: "Fund" home, events, filled-in payment links)
+
+Approved by the founder after a competitor scan (Babylist cash funds and Early Investor, Zola, Honeyfund, Ugift,
+Fidelity College Gifting, Greenlight, Cash App Pools, and EarlyBird, which shut down after Acorns bought it in 2025)
+and Mobbin references (Cash App "Creating a new pool", Target "Registry", Insight Timer amount chips).
+
+1. **Payment links are filled in.** The public page asks for the amount first. Venmo, PayPal and Cash App buttons
+   then open with that amount and a note ("Birthday gift for Lulu") already filled in:
+   Venmo `https://venmo.com/<user>?txn=pay&amount=<n>&note=<text>`, PayPal `https://paypal.me/<name>/<n>`
+   (no currency suffix; it misbehaves in the PayPal app), and Cash App `https://cash.app/$<tag>/<n>`. Ugift and Zelle
+   get copy buttons with the amount shown as text. Every link format is tested on a real iPhone, including in-app
+   browsers, before release.
+2. **"I sent it" marks a gift Pending.** A giver's gift counts toward totals only after the parent taps Received
+   (this is the existing `received` flag; givers can't set it). The app labels these gifts "To confirm".
+3. **Cash App and Zelle are added as ways to give.** "Cash out" means Cash App. Grace Flare still never holds a
+   balance (Money principle). Zelle has no link, so the parent's Zelle email or phone is shown, with the same
+   "anyone with the link sees this" warning as Venmo and PayPal.
+4. **Events are saved.** This reverses FR-022 for event details only. An event has an occasion, a name, a date, an
+   optional goal, and an optional linked account. Photos and invite text are still never stored. There is still
+   one link per child (decision 2026-12-10 #2): an event is `/gift/<token>?e=<event id>`. Givers' gifts carry the
+   event. An event closes on its own 30 days after its date, and the parent can reopen it.
+5. **Goals are private by default.** The parent can turn on "Show progress to family"; otherwise the public page
+   shows no amounts.
+6. **The Baby Future Fund home is reorganized**, top to bottom: fund total (confirmed, waiting to confirm, not yet
+   moved), events (Active and Past), a To do list (confirm, thank, move), then accounts.
+7. **No per-gift fee.** Flare+ stays the business model. The Flare+ split is unchanged: accounts are free; gift
+   page, events, and the gift log are Flare+.
+
+Delivery, one PR at a time:
+- **PR 5:** filled-in links, amount-first page, "I sent it", "To confirm" label. No migration.
+- **PR 6:** migration (ways `cashapp` and `zelle`, account status `skipped`, saved account details, `gift_events`,
+  `gifts.event_id`), `gift-page` function changes, and the accounts redesign (spec 001 amendment).
+  Founder OK before merge.
+- **PR 7:** the events UI and the new home layout, plus Privacy, FAQ and legal-review-log updates for event data.
