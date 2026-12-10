@@ -12,10 +12,17 @@
 // Reachable two ways, both routed on the path SUFFIX so either works:
 //   - directly:        /functions/v1/mcp/<suffix>
 //   - via Vercel:       /<suffix>  (rewritten to the above in vercel.json)
-// Suffixes: /.well-known/oauth-protected-resource,
-//           /.well-known/oauth-authorization-server,
-//           /oauth/register, /oauth/authorize, /oauth/approve, /oauth/token,
-//           /mcp
+// Suffixes: /.well-known/oauth-protected-resource (also .../mcp, RFC 9728
+//           path-suffixed form), /.well-known/oauth-authorization-server,
+//           /oauth/register, /oauth/authorize, /oauth/client, /oauth/approve,
+//           /oauth/token, /mcp
+//
+// Who can connect: only a parent who owns a child or an active, entitled
+// co-parent (mcp_can_connect / mcp_can_read_child, migration
+// 20261210140000_mcp_hardening.sql). Caregivers and viewers cannot.
+//
+// Rate limiting: none yet (no shared mechanism exists in this codebase).
+// Follow-up: per-IP limits on /oauth/register and /oauth/token.
 //
 // Deploy with --no-verify-jwt: discovery + register + most of the OAuth flow
 // are unauthenticated or use their own bearer scheme.
@@ -26,6 +33,8 @@
 //     the project's JWT signing secret from Dashboard -> Project Settings ->
 //     API -> JWT Settings -> "JWT Secret".
 //   - APP_URL edge-function secret (already set; send-vpc-email uses it).
+//     REQUIRED: every endpoint fails closed with 500 if it is unset, because
+//     the issuer / resource URLs must never be derived from request headers.
 //
 // Logging discipline: never log token values, code values, or tool result
 // payloads. Method names + user_id only.
@@ -37,6 +46,16 @@ import {
   toMcpTools,
 } from "../_shared/childDataTools.ts";
 import { mintUserJwt } from "../_shared/mintUserJwt.ts";
+import {
+  isValidCodeVerifier,
+  isValidS256Challenge,
+  MAX_REGISTER_BODY_BYTES,
+  MCP_SCOPE,
+  normalizeScope,
+  REFRESH_ABSOLUTE_LIFETIME_MS,
+  sanitizeClientName,
+  validateRegistration,
+} from "../_shared/mcpOAuth.ts";
 
 // ---------------------------------------------------------------------------
 // Constants / config
@@ -44,7 +63,7 @@ import { mintUserJwt } from "../_shared/mintUserJwt.ts";
 const PROTOCOL_VERSION = "2025-11-25";
 const SERVER_NAME = "Grace Flare";
 const SERVER_VERSION = "1.0.0";
-const SCOPE = "child:read";
+const SCOPE = MCP_SCOPE;
 const ACCESS_TOKEN_TTL_SECONDS = 3600; // 1h
 const CODE_TTL_MS = 10 * 60 * 1000; // 10 min
 
@@ -56,18 +75,13 @@ const corsHeaders = {
   "Access-Control-Expose-Headers": "Mcp-Session-Id",
 };
 
-// Canonical origin. Prefer APP_URL (already a configured edge secret); fall
-// back to deriving from request headers only if it is unset.
-function resolveOrigin(req: Request): string {
-  const appUrl = Deno.env.get("APP_URL");
-  if (appUrl) return appUrl.replace(/\/+$/, "");
-  // Fallback: derive from Origin or Host.
-  const origin = req.headers.get("origin");
-  if (origin) return origin.replace(/\/+$/, "");
-  const host = req.headers.get("host");
-  const proto = req.headers.get("x-forwarded-proto") ?? "https";
-  if (host) return `${proto}://${host}`.replace(/\/+$/, "");
-  return "https://graceflare.com";
+// Canonical origin, from the APP_URL secret only. Fails closed (null -> 500)
+// when it is unset: deriving the issuer / resource from Origin or Host headers
+// would let a caller choose the audience its tokens are bound to.
+function resolveOrigin(): string | null {
+  const appUrl = Deno.env.get("APP_URL")?.trim();
+  if (!appUrl) return null;
+  return appUrl.replace(/\/+$/, "");
 }
 
 // ---------------------------------------------------------------------------
@@ -215,77 +229,51 @@ function handleAuthServerMetadata(origin: string) {
     response_types_supported: ["code"],
     grant_types_supported: ["authorization_code", "refresh_token"],
     code_challenge_methods_supported: ["S256"],
-    token_endpoint_auth_methods_supported: ["none", "client_secret_post"],
+    // Public PKCE clients only: no client secrets are issued or accepted.
+    token_endpoint_auth_methods_supported: ["none"],
     scopes_supported: [SCOPE],
   });
 }
 
 // --- RFC 7591 Dynamic Client Registration ---------------------------------
+// Limits (M4): body <= 16 KB, 1-5 redirect_uris each <= 512 chars with no
+// fragment, client_name trimmed to 64 chars. Every client is registered as a
+// public PKCE client (token_endpoint_auth_method "none") whatever it asks for;
+// RFC 7591 § 3.2.1 lets the server replace requested metadata values.
+// Redirect hosts are deliberately NOT allowlisted here (that would break
+// untested assistants); the consent page warns on unrecognised hosts instead.
 async function handleRegister(req: Request) {
-  let body: Record<string, unknown>;
+  const declared = Number(req.headers.get("content-length") ?? "0");
+  if (Number.isFinite(declared) && declared > MAX_REGISTER_BODY_BYTES) {
+    return oauthError("invalid_client_metadata", "Registration body is too large.", 413);
+  }
+  let raw: string;
   try {
-    body = await req.json();
+    raw = await req.text();
+  } catch {
+    return oauthError("invalid_client_metadata", "Could not read the request body.");
+  }
+  if (new TextEncoder().encode(raw).length > MAX_REGISTER_BODY_BYTES) {
+    return oauthError("invalid_client_metadata", "Registration body is too large.", 413);
+  }
+  let body: unknown;
+  try {
+    body = JSON.parse(raw);
   } catch {
     return oauthError("invalid_client_metadata", "Body must be JSON.");
   }
 
-  const redirectUris = body.redirect_uris;
-  if (
-    !Array.isArray(redirectUris) ||
-    redirectUris.length === 0 ||
-    !redirectUris.every((u) => typeof u === "string")
-  ) {
-    return oauthError(
-      "invalid_redirect_uri",
-      "redirect_uris must be a non-empty array of URI strings.",
-    );
-  }
-  for (const uri of redirectUris as string[]) {
-    let parsed: URL;
-    try {
-      parsed = new URL(uri);
-    } catch {
-      return oauthError("invalid_redirect_uri", `Invalid URI: ${uri}`);
-    }
-    const isHttpsLocalhost =
-      parsed.protocol === "http:" &&
-      (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1");
-    if (parsed.protocol !== "https:" && !isHttpsLocalhost) {
-      return oauthError(
-        "invalid_redirect_uri",
-        `redirect_uri must be https:// (or http://localhost): ${uri}`,
-      );
-    }
-  }
-
-  const authMethod =
-    typeof body.token_endpoint_auth_method === "string"
-      ? body.token_endpoint_auth_method
-      : "none";
-  const clientName =
-    typeof body.client_name === "string" && body.client_name.trim()
-      ? body.client_name
-      : "MCP Client";
-  const grantTypes =
-    Array.isArray(body.grant_types) && body.grant_types.length
-      ? (body.grant_types as string[])
-      : ["authorization_code", "refresh_token"];
-  const responseTypes =
-    Array.isArray(body.response_types) && body.response_types.length
-      ? (body.response_types as string[])
-      : ["code"];
+  const v = validateRegistration(body);
+  if (!v.ok) return oauthError(v.error, v.description);
 
   const clientId = randomClientId();
-  // Public clients (none) store no secret. We only support public/PKCE +
-  // client_secret_post on the surface; we never mint a secret in v1 (Claude
-  // registers as a public PKCE client).
   const admin = adminClient();
   const { error } = await admin.from("mcp_clients").insert({
     client_id: clientId,
     client_secret_hash: null,
-    client_name: clientName,
-    redirect_uris: redirectUris,
-    token_endpoint_auth_method: authMethod,
+    client_name: v.clientName,
+    redirect_uris: v.redirectUris,
+    token_endpoint_auth_method: "none",
   });
   if (error) {
     console.error("register: insert failed", error.message);
@@ -296,13 +284,41 @@ async function handleRegister(req: Request) {
     {
       client_id: clientId,
       client_id_issued_at: Math.floor(Date.now() / 1000),
-      redirect_uris: redirectUris,
-      token_endpoint_auth_method: authMethod,
-      grant_types: grantTypes,
-      response_types: responseTypes,
+      client_name: v.clientName,
+      redirect_uris: v.redirectUris,
+      token_endpoint_auth_method: "none",
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+      scope: SCOPE,
     },
     201,
   );
+}
+
+// Looks up a registered client and checks redirect_uri is one of its exact
+// registered URIs. Returns null for an unknown client or a mismatch.
+async function findClientForRedirect(
+  clientId: string,
+  redirectUri: string,
+): Promise<{ client_id: string; client_name: string } | null> {
+  if (!clientId || !redirectUri) return null;
+  const { data: client, error } = await adminClient()
+    .from("mcp_clients")
+    .select("client_id, client_name, redirect_uris")
+    .eq("client_id", clientId)
+    .maybeSingle();
+  if (error) {
+    console.error("client lookup failed", error.message);
+    return null;
+  }
+  if (
+    !client ||
+    !Array.isArray(client.redirect_uris) ||
+    !client.redirect_uris.includes(redirectUri)
+  ) {
+    return null;
+  }
+  return { client_id: client.client_id, client_name: client.client_name };
 }
 
 // --- GET /oauth/authorize -> validate + 302 to SPA consent route -----------
@@ -313,37 +329,23 @@ async function handleAuthorize(req: Request, origin: string) {
   const RESOURCE = `${origin}/mcp`;
 
   const responseType = q.get("response_type");
-  const clientId = q.get("client_id");
-  const redirectUri = q.get("redirect_uri");
+  const clientId = q.get("client_id") ?? "";
+  const redirectUri = q.get("redirect_uri") ?? "";
   const codeChallenge = q.get("code_challenge");
   const codeChallengeMethod = q.get("code_challenge_method") ?? "S256";
   const state = q.get("state") ?? "";
-  const scope = q.get("scope") ?? SCOPE;
 
   // Validate the client + redirect_uri first so we know whether we can safely
   // redirect errors back to the client.
   if (!clientId) {
     return oauthError("invalid_request", "client_id is required.");
   }
-  const admin = adminClient();
-  const { data: client } = await admin
-    .from("mcp_clients")
-    .select("client_id, redirect_uris")
-    .eq("client_id", clientId)
-    .maybeSingle();
-
+  const client = await findClientForRedirect(clientId, redirectUri);
   if (!client) {
-    return oauthError("invalid_client", "Unknown client_id.");
-  }
-  if (
-    !redirectUri ||
-    !Array.isArray(client.redirect_uris) ||
-    !client.redirect_uris.includes(redirectUri)
-  ) {
-    // redirect_uri not trusted -> must NOT redirect; return a plain 400.
+    // Unknown client or untrusted redirect_uri -> must NOT redirect.
     return oauthError(
       "invalid_request",
-      "redirect_uri does not match a registered URI for this client.",
+      "Unknown client, or redirect_uri does not match a registered URI.",
     );
   }
 
@@ -359,45 +361,76 @@ async function handleAuthorize(req: Request, origin: string) {
   if (responseType !== "code") {
     return redirectError("unsupported_response_type", "response_type must be code.");
   }
-  if (!codeChallenge) {
-    return redirectError("invalid_request", "code_challenge is required (PKCE).");
-  }
   if (codeChallengeMethod !== "S256") {
+    return redirectError("invalid_request", "code_challenge_method must be S256.");
+  }
+  if (!isValidS256Challenge(codeChallenge)) {
     return redirectError(
       "invalid_request",
-      "code_challenge_method must be S256.",
+      "code_challenge is required and must be a base64url S256 challenge (PKCE).",
     );
   }
-  // RFC 8707 resource: should equal our canonical resource. Default + log if absent.
-  const effectiveResource = resource ?? RESOURCE;
+  const scope = normalizeScope(q.get("scope"));
+  if (!scope) {
+    return redirectError("invalid_scope", `The only supported scope is ${SCOPE}.`);
+  }
+  // RFC 8707 resource: must equal our canonical resource when present.
   if (resource && resource !== RESOURCE) {
     return redirectError(
       "invalid_target",
       "resource does not match this server's canonical resource URL.",
     );
   }
-  if (!resource) {
-    console.log("authorize: resource param absent; defaulting to canonical");
-  }
 
   // Hand off to the SPA consent page (the API origin has no user session;
-  // the SPA does). The consent page calls /oauth/approve with the user's JWT.
+  // the SPA does). The consent page looks up the client's registered name via
+  // GET /oauth/client, then calls /oauth/approve with the user's JWT.
   const consent = new URL(`${origin}/settings/connect-claude/consent`);
   consent.searchParams.set("client_id", clientId);
   consent.searchParams.set("redirect_uri", redirectUri);
   consent.searchParams.set("code_challenge", codeChallenge);
-  consent.searchParams.set("code_challenge_method", codeChallengeMethod);
+  consent.searchParams.set("code_challenge_method", "S256");
   if (state) consent.searchParams.set("state", state);
   consent.searchParams.set("scope", scope);
-  consent.searchParams.set("resource", effectiveResource);
+  consent.searchParams.set("resource", RESOURCE);
 
   return Response.redirect(consent.toString(), 302);
+}
+
+// --- GET /oauth/client?client_id=&redirect_uri= (H1) -----------------------
+// Lets the consent page show WHO is asking: the registered client_name and the
+// redirect host, but only for a registered (client_id, redirect_uri) pair, so
+// a hand-crafted consent URL can't put a trusted name on an untrusted client.
+// Unauthenticated: client_ids are random, and the response holds nothing the
+// client didn't register itself.
+async function handleClientInfo(req: Request) {
+  const q = new URL(req.url).searchParams;
+  const clientId = q.get("client_id") ?? "";
+  const redirectUri = q.get("redirect_uri") ?? "";
+  const client = await findClientForRedirect(clientId, redirectUri);
+  if (!client) {
+    return oauthError(
+      "invalid_request",
+      "Unknown client, or redirect_uri does not match a registered URI.",
+    );
+  }
+  return jsonResponse(
+    {
+      client_name: sanitizeClientName(client.client_name),
+      redirect_host: new URL(redirectUri).host,
+    },
+    200,
+    { "Cache-Control": "no-store" },
+  );
 }
 
 // --- POST /oauth/approve (Bearer = user's Supabase JWT) --------------------
 // Confused-deputy mitigation: the authorization code is created ONLY here,
 // after an explicit, authenticated, per-authorization user approval from the
 // SPA consent page — never from a silently-replayed cookie/session consent.
+const NOT_A_COPARENT_MESSAGE =
+  "Only a parent or co-parent can connect an AI assistant.";
+
 async function handleApprove(req: Request, origin: string) {
   const RESOURCE = `${origin}/mcp`;
   const authHeader = req.headers.get("Authorization");
@@ -417,12 +450,26 @@ async function handleApprove(req: Request, origin: string) {
   }
   const userId = userData.user.id;
 
-  // Flare+ gate: connecting an external AI assistant (Claude, ChatGPT, Grok) is a premium-tier feature.
-  // Only NEW grants are blocked here — existing access tokens keep working so
-  // the user isn't yanked offline mid-billing-cycle. Gate is on the connecting
-  // user's own subscription; partner caregivers (added via Partner Access) are
-  // not auto-elevated by an owner's Flare+ status and must connect from their
-  // own paid account. Revisit if that surfaces as a real complaint.
+  // Co-parent-only (founder decision 2026-12-10): the user must own a child or
+  // be an active, entitled co-parent of one. Caregivers and viewers can't
+  // connect. Evaluated with the USER's client so the helper sees auth.uid().
+  const { data: canConnect, error: connectErr } = await userClient.rpc(
+    "mcp_can_connect",
+  );
+  if (connectErr) {
+    console.error("approve: mcp_can_connect failed", connectErr.message);
+    return oauthError("server_error", "Could not check your access.", 500);
+  }
+  if (canConnect !== true) {
+    return oauthError("access_denied", NOT_A_COPARENT_MESSAGE, 403);
+  }
+
+  // Flare+ gate: connecting an external AI assistant (Claude, ChatGPT, Grok)
+  // is a premium-tier feature, checked on the connecting user's own
+  // subscription. Only NEW grants are blocked here — existing access tokens
+  // keep working so the user isn't yanked offline mid-billing-cycle. A
+  // co-parent is not auto-elevated by the owner's Flare+ and must connect
+  // from their own paid account.
   const admin = adminClient();
   const { data: sub } = await admin
     .from("subscriptions")
@@ -441,27 +488,34 @@ async function handleApprove(req: Request, origin: string) {
 
   let body: Record<string, unknown>;
   try {
-    body = await req.json();
+    const parsed = await req.json();
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return oauthError("invalid_request", "Body must be a JSON object.");
+    }
+    body = parsed as Record<string, unknown>;
   } catch {
     return oauthError("invalid_request", "Body must be JSON.");
   }
 
-  const clientId = String(body.client_id ?? "");
-  const redirectUri = String(body.redirect_uri ?? "");
-  const codeChallenge = String(body.code_challenge ?? "");
-  const codeChallengeMethod = String(body.code_challenge_method ?? "S256");
-  const state = body.state != null ? String(body.state) : "";
-  const scope = body.scope != null ? String(body.scope) : SCOPE;
-  const resource = body.resource != null ? String(body.resource) : RESOURCE;
+  const clientId = typeof body.client_id === "string" ? body.client_id : "";
+  const redirectUri = typeof body.redirect_uri === "string" ? body.redirect_uri : "";
+  const codeChallenge = body.code_challenge;
+  const codeChallengeMethod = body.code_challenge_method ?? "S256";
+  const state = typeof body.state === "string" ? body.state : "";
+  const scope = normalizeScope(body.scope);
+  const resource = body.resource == null ? RESOURCE : body.resource;
 
-  if (!clientId || !redirectUri || !codeChallenge) {
-    return oauthError(
-      "invalid_request",
-      "client_id, redirect_uri and code_challenge are required.",
-    );
+  if (!clientId || !redirectUri) {
+    return oauthError("invalid_request", "client_id and redirect_uri are required.");
   }
   if (codeChallengeMethod !== "S256") {
     return oauthError("invalid_request", "code_challenge_method must be S256.");
+  }
+  if (!isValidS256Challenge(codeChallenge)) {
+    return oauthError("invalid_request", "code_challenge must be a base64url S256 challenge.");
+  }
+  if (!scope) {
+    return oauthError("invalid_scope", `The only supported scope is ${SCOPE}.`);
   }
   if (resource !== RESOURCE) {
     return oauthError(
@@ -470,21 +524,11 @@ async function handleApprove(req: Request, origin: string) {
     );
   }
 
-  // Re-validate client + redirect_uri.
-  const { data: client } = await admin
-    .from("mcp_clients")
-    .select("client_id, redirect_uris")
-    .eq("client_id", clientId)
-    .maybeSingle();
-  if (
-    !client ||
-    !Array.isArray(client.redirect_uris) ||
-    !client.redirect_uris.includes(redirectUri)
-  ) {
-    return oauthError(
-      "invalid_request",
-      "Unknown client or redirect_uri mismatch.",
-    );
+  // Re-validate client + redirect_uri. The consent page displays the host of
+  // this same redirect_uri, so what the parent saw is where the code goes.
+  const client = await findClientForRedirect(clientId, redirectUri);
+  if (!client) {
+    return oauthError("invalid_request", "Unknown client or redirect_uri mismatch.");
   }
 
   const code = randomToken(32);
@@ -497,9 +541,9 @@ async function handleApprove(req: Request, origin: string) {
     user_id: userId,
     redirect_uri: redirectUri,
     code_challenge: codeChallenge,
-    code_challenge_method: codeChallengeMethod,
+    code_challenge_method: "S256",
     scope,
-    resource,
+    resource: RESOURCE,
     expires_at: expiresAt,
   });
   if (insErr) {
@@ -525,8 +569,13 @@ async function handleToken(req: Request, origin: string) {
   try {
     if (contentType.includes("application/json")) {
       const j = await req.json();
+      if (!j || typeof j !== "object" || Array.isArray(j)) {
+        return oauthError("invalid_request", "Could not parse request body.");
+      }
       params = new URLSearchParams(
-        Object.entries(j).map(([k, v]) => [k, String(v)]),
+        Object.entries(j as Record<string, unknown>)
+          .filter(([, v]) => typeof v === "string")
+          .map(([k, v]) => [k, v as string]),
       );
     } else {
       params = new URLSearchParams(await req.text());
@@ -551,6 +600,9 @@ async function handleToken(req: Request, origin: string) {
         "code, redirect_uri, client_id and code_verifier are required.",
       );
     }
+    if (!isValidCodeVerifier(codeVerifier)) {
+      return oauthError("invalid_request", "code_verifier is malformed (RFC 7636).");
+    }
 
     const codeHash = await sha256Hex(code);
     const { data: grant } = await admin
@@ -563,6 +615,19 @@ async function handleToken(req: Request, origin: string) {
       return oauthError("invalid_grant", "Unknown authorization code.");
     }
     if (grant.consumed_at) {
+      // RFC 6749 § 4.1.2: a replayed code SHOULD revoke every token issued
+      // from it — the code may have leaked and the first redemption may have
+      // been the attacker's.
+      const { error: revokeErr } = await admin
+        .from("mcp_access_tokens")
+        .update({ revoked_at: new Date().toISOString() })
+        .eq("grant_id", grant.id)
+        .is("revoked_at", null);
+      if (revokeErr) {
+        console.error("token: code-replay revoke failed", revokeErr.message);
+      } else {
+        console.warn("token: authorization code replayed; connection revoked", grant.user_id);
+      }
       return oauthError("invalid_grant", "Authorization code already used.");
     }
     if (new Date(grant.expires_at).getTime() < Date.now()) {
@@ -626,11 +691,14 @@ async function handleToken(req: Request, origin: string) {
       token_hash: tokenHash,
       refresh_hash: refreshHash,
       client_id: clientId,
-      client_name: client?.client_name ?? null,
+      client_name: client?.client_name
+        ? sanitizeClientName(client.client_name)
+        : null,
       user_id: grant.user_id,
       scope: grant.scope ?? SCOPE,
       resource: grant.resource,
       expires_at: expiresAt,
+      grant_id: grant.id,
     });
     if (tokErr) {
       console.error("token: access token insert failed", tokErr.message);
@@ -649,27 +717,61 @@ async function handleToken(req: Request, origin: string) {
   if (grantType === "refresh_token") {
     const refreshToken = params.get("refresh_token") ?? "";
     const clientId = params.get("client_id") ?? "";
-    if (!refreshToken) {
-      return oauthError("invalid_request", "refresh_token is required.");
+    if (!refreshToken || !clientId) {
+      return oauthError("invalid_request", "refresh_token and client_id are required.");
     }
     const refreshHash = await sha256Hex(refreshToken);
+    const nowIso = new Date().toISOString();
+
     const { data: row } = await admin
       .from("mcp_access_tokens")
-      .select("*")
+      .select("id, client_id, user_id, scope, revoked_at, created_at")
       .eq("refresh_hash", refreshHash)
       .maybeSingle();
 
     if (!row) {
-      return oauthError("invalid_grant", "Unknown refresh token.");
+      // Reuse detection (OAuth 2.1 / RFC 9700 § 4.14.2): a refresh token this
+      // connection already rotated away from is being presented again. Either
+      // the client or an attacker holds a stale copy; we can't tell which, so
+      // the whole connection is revoked and the parent re-approves.
+      const { data: reused } = await admin
+        .from("mcp_access_tokens")
+        .select("id, user_id")
+        .eq("prev_refresh_hash", refreshHash)
+        .limit(1)
+        .maybeSingle();
+      if (reused) {
+        await admin
+          .from("mcp_access_tokens")
+          .update({ revoked_at: nowIso })
+          .eq("id", reused.id)
+          .is("revoked_at", null);
+        console.warn("token: refresh token reuse; connection revoked", reused.user_id);
+      }
+      return oauthError("invalid_grant", "Invalid refresh token.");
     }
     if (row.revoked_at) {
-      return oauthError("invalid_grant", "Token has been revoked.");
+      return oauthError("invalid_grant", "Invalid refresh token.");
     }
-    if (clientId && row.client_id !== clientId) {
-      return oauthError("invalid_grant", "client_id mismatch.");
+    if (row.client_id !== clientId) {
+      return oauthError("invalid_grant", "Invalid refresh token.");
+    }
+    if (
+      Date.now() - new Date(row.created_at).getTime() >
+        REFRESH_ABSOLUTE_LIFETIME_MS
+    ) {
+      // Absolute 90-day lifetime: retire the connection so the revoke UI shows
+      // it as ended; the parent reconnects from their assistant.
+      await admin
+        .from("mcp_access_tokens")
+        .update({ revoked_at: nowIso })
+        .eq("id", row.id)
+        .is("revoked_at", null);
+      return oauthError("invalid_grant", "This connection has expired. Reconnect from your AI assistant.");
     }
 
-    // Rotate: issue a new access + refresh, update the existing row in place.
+    // Rotate atomically: the UPDATE only matches while refresh_hash is still
+    // the presented token, so two concurrent refreshes can't both succeed.
     const newAccess = randomToken(32);
     const newRefresh = randomToken(32);
     const newTokenHash = await sha256Hex(newAccess);
@@ -678,17 +780,24 @@ async function handleToken(req: Request, origin: string) {
       Date.now() + ACCESS_TOKEN_TTL_SECONDS * 1000,
     ).toISOString();
 
-    const { error: updErr } = await admin
+    const { data: rotated, error: updErr } = await admin
       .from("mcp_access_tokens")
       .update({
         token_hash: newTokenHash,
         refresh_hash: newRefreshHash,
+        prev_refresh_hash: refreshHash,
         expires_at: expiresAt,
       })
-      .eq("id", row.id);
+      .eq("id", row.id)
+      .eq("refresh_hash", refreshHash)
+      .is("revoked_at", null)
+      .select("id");
     if (updErr) {
       console.error("token: refresh rotation failed", updErr.message);
       return oauthError("server_error", "Could not rotate token.", 500);
+    }
+    if (!rotated || rotated.length === 0) {
+      return oauthError("invalid_grant", "Invalid refresh token.");
     }
 
     return jsonResponse({
@@ -709,24 +818,11 @@ interface ResolvedToken {
   id: string;
 }
 
-// Mcp-Session-Id is an opaque HMAC of user_id + nonce so we can both bind it to
-// a user and verify it without server-side session storage.
-async function makeSessionId(userId: string): Promise<string> {
-  const secret = Deno.env.get("JWT_SECRET") ?? "mcp-session-fallback";
-  const nonce = randomToken(8);
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const sig = await crypto.subtle.sign(
-    "HMAC",
-    key,
-    new TextEncoder().encode(`${userId}.${nonce}`),
-  );
-  return `${nonce}.${base64UrlFromBytes(new Uint8Array(sig))}`;
+// Mcp-Session-Id is a random opaque identifier. It is NOT a security
+// boundary and is not verified: every request is authenticated by its own
+// bearer token, and no server-side state hangs off the session id.
+function makeSessionId(): string {
+  return randomToken(16);
 }
 
 async function handleMcpPost(req: Request, origin: string): Promise<Response> {
@@ -779,7 +875,15 @@ async function handleMcpPost(req: Request, origin: string): Promise<Response> {
         }),
       );
     }
-    rpc = parsed;
+    if (!parsed || typeof parsed !== "object") {
+      return jsonResponse(
+        rpcEnvelope(null, undefined, {
+          code: -32600,
+          message: "Invalid request.",
+        }),
+      );
+    }
+    rpc = parsed as Record<string, unknown>;
   } catch {
     return jsonResponse(
       rpcEnvelope(null, undefined, {
@@ -791,10 +895,13 @@ async function handleMcpPost(req: Request, origin: string): Promise<Response> {
 
   const method = typeof rpc.method === "string" ? rpc.method : "";
   const id = rpc.id;
-  const params = (rpc.params ?? {}) as Record<string, unknown>;
+  const params =
+    rpc.params && typeof rpc.params === "object" && !Array.isArray(rpc.params)
+      ? (rpc.params as Record<string, unknown>)
+      : {};
   const isNotification = id === undefined; // JSON-RPC notification has no id.
 
-  console.log("mcp:", method, "user", resolved.user_id);
+  console.log("mcp:", method.slice(0, 64), "user", resolved.user_id);
 
   // notifications/initialized -> 202 no body.
   if (method === "notifications/initialized" || isNotification) {
@@ -803,7 +910,7 @@ async function handleMcpPost(req: Request, origin: string): Promise<Response> {
 
   // initialize -> issue a session id bound to the user.
   if (method === "initialize") {
-    const sessionId = await makeSessionId(resolved.user_id);
+    const sessionId = makeSessionId();
     return jsonResponse(
       rpcEnvelope(id, {
         protocolVersion: PROTOCOL_VERSION,
@@ -834,7 +941,7 @@ async function handleMcpPost(req: Request, origin: string): Promise<Response> {
 
   if (method === "tools/call") {
     const name = typeof params.name === "string" ? params.name : "";
-    const args = (params.arguments ?? {}) as Record<string, unknown>;
+    const args = params.arguments;
     if (!name) {
       return jsonResponse(
         rpcEnvelope(id, undefined, {
@@ -852,7 +959,7 @@ async function handleMcpPost(req: Request, origin: string): Promise<Response> {
       return jsonResponse(
         rpcEnvelope(id, undefined, {
           code: -32603,
-          message: "Server auth misconfiguration.",
+          message: "Internal error.",
         }),
       );
     }
@@ -873,11 +980,11 @@ async function handleMcpPost(req: Request, origin: string): Promise<Response> {
     );
   }
 
-  // Unknown method.
+  // Unknown method. The method name is not echoed back.
   return jsonResponse(
     rpcEnvelope(id, undefined, {
       code: -32601,
-      message: `Method not found: ${method}`,
+      message: "Method not found.",
     }),
   );
 }
@@ -890,13 +997,18 @@ serve(async (req) => {
     return new Response(null, { headers: corsHeaders });
   }
 
-  const origin = resolveOrigin(req);
+  const origin = resolveOrigin();
+  if (!origin) {
+    console.error("mcp: APP_URL is not set; refusing to serve");
+    return jsonResponse({ error: "server_error" }, 500);
+  }
   const suffix = routeSuffix(new URL(req.url).pathname);
 
   try {
     // Discovery (GET).
     if (
-      suffix === "/.well-known/oauth-protected-resource" &&
+      (suffix === "/.well-known/oauth-protected-resource" ||
+        suffix === "/.well-known/oauth-protected-resource/mcp") &&
       req.method === "GET"
     ) {
       return handleProtectedResourceMetadata(origin);
@@ -915,6 +1027,9 @@ serve(async (req) => {
     if (suffix === "/oauth/authorize" && req.method === "GET") {
       return await handleAuthorize(req, origin);
     }
+    if (suffix === "/oauth/client" && req.method === "GET") {
+      return await handleClientInfo(req);
+    }
     if (suffix === "/oauth/approve" && req.method === "POST") {
       return await handleApprove(req, origin);
     }
@@ -926,8 +1041,8 @@ serve(async (req) => {
     if (suffix === "/mcp") {
       if (req.method === "POST") return await handleMcpPost(req, origin);
       if (req.method === "DELETE") {
-        // Best-effort session termination. We hold no server-side session state
-        // (the session id is a stateless HMAC), so just acknowledge.
+        // Best-effort session termination. We hold no server-side session
+        // state (the session id is random and unverified), so just acknowledge.
         return new Response(null, { status: 200, headers: corsHeaders });
       }
       if (req.method === "GET") {

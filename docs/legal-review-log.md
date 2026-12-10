@@ -4018,3 +4018,34 @@ completed a connection against production. ChatGPT and Grok need a real end-to-e
 **Code refs:** `src/pages/PrivacyPage.tsx`, `src/pages/SubprocessorsPage.tsx`, `src/pages/FAQPage.tsx`,
 `src/pages/McpConsentPage.tsx`, `src/components/AiAssistantSettings.tsx`, `src/lib/aiAssistantGuides.ts`,
 `src/pages/dashboard/AiAssistantPage.tsx`, `supabase/functions/mcp/index.ts` (gate message only).
+
+## 2026-12-10 — MCP server hardening: co-parent-only enforced on the server, consent screen names the requester
+
+**Reviewer:** in-house (backend agent; founder-approved scope, PR #349). **Risk level:** Medium (closes L1 and L2 of the entry
+above on the server). **Status:** code + migration `20261210140000_mcp_hardening.sql` in PR #349; applies on merge. Live had 0
+rows in `mcp_clients` / `mcp_access_tokens` / `mcp_authorization_grants`, so no existing connection is affected.
+
+**What changed.**
+- **Who can connect (L1).** `/oauth/approve` now refuses anyone who doesn't own a child and isn't an active, seat-entitled
+  co-parent of one (`mcp_can_connect()`), with "Only a parent or co-parent can connect an AI assistant." Every tool call is
+  gated by `mcp_can_read_child()`, and `list_accessible_children` lists only those children. A caregiver-only, viewer-only,
+  archived or foreign child id gets the same "Child not found" result. In-app access for caregivers is unchanged (no RLS
+  policy or in-app helper touched). This makes the server match what Privacy § 4 and the FAQ already say.
+- **Consent screen names the requester (L2).** The page fetches the registered `client_name` from `GET /oauth/client` (only
+  for a registered client + redirect pair, so a hand-made consent link can't borrow a trusted name) and shows "**{name}** at
+  **{host}** wants to read {child}'s logs." The host is parsed from the same redirect URI that `/oauth/approve` re-validates,
+  so it is where the code goes. Hosts other than Claude, ChatGPT/OpenAI, Grok/xAI (and subdomains) or localhost show "We
+  don't recognise this app. Only approve if you started this connection yourself." Registration is not host-restricted.
+- **Data minimisation.** Six RPCs that returned whole rows (including `parent_id` and bookkeeping columns) now return explicit
+  user-facing columns only. Tool errors no longer carry database messages.
+- **Token lifetime.** A connection can be refreshed for at most 90 days, then the parent re-approves. Reusing an old refresh
+  token, or replaying a used authorization code, revokes the connection.
+
+**Disclosures:** none needed. Privacy § 4 / § 5, FAQ and the direct notice already say caregivers can't connect; consent copy
+adds the requester line and the warning only. **Follow-ups:** consent-screen child list still comes from `useChildren`, which
+also includes children the user only has caregiver access to (display only; the server gate is authoritative). No rate
+limiting on `/oauth/register` or `/oauth/token` yet.
+
+**Code refs:** `supabase/functions/mcp/index.ts`, `supabase/functions/_shared/childDataTools.ts`,
+`supabase/functions/_shared/mcpOAuth.ts`, `src/pages/McpConsentPage.tsx`, `src/lib/mcpKnownHosts.ts`,
+`supabase/migrations/20261210140000_mcp_hardening.sql`.

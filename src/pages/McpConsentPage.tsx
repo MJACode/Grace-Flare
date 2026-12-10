@@ -1,16 +1,20 @@
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { FLARE_PLUS_EARLY_ACCESS } from "@/hooks/usePremium";
 import { useChildren } from "@/hooks/useChildren";
 import { MCP_READ_CATEGORIES } from "@/lib/mcpReadCategories";
+import { redirectHostInfo } from "@/lib/mcpKnownHosts";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Sparkles, ShieldCheck, AlertTriangle, Lock } from "lucide-react";
 
-const APPROVE_URL =
-  "https://ieuznbvvwdvhtirzwkly.supabase.co/functions/v1/mcp/oauth/approve";
+const MCP_FUNCTION_URL =
+  "https://ieuznbvvwdvhtirzwkly.supabase.co/functions/v1/mcp";
+const APPROVE_URL = `${MCP_FUNCTION_URL}/oauth/approve`;
+const CLIENT_INFO_URL = `${MCP_FUNCTION_URL}/oauth/client`;
 
 export default function McpConsentPage() {
   const { session, loading } = useAuth();
@@ -22,6 +26,29 @@ export default function McpConsentPage() {
   const [error, setError] = useState<string | null>(null);
   const [needsUpgrade, setNeedsUpgrade] = useState(false);
   const [cancelled, setCancelled] = useState(false);
+
+  // Who is asking: the registered client_name, returned only for a registered
+  // (client_id, redirect_uri) pair. The host shown is parsed from the same
+  // redirect_uri this page posts to /oauth/approve, so it is where the code goes.
+  const infoClientId = params.get("client_id");
+  const infoRedirectUri = params.get("redirect_uri");
+  const clientInfo = useQuery({
+    queryKey: ["mcp-client-info", infoClientId, infoRedirectUri],
+    enabled: !!infoClientId && !!infoRedirectUri,
+    retry: false,
+    staleTime: Infinity,
+    queryFn: async (): Promise<{ client_name: string }> => {
+      const url = new URL(CLIENT_INFO_URL);
+      url.searchParams.set("client_id", infoClientId ?? "");
+      url.searchParams.set("redirect_uri", infoRedirectUri ?? "");
+      const res = await fetch(url.toString());
+      const payload = await res.json().catch(() => null);
+      if (!res.ok || typeof payload?.client_name !== "string") {
+        throw new Error("unknown_client");
+      }
+      return { client_name: payload.client_name.trim().slice(0, 64) };
+    },
+  });
 
   if (loading) {
     return (
@@ -51,7 +78,9 @@ export default function McpConsentPage() {
   const scope = params.get("scope");
   const resource = params.get("resource");
 
-  const missingRequired = !clientId || !redirectUri;
+  const redirectInfo = redirectHostInfo(redirectUri);
+  const missingRequired = !clientId || !redirectUri || !redirectInfo;
+  const clientUnverified = clientInfo.isError;
 
   const childNames = children.map((c) => c.name).filter(Boolean);
   const childLabel =
@@ -60,6 +89,10 @@ export default function McpConsentPage() {
       : childNames.length === 1
       ? childNames[0]
       : childNames.slice(0, -1).join(", ") + " and " + childNames[childNames.length - 1];
+  const childPossessive =
+    childNames.length === 0
+      ? "your baby's"
+      : `${childLabel}${childLabel.endsWith("s") ? "'" : "'s"}`;
 
   // https, or http only for localhost. The edge function already checks this
   // for registered clients; the page checks again because it navigates itself.
@@ -205,7 +238,7 @@ export default function McpConsentPage() {
     );
   }
 
-  if (missingRequired) {
+  if (missingRequired || clientUnverified) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background px-4">
         <Card className="w-full max-w-md">
@@ -233,10 +266,26 @@ export default function McpConsentPage() {
           </div>
           <CardTitle className="font-display text-2xl">Connect your AI assistant to {childLabel}</CardTitle>
           <CardDescription>
-            Your AI assistant is asking to read your baby's tracked data so it can answer your questions.
+            {clientInfo.data ? (
+              <>
+                <strong className="text-foreground">{clientInfo.data.client_name}</strong> at{" "}
+                <strong className="text-foreground">{redirectInfo?.host}</strong> wants to read{" "}
+                {childPossessive} logs.
+              </>
+            ) : (
+              "Checking which app is asking…"
+            )}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
+          {redirectInfo && !redirectInfo.recognized && (
+            <div className="rounded-lg bg-warning/10 border border-warning/40 p-3 flex gap-2">
+              <AlertTriangle className="w-4 h-4 text-warning shrink-0 mt-0.5" />
+              <p className="text-xs font-semibold text-foreground leading-relaxed">
+                We don't recognise this app. Only approve if you started this connection yourself.
+              </p>
+            </div>
+          )}
           <div className="rounded-lg bg-muted/50 border p-3 space-y-2">
             <p className="text-xs font-semibold text-foreground flex items-center gap-1.5">
               <ShieldCheck className="w-3.5 h-3.5 text-primary" /> Read-only access
@@ -281,7 +330,7 @@ export default function McpConsentPage() {
             <Button
               className="w-full touch-target"
               onClick={handleApprove}
-              disabled={submitting}
+              disabled={submitting || !clientInfo.data}
             >
               {submitting ? "Connecting…" : "Approve access"}
             </Button>

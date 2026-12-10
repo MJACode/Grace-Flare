@@ -2132,8 +2132,10 @@ export type Database = {
           client_name: string | null
           created_at: string
           expires_at: string
+          grant_id: string | null
           id: string
           last_used_at: string | null
+          prev_refresh_hash: string | null
           refresh_hash: string | null
           resource: string
           revoked_at: string | null
@@ -2146,8 +2148,10 @@ export type Database = {
           client_name?: string | null
           created_at?: string
           expires_at: string
+          grant_id?: string | null
           id?: string
           last_used_at?: string | null
+          prev_refresh_hash?: string | null
           refresh_hash?: string | null
           resource: string
           revoked_at?: string | null
@@ -2160,8 +2164,10 @@ export type Database = {
           client_name?: string | null
           created_at?: string
           expires_at?: string
+          grant_id?: string | null
           id?: string
           last_used_at?: string | null
+          prev_refresh_hash?: string | null
           refresh_hash?: string | null
           resource?: string
           revoked_at?: string | null
@@ -2169,7 +2175,15 @@ export type Database = {
           token_hash?: string
           user_id?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "mcp_access_tokens_grant_id_fkey"
+            columns: ["grant_id"]
+            isOneToOne: false
+            referencedRelation: "mcp_authorization_grants"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       mcp_authorization_grants: {
         Row: {
@@ -3772,23 +3786,7 @@ export type Database = {
       get_food_avoidances: { Args: { _child_id: string }; Returns: Json }
       get_growth: {
         Args: { _child_id: string }
-        Returns: {
-          child_id: string
-          created_at: string
-          head_circumference_cm: number | null
-          id: string
-          is_pediatrician_visit: boolean
-          length_cm: number | null
-          logged_at: string
-          notes: string | null
-          weight_oz: number | null
-        }[]
-        SetofOptions: {
-          from: "*"
-          to: "weight_logs"
-          isOneToOne: false
-          isSetofReturn: true
-        }
+        Returns: Json
       }
       get_illnesses: {
         Args: { _active_only?: boolean; _child_id: string }
@@ -3800,84 +3798,15 @@ export type Database = {
       }
       get_recent_diapers: {
         Args: { _child_id: string; _hours?: number }
-        Returns: {
-          child_id: string
-          color: string | null
-          consistency: string | null
-          created_at: string
-          diaper_type: string
-          flag_for_attention: boolean | null
-          id: string
-          logged_at: string
-          notes: string | null
-          parent_id: string
-          source: string
-        }[]
-        SetofOptions: {
-          from: "*"
-          to: "diaper_logs"
-          isOneToOne: false
-          isSetofReturn: true
-        }
+        Returns: Json
       }
       get_recent_feeds: {
         Args: { _child_id: string; _hours?: number }
-        Returns: {
-          active_side: string | null
-          amount_oz: number | null
-          amount_oz_left: number | null
-          amount_oz_right: number | null
-          child_id: string
-          created_at: string
-          duration_minutes: number | null
-          duration_minutes_left: number | null
-          duration_minutes_right: number | null
-          duration_seconds_left: number | null
-          duration_seconds_right: number | null
-          feeding_type: string
-          food_category: string | null
-          food_description: string | null
-          id: string
-          logged_at: string
-          notes: string | null
-          parent_id: string
-          reaction_description: string | null
-          reaction_noted: boolean | null
-          side: string | null
-          side_started_at: string | null
-          source: string
-        }[]
-        SetofOptions: {
-          from: "*"
-          to: "feeding_logs"
-          isOneToOne: false
-          isSetofReturn: true
-        }
+        Returns: Json
       }
       get_recent_sleep: {
         Args: { _child_id: string; _hours?: number }
-        Returns: {
-          child_id: string
-          created_at: string
-          duration_minutes: number | null
-          ended_at: string | null
-          id: string
-          notes: string | null
-          parent_id: string
-          paused_accumulated_seconds: number
-          paused_at: string | null
-          quality: string | null
-          sleep_type: string
-          source: string
-          started_at: string
-          updated_at: string
-        }[]
-        SetofOptions: {
-          from: "*"
-          to: "sleep_logs"
-          isOneToOne: false
-          isSetofReturn: true
-        }
+        Returns: Json
       }
       get_summary: {
         Args: { _child_id: string; _days?: number }
@@ -3885,59 +3814,13 @@ export type Database = {
       }
       get_vaccinations: {
         Args: { _child_id: string; _upcoming_only?: boolean }
-        Returns: {
-          child_id: string
-          created_at: string
-          date_administered: string | null
-          declined: boolean
-          id: string
-          lot_number: string | null
-          next_due_date: string | null
-          parent_id: string
-          provider_name: string | null
-          updated_at: string
-          vaccine_name: string
-        }[]
-        SetofOptions: {
-          from: "*"
-          to: "vaccinations"
-          isOneToOne: false
-          isSetofReturn: true
-        }
+        Returns: Json
       }
       has_partner_access: {
         Args: { _owner_id: string; _user_id: string }
         Returns: boolean
       }
-      list_accessible_children: {
-        Args: never
-        Returns: {
-          archived_at: string | null
-          birth_weight_oz: number | null
-          created_at: string
-          date_of_birth: string
-          discharge_weight_oz: number | null
-          due_date: string | null
-          gender: string | null
-          id: string
-          interests: string[]
-          is_expected: boolean
-          is_premature: boolean | null
-          name: string
-          next_appointment: string | null
-          parent_id: string
-          photo_url: string | null
-          retroactive_setup_completed_at: string | null
-          temperament: string | null
-          updated_at: string
-        }[]
-        SetofOptions: {
-          from: "*"
-          to: "children"
-          isOneToOne: false
-          isSetofReturn: true
-        }
-      }
+      list_accessible_children: { Args: never; Returns: Json }
       list_my_mcp_connections: {
         Args: never
         Returns: {
@@ -3953,6 +3836,8 @@ export type Database = {
         Args: { _invite_code: string }
         Returns: Json
       }
+      mcp_can_connect: { Args: never; Returns: boolean }
+      mcp_can_read_child: { Args: { _child_id: string }; Returns: boolean }
       owner_has_plus: { Args: { _owner_id: string }; Returns: boolean }
       partner_can_write: { Args: { _owner_id: string }; Returns: boolean }
       partner_seat_limit: { Args: { _owner_id: string }; Returns: number }
