@@ -195,6 +195,8 @@ export interface FeatureGuideEntry {
   route: string | null;
   /** Profile's daily tip. Null keeps the feature out of the rotation. */
   tip: string | null;
+  /** False hides it from /upgrade: not built yet, or listing it would imply a free-plan limit that doesn't exist. */
+  showOnUpgrade: boolean;
 }
 
 /** What each Flare+ feature is and where to find it: /upgrade's list and Profile's tip. */
@@ -204,7 +206,8 @@ export const FEATURE_GUIDE: Record<PremiumFeature, FeatureGuideEntry> = {
     description: "Your baby's next nap and feed, estimated from your own logs.",
     where: "Home",
     route: "/dashboard",
-    tip: "Tip: Nap & feed predictions are in the Sleep Coach and Feed Coach on Home",
+    tip: "Tip: Nap and feed predictions show in Sleep Coach and Feed Coach",
+    showOnUpgrade: true,
   },
   "cry-analysis": {
     icon: Ear,
@@ -212,6 +215,7 @@ export const FEATURE_GUIDE: Record<PremiumFeature, FeatureGuideEntry> = {
     where: "More → Cry insights",
     route: "/dashboard/cry-analyzer",
     tip: "Tip: Cry clues are under More → Cry insights",
+    showOnUpgrade: true,
   },
   "growth-analytics": {
     icon: LineChart,
@@ -219,6 +223,7 @@ export const FEATURE_GUIDE: Record<PremiumFeature, FeatureGuideEntry> = {
     where: "More → Growth",
     route: "/dashboard/growth",
     tip: "Tip: Growth percentiles are under More → Growth",
+    showOnUpgrade: true,
   },
   "multi-caregiver": {
     icon: Users,
@@ -226,6 +231,7 @@ export const FEATURE_GUIDE: Record<PremiumFeature, FeatureGuideEntry> = {
     where: "Profile → Partner Access",
     route: "/dashboard/profile",
     tip: "Tip: Invite a co-parent or sitter under Profile → Partner Access",
+    showOnUpgrade: true,
   },
   "expert-library": {
     icon: BookOpen,
@@ -233,6 +239,7 @@ export const FEATURE_GUIDE: Record<PremiumFeature, FeatureGuideEntry> = {
     where: null,
     route: null,
     tip: null,
+    showOnUpgrade: false,
   },
   "unlimited-history": {
     icon: History,
@@ -240,6 +247,7 @@ export const FEATURE_GUIDE: Record<PremiumFeature, FeatureGuideEntry> = {
     where: null,
     route: null,
     tip: null,
+    showOnUpgrade: false,
   },
   "exports": {
     icon: FileText,
@@ -247,13 +255,15 @@ export const FEATURE_GUIDE: Record<PremiumFeature, FeatureGuideEntry> = {
     where: "Profile → Custom Report",
     route: "/dashboard/profile",
     tip: "Tip: PDF reports for checkups are under Profile → Custom Report",
+    showOnUpgrade: true,
   },
   "speech-class": {
     icon: MessageCircle,
     description: "A guided 7-day plan built from your Word Journal, one small activity a day, from 9 months.",
     where: "Milestones",
     route: "/dashboard/milestones",
-    tip: "Tip: Speech Class is under Milestones, below the Word Journal",
+    tip: "Tip: Speech Class opens under Milestones from 9 months",
+    showOnUpgrade: true,
   },
   "visit-prep-ai": {
     icon: Stethoscope,
@@ -261,13 +271,15 @@ export const FEATURE_GUIDE: Record<PremiumFeature, FeatureGuideEntry> = {
     where: "The stethoscope at the top of any screen",
     route: null,
     tip: "Tip: Visit prep is the stethoscope button at the top of the screen",
+    showOnUpgrade: true,
   },
   "activity-library": {
     icon: ToyBrick,
     description: FEATURE_HOOK["activity-library"].sub,
     where: "Milestones → Activities",
-    route: "/dashboard/milestones",
+    route: "/dashboard/milestones?tab=activities",
     tip: "Tip: The Activity Library is under Milestones → Activities",
+    showOnUpgrade: true,
   },
   "baby-signs": SIGNS_PROGRAM_ENABLED
     ? {
@@ -276,6 +288,7 @@ export const FEATURE_GUIDE: Record<PremiumFeature, FeatureGuideEntry> = {
         where: "Milestones → Activities → Sign Language",
         route: "/dashboard/signs",
         tip: "Tip: Sign Language is under Milestones → Activities",
+        showOnUpgrade: true,
       }
     : {
         icon: Hand,
@@ -283,6 +296,7 @@ export const FEATURE_GUIDE: Record<PremiumFeature, FeatureGuideEntry> = {
         where: null,
         route: null,
         tip: null,
+        showOnUpgrade: true,
       },
   "meal-plan": {
     icon: Carrot,
@@ -290,6 +304,7 @@ export const FEATURE_GUIDE: Record<PremiumFeature, FeatureGuideEntry> = {
     where: "Food → Solids",
     route: SOLIDS_PATH,
     tip: "Tip: Weekly meal plans are under Food → Solids",
+    showOnUpgrade: true,
   },
   "gifting": {
     icon: Gift,
@@ -297,8 +312,14 @@ export const FEATURE_GUIDE: Record<PremiumFeature, FeatureGuideEntry> = {
     where: "More → Baby Future Fund",
     route: "/dashboard/financial",
     tip: "Tip: Your gift page is under More → Baby Future Fund",
+    showOnUpgrade: true,
   },
 };
+
+/** The features /upgrade lists, in PREMIUM_FEATURES order. */
+export const UPGRADE_FEATURES = (Object.keys(FEATURE_GUIDE) as PremiumFeature[]).filter(
+  (key) => FEATURE_GUIDE[key].showOnUpgrade,
+);
 
 const FEATURE_TIPS = (Object.keys(FEATURE_GUIDE) as PremiumFeature[])
   .map((key) => FEATURE_GUIDE[key].tip)

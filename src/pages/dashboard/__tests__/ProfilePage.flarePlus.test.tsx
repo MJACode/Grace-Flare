@@ -82,8 +82,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const ACTIVITY_TIP = "Tip: The Activity Library is under Milestones → Activities";
-const MEAL_PLAN_TIP = "Tip: Weekly meal plans are under Food → Solids";
+const tipText = () => flarePlusRow()?.querySelector("p.text-xs")?.textContent;
 
 describe("ProfilePage Flare+ row", () => {
   it("shows a free parent what Flare+ includes and links to /upgrade", () => {
@@ -119,18 +118,20 @@ describe("ProfilePage Flare+ row", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
 
     vi.setSystemTime(new Date(2026, 11, 10, 0, 5));
-    const { unmount } = renderPage();
-    expect(flarePlusRow()).toHaveTextContent(ACTIVITY_TIP);
-    unmount();
+    const first = renderPage();
+    const morning = tipText();
+    expect(morning).toMatch(/^Tip: /);
+    first.unmount();
 
     vi.setSystemTime(new Date(2026, 11, 10, 23, 55));
     const second = renderPage();
-    expect(flarePlusRow()).toHaveTextContent(ACTIVITY_TIP);
+    expect(tipText()).toBe(morning);
     second.unmount();
 
     vi.setSystemTime(new Date(2026, 11, 11, 9, 0));
     renderPage();
-    expect(flarePlusRow()).toHaveTextContent(MEAL_PLAN_TIP);
+    expect(tipText()).toMatch(/^Tip: /);
+    expect(tipText()).not.toBe(morning);
   });
 
   it("is hidden from a caregiver", () => {

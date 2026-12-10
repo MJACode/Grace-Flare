@@ -2,23 +2,25 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import Upgrade from "@/pages/Upgrade";
-import { FEATURE_GUIDE, PREMIUM_FEATURES, type PremiumFeature } from "@/hooks/usePremium";
+import { FEATURE_GUIDE, PREMIUM_FEATURES, UPGRADE_FEATURES } from "@/hooks/usePremium";
 
 const state = vi.hoisted(() => ({
   user: { id: "u-1" } as { id: string } | null,
   isPremium: true,
+  isLoading: false,
 }));
 
 vi.mock("@/hooks/usePremium", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/usePremium")>()),
-  usePremium: () => ({ isPremium: state.isPremium, isEarlyAccess: state.isPremium, isLoading: false }),
+  usePremium: () => ({ isPremium: state.isPremium, isEarlyAccess: state.isPremium, isLoading: state.isLoading }),
 }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: state.user }) }));
 
 const PROMISE =
   "If Flare+ ever costs money, we'll tell you at least 30 days ahead in the app and by email, and you'll decide then whether to keep it.";
-const FEATURE_KEYS = Object.keys(PREMIUM_FEATURES) as PremiumFeature[];
+const FEATURE_KEYS = UPGRADE_FEATURES;
+const HIDDEN = ["Guides library", "Unlimited log history"];
 
 function renderUpgrade() {
   return render(
@@ -37,6 +39,7 @@ function expectNoPurchaseCopy(container: HTMLElement) {
 beforeEach(() => {
   state.user = { id: "u-1" };
   state.isPremium = true;
+  state.isLoading = false;
 });
 
 describe("/upgrade during early access", () => {
@@ -46,7 +49,7 @@ describe("/upgrade during early access", () => {
     expect(screen.getByRole("button", { name: "Back to Grace Flare" })).toBeInTheDocument();
 
     const list = screen.getByRole("list");
-    expect(within(list).getAllByRole("listitem")).toHaveLength(13);
+    expect(within(list).getAllByRole("listitem")).toHaveLength(11);
     for (const key of FEATURE_KEYS) {
       expect(within(list).getByText(PREMIUM_FEATURES[key])).toBeInTheDocument();
     }
@@ -59,8 +62,29 @@ describe("/upgrade during early access", () => {
       expect(link).toHaveAttribute("href", FEATURE_GUIDE[key].route);
     }
 
+    for (const name of HIDDEN) expect(within(list).queryByText(name)).not.toBeInTheDocument();
+
     expect(container.textContent).toContain(PROMISE);
     expectNoPurchaseCopy(container);
+  });
+
+  it("links the Activity Library to the Activities tab", () => {
+    renderUpgrade();
+    expect(screen.getByRole("link", { name: /Activity Library/ })).toHaveAttribute(
+      "href",
+      "/dashboard/milestones?tab=activities",
+    );
+  });
+
+  it("holds the heading and list until a signed-in parent's plan loads", () => {
+    state.isPremium = false;
+    state.isLoading = true;
+    renderUpgrade();
+    expect(screen.queryByRole("heading")).not.toBeInTheDocument();
+    expect(screen.queryByRole("list")).not.toBeInTheDocument();
+    expect(screen.queryByText(/close and reopen/)).not.toBeInTheDocument();
+    expect(screen.getByTestId("upgrade-plan-loading")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Back to Grace Flare" })).toBeInTheDocument();
   });
 
   it("keeps the early-access copy and the full list for a parent whose plan hasn't loaded as Flare+", () => {
@@ -68,7 +92,7 @@ describe("/upgrade during early access", () => {
     const { container } = renderUpgrade();
     expect(screen.getByRole("heading", { name: "Flare+ is free during early access" })).toBeInTheDocument();
     expect(screen.getByText(/close and reopen Grace Flare/)).toBeInTheDocument();
-    expect(within(screen.getByRole("list")).getAllByRole("listitem")).toHaveLength(13);
+    expect(within(screen.getByRole("list")).getAllByRole("listitem")).toHaveLength(11);
     expect(container.textContent).toContain(PROMISE);
     expectNoPurchaseCopy(container);
   });
@@ -79,8 +103,9 @@ describe("/upgrade during early access", () => {
     const { container } = renderUpgrade();
     expect(screen.getByRole("heading", { name: "Flare+ is free during early access" })).toBeInTheDocument();
     const list = screen.getByRole("list");
-    expect(within(list).getAllByRole("listitem")).toHaveLength(13);
+    expect(within(list).getAllByRole("listitem")).toHaveLength(11);
     expect(within(list).queryAllByRole("link")).toHaveLength(0);
+    for (const name of HIDDEN) expect(within(list).queryByText(name)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
     expectNoPurchaseCopy(container);
   });
