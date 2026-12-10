@@ -4,12 +4,13 @@
 
 **Created**: 2026-12-10
 
-**Status**: Draft, pending founder approval
+**Status**: Draft. Founder decisions recorded 2026-12-10; Apple App Store check still open
 
 **Input**: Founder direction (2026-12-10): stop blurring Flare+ features for free parents ("bad UI experience")
 and instead show what they're missing. Then: "Maybe we can give new users who are free a free week of the Flare+
 experience … Maybe they can opt into it." Decisions taken the same day: **no card**, **offer it on day 3–5**,
-**spec it for launch**.
+**spec it for launch**, and **one free week per family, which only the primary parent can start**. Teasers on
+gated features take a free parent to the Flare+ page, which lists everything Flare+ includes.
 
 ## Context
 
@@ -111,10 +112,11 @@ and "Carry on free" leaves the parent on a working free app.
   deleted (Constitution IV).
 - **Partners invited above the free limit during the week**: they keep their access after the week ends, and no
   new partners can be added above the free limit. (Default; see Assumptions.)
-- **Partners and caregivers**: caregivers never see the offer, consistent with how the app never pitches Flare+
-  to them today. A partner who has their own account is a separate account and has their own one free week. Nap
-  and feed predictions already follow the family's plan, so during a primary parent's free week their partner
-  sees predictions too.
+- **Partners and caregivers**: only the primary parent (the person who owns the children) can start the
+  family's free week. Partners and caregivers never see the offer and can't start it. During the week, partners get
+  exactly what they would get if the primary parent were paying for Flare+. Today that means nap and feed
+  predictions, which already follow the family's plan. A partner who is also the primary parent of a different
+  family can start that family's week.
 - **Already paying, or had early access**: neither is offered a free week. Early-access accounts already had
   Flare+ for months.
 - **Trial running when the parent buys Flare+**: the paid plan starts immediately. The trial ends, and they keep
@@ -132,8 +134,9 @@ and "Carry on free" leaves the parent on a working free app.
 
 **Eligibility and offer**
 
-- **FR-001**: A parent MUST be eligible only if they are a primary parent (not a caregiver), are on the free
-  tier, have never had a free week, have never paid for Flare+, and did not have early-access Flare+.
+- **FR-001**: Only the primary parent of a family (the person who owns the children, not a partner or caregiver)
+  MUST be able to see the offer or start the free week. They are eligible only if they are on the free tier, their
+  family has never had a free week, they have never paid for Flare+, and they did not have early-access Flare+.
 - **FR-002**: The app MUST show the free-week offer automatically once, when an eligible parent has logged on at
   least 3 different calendar days and is at least 3 days past signup.
 - **FR-003**: The offer MUST be dismissible with one tap and MUST NOT reappear on its own after being dismissed.
@@ -157,9 +160,8 @@ and "Carry on free" leaves the parent on a working free app.
 - **FR-010**: The first time the parent opens the app after the week ends, the app MUST show a one-time recap of
   the Flare+ features they used, with "Keep Flare+" and "Carry on free" given equal weight.
 - **FR-011**: Content created during the week MUST stay viewable after it ends.
-- **FR-012**: A parent MUST be able to have at most one free week [NEEDS CLARIFICATION: one free week per account
-  (each partner's account gets its own), or one per family (a partner's account can't start a second week for
-  the same children)?].
+- **FR-012**: Each family MUST get at most one free week, ever. Partners in the family can't start a second one.
+  During the week, partners get what they would get if the primary parent paid for Flare+.
 - **FR-013**: Access to Flare+ during the week MUST be granted and ended by the server, so that switching devices,
   reinstalling or changing the phone's clock cannot extend it (Constitution VII).
 
@@ -168,18 +170,19 @@ and "Carry on free" leaves the parent on a working free app.
 - **FR-014**: The card-required, auto-renewing 7-day trial in the dormant paywall MUST be removed, along with its
   "Try free for 7 days" wording, so the product has one trial.
 - **FR-015**: Flare+ features MUST NOT be shown blurred to free parents. They see a teaser card that names the
-  feature and links to the Flare+ page (tracked as a separate change; see Dependencies).
+  feature and takes them to the Flare+ page, which lists everything Flare+ includes and where they can subscribe
+  (shipping now, ahead of launch; see Dependencies).
 
 **Legal**
 
-- **FR-016**: Terms MUST describe the free week (no payment needed, no auto-renewal, one per account or family per
-  FR-012), and `docs/legal-review-log.md` MUST get an entry, in the same PR that turns the feature on
+- **FR-016**: Terms MUST describe the free week (no payment needed, no auto-renewal, one per family, started by
+  the primary parent), and `docs/legal-review-log.md` MUST get an entry, in the same PR that turns the feature on
   (Constitution II).
 
 ### Key Entities
 
-- **Free week**: belongs to one parent account. Records when it started, when it ends, and how it ended
-  (expired, or converted to paid). At most one per account (or family, per FR-012).
+- **Free week**: belongs to one family and is started by its primary parent. Records when it started, when it
+  ends, and how it ended (expired, or converted to paid). At most one per family.
 - **Offer state**: whether the automatic offer has been shown and whether it was dismissed, so it shows once.
 - **Usage summary**: a count of each Flare+ feature used during the week, for the recap. Counts only, no new
   child data.
@@ -212,8 +215,8 @@ Targets are proposals for the founder to confirm at launch.
 
 ## Dependencies & Risks
 
-- **Teaser cards instead of blur** (FR-015) and the **Flare+ row in Profile** (FR-004, FR-007) are separate,
-  smaller changes. They can ship now, before launch.
+- **Teaser cards instead of blur** (FR-015) and the **Flare+ row in Profile** (FR-004, FR-007) ship now, before
+  launch, in the same PR as this spec.
 - **Apple App Store rules (open risk, unverified).** We ship on iOS. Apple may treat free access to paid features
   that isn't granted through its in-app purchase system as a problem. This MUST be checked before the plan is
   written. If Apple requires it, the fallback is Apple's own free-trial offer, which needs an Apple ID purchase

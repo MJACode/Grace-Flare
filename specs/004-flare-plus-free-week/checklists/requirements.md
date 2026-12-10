@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain — FR-012 (one free week per account or per family) is with the founder
+- [x] No [NEEDS CLARIFICATION] markers remain (FR-012 resolved 2026-12-10: one per family, primary parent starts it)
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -33,5 +33,5 @@
 
 - FR-013 says access is granted and ended "by the server". That's the requirement that a phone can't extend its own
   trial (Constitution VII), not a technology choice.
-- Before `/speckit-plan`: resolve FR-012, and check Apple's App Store rules on free access granted outside in-app
+- Before `/speckit-plan`: check Apple's App Store rules on free access granted outside in-app
   purchase (Dependencies & Risks). The answer may change FR-005.
