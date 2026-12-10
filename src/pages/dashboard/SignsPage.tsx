@@ -115,7 +115,6 @@ export default function SignsPage() {
       {SIGNS_PROGRAM_ENABLED ? (
         <PremiumGate
           feature="baby-signs"
-          variant="replace"
           description="The full ASL-based program — 20 signs in 5 stages, with per-sign progress tracking for your baby."
         >
           <SignsProgram activeChild={activeChild} ageMonths={ageMonths} />

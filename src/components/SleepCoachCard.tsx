@@ -283,14 +283,15 @@ function SleepCoachCardInner({ activeChild, variant = "card" }: SleepCoachCardPr
   }
 
   const wakeWindow = data?.wakeWindow ?? null;
-  if (!quotesPrediction || !pred || !wakeWindow || !activeChild) return shell;
+  // A free account sees the Flare+ teaser where the time would be, so there is
+  // no time for "Why this time?" to explain, and the sheet quotes the window.
+  if (!quotesPrediction || !hasPredictions || !pred || !wakeWindow || !activeChild) return shell;
 
   const hasSavedPlan = data?.hasSavedPlan ?? false;
-  // The explanation sits outside the PremiumGate blur: the prediction is
-  // Flare+, but how the number is built is for everyone. The suggestion card
-  // gates itself. This branch only renders for a nap prediction — while the
-  // baby is asleep the card returned the wake prediction above, with no
-  // "Why this time?", because the sheet explains wake windows, not wakes.
+  // The suggestion card gates itself. This branch only renders for a nap
+  // prediction — while the baby is asleep the card returned the wake
+  // prediction above, with no "Why this time?", because the sheet explains
+  // wake windows, not wakes.
   return (
     <div className="space-y-1">
       {shell}
@@ -332,7 +333,7 @@ function CoachShell({
   // The gate wraps the prediction and nothing else. On the Sleep tab the timer
   // is a sibling of this strip, so a free account can still start a sleep.
   return (
-    <PremiumGate feature="predictions" variant="blur">
+    <PremiumGate feature="predictions">
       <div className="rounded-xl border border-sleep/20 bg-sleep/10 p-3">
         <div className="flex items-center gap-2 mb-1.5">
           <Sparkles className="w-3.5 h-3.5 text-sleep" />
@@ -414,9 +415,8 @@ function PredictionBlock({
   children?: ReactNode;
 }) {
   return (
-    <PremiumGate feature="predictions" variant="blur">
-      {/* Room for the blur overlay's badge, label and CTA — see FeedCoachCard. */}
-      <div className="flex min-h-[120px] flex-col justify-center rounded-xl border border-sleep/20 bg-card p-4">
+    <PremiumGate feature="predictions">
+      <div className="rounded-xl border border-sleep/20 bg-card p-4">
         <div className="flex items-center gap-2">
           <Sparkles className="w-4 h-4 text-sleep shrink-0" />
           <p className="text-base font-bold leading-snug">{title}</p>

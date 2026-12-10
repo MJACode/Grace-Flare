@@ -13,7 +13,6 @@ vi.mock("@/hooks/usePremium", () => ({
   PREMIUM_FEATURES: { predictions: "Predictions" },
 }));
 vi.mock("@/hooks/useChildren", () => ({ useChildren: () => ({ activeChild: { id: "child-1" } }) }));
-vi.mock("@/components/UpgradeSheet", () => ({ UpgradeSheet: () => null }));
 vi.mock("@/hooks/useSleepPlan", () => ({
   useWakeWindowDecision: () => ({ mutate: vi.fn(), isPending: false }),
 }));

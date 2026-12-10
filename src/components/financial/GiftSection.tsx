@@ -84,7 +84,6 @@ export function GiftSection({ child }: GiftSectionProps) {
         <h2 className="font-display font-bold text-lg">Gifts for {firstName}</h2>
         <PremiumGate
           feature="gifting"
-          variant="replace"
           description={`Share one link with family. They leave a message or a short video and see how to give to ${firstName}'s future, and you keep track of every gift.`}
         >
           <p className="text-sm text-muted-foreground">

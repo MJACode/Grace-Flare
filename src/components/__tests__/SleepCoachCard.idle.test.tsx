@@ -190,6 +190,24 @@ describe("SleepCoachCard Flare+ boundary", () => {
     expect(gated).not.toContainElement(screen.getByText("Awake for 1h 20m"));
   });
 
+  // A free account sees a teaser where the time would be, so there is no time
+  // for "Why this time?" to explain.
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])("offers Why this time? only with predictions (premium=%s)", (premium, count) => {
+    state.premium = premium;
+    state.coach = {
+      ...coachData({ logs: [endedNap(-100)], windowStartOffsetMin: -5 }),
+      wakeWindow: { suggestion: null },
+    };
+    for (const variant of ["card", "strip"] as const) {
+      const { unmount } = render(<SleepCoachCard activeChild={child} variant={variant} />);
+      expect(screen.queryAllByRole("button", { name: "Why this time?" })).toHaveLength(count);
+      unmount();
+    }
+  });
+
   // An auto-opening list would announce the window to a free account, so
   // without predictions it follows awake time against the age minimum (75 min
   // at 4 months), never the prediction.

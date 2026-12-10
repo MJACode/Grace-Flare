@@ -1,14 +1,16 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 import { PremiumGate } from "@/components/PremiumGate";
-import { FLARE_PLUS_CTA, type PremiumFeature } from "@/hooks/usePremium";
+import { FEATURE_HOOK, FLARE_PLUS_CTA, PREMIUM_FEATURES, type PremiumFeature } from "@/hooks/usePremium";
 
 const state = vi.hoisted(() => ({
   isPremium: false,
   role: "caregiver" as string,
   caregiverCoach: true,
   rpc: vi.fn(),
+  planPending: false,
 }));
 
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "caregiver-1" } }) }));
@@ -16,15 +18,19 @@ vi.mock("@/hooks/useChildren", () => ({ useChildren: () => ({ activeChild: { id:
 vi.mock("@/hooks/useCurrentRole", () => ({
   useCurrentRoleQuery: () => ({ role: state.role, isResolved: true, caregiverCoach: state.caregiverCoach }),
 }));
-vi.mock("@/components/UpgradeSheet", () => ({ UpgradeSheet: () => null }));
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
     from: () => {
       const self: Record<string, unknown> = {
-        maybeSingle: async () => ({
-          data: state.isPremium ? { tier: "plus", status: "active", current_period_end: null, trial_ends_at: null } : null,
-          error: null,
-        }),
+        maybeSingle: () =>
+          state.planPending
+            ? new Promise(() => {})
+            : Promise.resolve({
+                data: state.isPremium
+                  ? { tier: "plus", status: "active", current_period_end: null, trial_ends_at: null }
+                  : null,
+                error: null,
+              }),
       };
       self.select = () => self;
       self.eq = () => self;
@@ -34,13 +40,23 @@ vi.mock("@/integrations/supabase/client", () => ({
   },
 }));
 
-function renderGate(feature: PremiumFeature) {
+function renderGate(feature: PremiumFeature, props: { description?: string } = {}) {
   const client = new QueryClient();
   return render(
     <QueryClientProvider client={client}>
-      <PremiumGate feature={feature} variant="blur">
-        <p>Gated content</p>
-      </PremiumGate>
+      <MemoryRouter>
+        <Routes>
+          <Route
+            path="/"
+            element={
+              <PremiumGate feature={feature} {...props}>
+                <p>Gated content</p>
+              </PremiumGate>
+            }
+          />
+          <Route path="/upgrade" element={<p>Upgrade page</p>} />
+        </Routes>
+      </MemoryRouter>
     </QueryClientProvider>,
   );
 }
@@ -50,6 +66,58 @@ beforeEach(() => {
   state.role = "caregiver";
   state.caregiverCoach = true;
   state.rpc.mockReset();
+  state.planPending = false;
+});
+
+describe("PremiumGate free-tier teaser", () => {
+  beforeEach(() => {
+    state.role = "owner";
+    state.rpc.mockResolvedValue({ data: false, error: null });
+  });
+
+  it("shows a free parent the teaser card, never the gated content", async () => {
+    renderGate("predictions");
+    const teaser = await screen.findByRole("link", { name: new RegExp(FLARE_PLUS_CTA) });
+    expect(teaser).toHaveTextContent(PREMIUM_FEATURES.predictions);
+    expect(teaser).toHaveTextContent(FEATURE_HOOK.predictions.sub);
+    expect(screen.queryByText("Gated content")).not.toBeInTheDocument();
+  });
+
+  it("takes the parent to /upgrade when they tap the teaser", async () => {
+    renderGate("cry-analysis");
+    fireEvent.click(await screen.findByRole("link", { name: new RegExp(FLARE_PLUS_CTA) }));
+    expect(await screen.findByText("Upgrade page")).toBeInTheDocument();
+  });
+
+  it("lets a description override the default teaser copy", async () => {
+    renderGate("baby-signs", { description: "Custom pitch." });
+    const teaser = await screen.findByRole("link", { name: new RegExp(FLARE_PLUS_CTA) });
+    expect(teaser).toHaveTextContent("Custom pitch.");
+    expect(teaser).not.toHaveTextContent(FEATURE_HOOK["baby-signs"].sub);
+  });
+
+  it("renders nothing while the plan is loading", async () => {
+    state.planPending = true;
+    renderGate("predictions");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText("Gated content")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it("shows the content, with no teaser, to a Flare+ parent", async () => {
+    state.isPremium = true;
+    renderGate("predictions");
+    expect(await screen.findByText("Gated content")).toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it("never pitches Flare+ to a free caregiver", async () => {
+    state.role = "caregiver";
+    renderGate("exports");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    expect(screen.queryByText("Gated content")).not.toBeInTheDocument();
+  });
 });
 
 describe("PremiumGate family plan inheritance", () => {

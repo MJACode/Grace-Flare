@@ -22,7 +22,7 @@
  * leaves the band the two jobs the cards genuinely cannot do: predicting past
  * their ~60-minute horizon, and arbitrating nap-vs-feed so a parent isn't
  * left comparing two panels. Without the split, the band and a card print the
- * same instant one scroll apart in two separate blurred panels — a repetitive
+ * same instant one scroll apart in two separate Flare+ teasers — a repetitive
  * paywall rather than a valuable one.
  */
 
