@@ -13,6 +13,7 @@ import { ThemeProvider } from "@/hooks/useTheme";
 import Auth from "./pages/Auth";
 import ResetPassword from "./pages/ResetPassword";
 import AcceptInvite from "./pages/AcceptInvite";
+import GiftPage from "./pages/GiftPage";
 import DashboardLayout from "./components/DashboardLayout";
 import Dashboard from "./pages/Dashboard";
 import { DeepLinkHandler } from "./components/DeepLinkHandler";
@@ -105,6 +106,8 @@ const App = () => (
               <Route path="/auth" element={<Auth />} />
               <Route path="/reset-password" element={<ResetPassword />} />
               <Route path="/invite/:code" element={<AcceptInvite />} />
+              {/* Baby Future Fund: logged-out page relatives open from a parent's link. */}
+              <Route path="/gift/:token" element={<GiftPage />} />
               <Route path="/upgrade" element={<Upgrade />} />
               <Route path="/dashboard" element={<DashboardLayout />}>
                 <Route index element={<Dashboard />} />

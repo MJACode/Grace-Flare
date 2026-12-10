@@ -3779,3 +3779,38 @@ Founder confirmed Connect to Claude is not in service yet. Verified read-only on
 11. PR 3: re-run this materiality call against the live page (counsel question 1). If counsel says material, send the 30-day notice before the flag flips.
 12. Ops: write a short runbook for a giver's removal request (Privacy § 9): find the gift by page and giver name, remove the video through the Storage API, then the row, and tell the family. P2.
 13. Counsel questions: (1) Is a parent-created, link-only public page showing a parent-chosen display name (default: child's first name) a material change in "disclosure" practices under 16 CFR § 312.5(a)(1) for already-consented parents? (2) Is a submit-button assent line enough to bind non-user givers to Terms § 7, and is the giver licence in § 7 sufficient for storing their video? (3) Any money-transmitter or state gift-solicitation exposure from showing 529 / Venmo / PayPal handles, given Grace Flare never touches funds?
+
+## 2026-12-10 — Baby Future Fund, PR 3: public gift page goes live
+
+**Reviewer:** in-house (Claude pre-review, not legal advice; founder sign-off at merge). **Risk level:** Medium. This turns on the opt-in public page. No migration, no edge-function change, no new subprocessor, no change to Privacy or Terms text.
+
+**What changed.**
+1. **`/gift/:token`** (`src/pages/GiftPage.tsx`, `src/lib/giftPageApi.ts`), logged out. It shows the display name, the parent's note and the ways to give, plus a form: giver name (required), email (optional, "Only the parents see this. We never email you."), amount (optional), occasion, message (≤1,000 characters), and an optional video. Unknown, off and lapsed pages show the same "This gift page isn't open". Errors are plain: rate limited, closed, network, server. If the video doesn't make it, the note is kept and the giver is told. If the upload itself failed they can retry; if the upload landed but confirming it failed, the retry only confirms. If the server couldn't take the video, or the page closed meanwhile, they're told to send it to the parents another way.
+2. **Giver assent (follow-up 9, R7).** There is a required checkbox right above the submit button: "I'm 18 or older. By sending, I agree to the Terms and Privacy Policy." with links. Nothing is sent until it's ticked (clickwrap).
+3. **60-second video (follow-up 10).** `VideoRecorder` stops recording at 60 seconds. A chosen file is refused if it's over 60 seconds, over 100 MB, or not MP4/MOV/WebM, or if the browser can't read its length within 5 seconds. "Choose a video" opens the photo library, not the phone's camera app, which has no 60-second stop. The camera app is used only on browsers that can't record in the page, and the file is checked the same way afterwards. Send is held while the camera is open or recording. The server checks only type and size, so the 60-second promise rests on the client. A modified client could send a longer video up to 100 MB. That's acceptable for now: the parent can delete any gift, and the giver is the only party who'd bypass it.
+4. **No indexing, no leaks.** `vercel.json` sends `X-Robots-Tag: noindex, nofollow`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store` on `/gift/*`, and the page adds the matching meta tags. Venmo and PayPal links use `rel="noopener noreferrer"`, so the token never travels in a Referer header. There are no analytics, tracking or sponsor scripts in the app or on this route. The app-wide Google Fonts stylesheet (`index.html`) does load here, so Google sees the visit, but `no-referrer` keeps the link token from being sent. Self-hosting the fonts would remove that request (follow-up 5).
+5. **Display name starts blank (FR-024).** `GiftPageSheet` no longer pre-fills the child's first name. The parent types what relatives see, under the hint "Anyone with the link sees this. A first name or nickname is enough."
+6. **`GIFT_PAGES_LIVE` flipped to true** (follow-up 8). Parents with Flare+ can now create, share, turn off and rotate a gift page.
+7. **Hardening.** `isOccasion` now checks own keys only, so `?for=constructor` can't pass.
+
+**§ 5 re-check against the live page (follow-up 8).** Privacy § 5 says anyone with the link sees the display name, note and ways to give (including any Venmo or PayPal.me name), can leave a gift, and can't see the child's records or other gifts. The live page matches: the public response holds only those three fields, and gifts are write-only from the page. Privacy § 2 (giver fields, a video up to 60 seconds, the 7-day IP-derived code, adults only, no marketing, Grace Flare never handles money) matches the form and its copy. Terms § 4 (no payment processing) is restated on the page as "Grace Flare never handles the money".
+
+**Materiality (follow-up 11).** The PR 2 entry called the gift page non-material because of (b): the page exists only if the parent creates it and hands out the link. It flagged one risk, that the display name defaulted to the child's first name. That default is gone. The name is blank and typed by the parent at setup, next to the line saying anyone with the link sees it. In-house view: **non-material**, so no 30-day notice and no re-acknowledgement. Counsel question 1 from the PR 2 entry still stands as a confirmation, not a blocker.
+
+| # | Item | Risk | Resolution |
+|---|---|---|---|
+| R1 | Givers bound to Terms without assent (PR 2 R7) | Medium | Fixed: required 18+ and Terms checkbox before send |
+| R2 | 60-second promise not enforced | Medium | Fixed on the client; server checks size only (noted above) |
+| R3 | Page could be indexed, or the token leaked through Referer | Medium | `noindex` header and meta tag, `no-referrer`, `noreferrer` links |
+| R4 | Display name defaulted to the child's first name | Medium (COPPA disclosure) | Fixed: blank by default (FR-024) |
+| R5 | No process for a giver's removal request (PR 2 follow-up 12) | Low | `docs/runbook-gift-removal.md` |
+
+**Code refs:** `src/pages/GiftPage.tsx`, `src/components/gift/VideoRecorder.tsx`, `src/lib/giftVideoFile.ts`, `src/lib/giftPageApi.ts`, `src/lib/gifts.ts` (`GIFT_PAGES_LIVE`, `isOccasion`), `src/components/financial/GiftPageSheet.tsx`, `src/App.tsx`, `vercel.json`; tests `src/pages/__tests__/GiftPage.test.tsx`, `src/lib/__tests__/giftPageApi.test.ts`, `src/lib/__tests__/giftVideoFile.test.ts`; runbook `docs/runbook-gift-removal.md`. PR #TBD.
+
+**Follow-ups:**
+1. Founder, before or right after merge: (a) Check the global Storage upload limit in the Supabase dashboard is at least 100 MB (PR 2 follow-up 4). (b) Confirm the client-IP header on live with one real submission (PR 2 follow-up 5). P1.
+2. Sweep abandoned `pending` uploads (PR 2 follow-up 7). Still open. P2.
+3. Optional: a server-side duration check (for example, reading MP4 or WebM headers in `finalize`) if abuse appears. P3.
+4. Counsel questions 1–3 from the PR 2 entry stand.
+5. Self-host the Nunito and Quicksand fonts so no third party is contacted from `/gift/*`. P3.
+6. Idempotent submit: if a submit reaches the server but the reply is lost, sending again creates a second gift. Add a client-generated key that the server dedupes on. P3; the parent can delete a duplicate.
