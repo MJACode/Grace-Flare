@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CITIZEN_SSN_ANSWERS,
+  clearLocalCitizenSsn,
   FINDER_GOALS,
   TRUMP_BIRTH_END,
   TRUMP_BIRTH_START,
@@ -238,5 +239,18 @@ describe("citizenship answer on this device", () => {
       throw new Error("QuotaExceededError");
     });
     expect(() => writeLocalCitizenSsn("c1", "yes")).not.toThrow();
+  });
+});
+
+describe("clearLocalCitizenSsn", () => {
+  it("removes every child's answer and leaves other keys", () => {
+    writeLocalCitizenSsn("c1", "yes");
+    writeLocalCitizenSsn("c2", "no");
+    localStorage.setItem("other.key", "keep");
+    clearLocalCitizenSsn();
+    expect(readLocalCitizenSsn("c1")).toBe("not_sure");
+    expect(readLocalCitizenSsn("c2")).toBe("not_sure");
+    expect(localStorage.getItem("other.key")).toBe("keep");
+    localStorage.removeItem("other.key");
   });
 });

@@ -42,6 +42,20 @@ export function writeLocalCitizenSsn(childId: string, value: CitizenSsn): void {
   }
 }
 
+/** Removes every child's citizenship answer from this device (sign-out, account deletion). */
+export function clearLocalCitizenSsn(): void {
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k?.startsWith("gf.finder.citizenSsn.")) keys.push(k);
+    }
+    keys.forEach((k) => localStorage.removeItem(k));
+  } catch {
+    // Storage unavailable: nothing was saved.
+  }
+}
+
 /** How many of the top "to look into" accounts get the full recommendation block. */
 export const MAX_RECOMMENDATIONS = 2;
 
