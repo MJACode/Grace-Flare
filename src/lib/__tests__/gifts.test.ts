@@ -35,13 +35,29 @@ describe("summarizeGifts", () => {
         gift({ id: "b", amount_cents: 2550, received: true, moved: true }),
         gift({ id: "c", amount_cents: 10000, received: true, created_at: "2025-12-25T12:00:00Z" }),
         gift({ id: "d", amount_cents: null, received: true }),
-        gift({ id: "e", amount_cents: 99900, received: false }),
+        gift({ id: "e", source: "page", amount_cents: 99900, received: false }),
       ],
       now,
     );
     expect(s.year).toBe(2026);
     expect(s.yearTotalCents).toBe(7550);
     expect(s.unmovedCents).toBe(15000);
+    expect(s.pendingCents).toBe(99900);
+  });
+
+  it("sums gifts waiting to be confirmed, only for gifts from the gift page", () => {
+    const s = summarizeGifts(
+      [
+        gift({ id: "a", source: "page", amount_cents: 5000 }),
+        gift({ id: "b", source: "manual", amount_cents: 2550 }),
+        gift({ id: "c", source: "page", amount_cents: null }),
+        gift({ id: "d", source: "page", amount_cents: 10000, received: true }),
+        gift({ id: "m", source: "page", amount_cents: 4000, moved: true }),
+      ],
+      now,
+    );
+    expect(s.pendingCents).toBe(5000);
+    expect(s.yearTotalCents).toBe(10000);
   });
 
   it("counts only unopened page gifts as new", () => {
@@ -58,7 +74,7 @@ describe("summarizeGifts", () => {
   });
 
   it("is all zeros with no gifts", () => {
-    expect(summarizeGifts([], now)).toEqual({ yearTotalCents: 0, unmovedCents: 0, newCount: 0, year: 2026 });
+    expect(summarizeGifts([], now)).toEqual({ yearTotalCents: 0, unmovedCents: 0, pendingCents: 0, newCount: 0, year: 2026 });
   });
 });
 

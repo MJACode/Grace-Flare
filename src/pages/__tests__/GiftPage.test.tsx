@@ -24,6 +24,7 @@ vi.mock("@/lib/giftPageApi", async (orig) => {
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
 
 const TOKEN = "b".repeat(43);
+const SUBMIT = "I sent it · Send my note";
 const OPEN = {
   kind: "open",
   page: {
@@ -64,12 +65,54 @@ it("shows the page name, note and ways to give, and marks the page noindex", asy
   expect(screen.getByText("Thank you for thinking of her!")).toBeInTheDocument();
   expect(screen.getByText("ABCD-1234")).toBeInTheDocument();
   expect(screen.getByText("@rosie-fund")).toBeInTheDocument();
-  const venmo = screen.getByRole("link", { name: /open/i });
-  expect(venmo).toHaveAttribute("href", "https://venmo.com/u/rosie-fund");
+  const venmo = screen.getByRole("link", { name: "Open Venmo" });
+  expect(venmo).toHaveAttribute("href", "https://venmo.com/rosie-fund?txn=pay&note=Gift%20for%20Rosie");
+  expect(venmo).toHaveAttribute("target", "_blank");
   expect(venmo).toHaveAttribute("rel", "noopener noreferrer");
   expect(document.head.querySelector('meta[name="robots"]')).toHaveAttribute("content", "noindex, nofollow");
   expect(document.head.querySelector('meta[name="referrer"]')).toHaveAttribute("content", "no-referrer");
   expect(api.load).toHaveBeenCalledWith(TOKEN);
+});
+
+it("asks for the amount first, then how to send it, then the note", async () => {
+  renderAt(`/gift/${TOKEN}`);
+  const headings = (await screen.findAllByRole("heading", { level: 2 })).map((h) => h.textContent);
+  expect(headings).toEqual(["How much would you like to give?", "Send it", "Tell the family"]);
+  expect(screen.getByText("The family confirms when it arrives.")).toBeInTheDocument();
+  expect(screen.getByText(/Grace Flare never handles the money/)).toBeInTheDocument();
+});
+
+it("fills the amount and occasion note into the Venmo link and shows the 529 amount", async () => {
+  renderAt(`/gift/${TOKEN}`);
+  fireEvent.click(await screen.findByRole("button", { name: "$50" }));
+  fireEvent.click(screen.getByRole("button", { name: "Birthday" }));
+  const venmo = screen.getByRole("link", { name: "Pay $50 with Venmo" });
+  const href = venmo.getAttribute("href")!;
+  expect(href).toContain("amount=50");
+  expect(href).toContain("note=Birthday%20gift%20for%20Rosie");
+  expect(venmo).toHaveAttribute("rel", "noopener noreferrer");
+  expect(screen.getByText("Amount: $50")).toBeInTheDocument();
+
+  fireEvent.change(screen.getByLabelText("Other amount"), { target: { value: "25.50" } });
+  expect(screen.getByRole("link", { name: "Pay $25.50 with Venmo" }).getAttribute("href")).toContain("amount=25.50");
+});
+
+it("fills the PayPal amount and says the note isn't carried over", async () => {
+  api.load.mockResolvedValue({
+    kind: "open",
+    page: { display_name: "Rosie", note: null, ways: [{ type: "paypal", value: "RosieFund", label: null }] },
+  });
+  renderAt(`/gift/${TOKEN}?for=holiday`);
+  fireEvent.click(await screen.findByRole("button", { name: "$100" }));
+  expect(screen.getByRole("link", { name: "Pay $100 with PayPal" })).toHaveAttribute("href", "https://paypal.me/RosieFund/100");
+  expect(screen.getByText(/PayPal won't fill in a note/)).toHaveTextContent("Holiday gift for Rosie");
+});
+
+it("says Send my note when the page only asks family to check with the parents", async () => {
+  api.load.mockResolvedValue({ kind: "open", page: { display_name: "Rosie", note: null, ways: [{ type: "ask" }] } });
+  renderAt(`/gift/${TOKEN}`);
+  expect(await screen.findByRole("button", { name: "Send my note" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: SUBMIT })).toBeNull();
 });
 
 it("pre-selects the occasion from ?for= and ignores unknown values", async () => {
@@ -85,7 +128,7 @@ it("pre-selects the occasion from ?for= and ignores unknown values", async () =>
 
 it("requires a name and the 18+ confirmation before sending", async () => {
   renderAt(`/gift/${TOKEN}`);
-  fireEvent.click(await screen.findByRole("button", { name: "Send my note" }));
+  fireEvent.click(await screen.findByRole("button", { name: SUBMIT }));
   expect(await screen.findByText(/Add your name/)).toBeInTheDocument();
   expect(screen.getByText(/confirm you're 18 or older/)).toBeInTheDocument();
   expect(api.submit).not.toHaveBeenCalled();
@@ -95,9 +138,9 @@ it("refuses a bad email and amount without calling the server", async () => {
   renderAt(`/gift/${TOKEN}`);
   fireEvent.change(await screen.findByLabelText("Your name"), { target: { value: "Nana" } });
   fireEvent.change(screen.getByLabelText("Your email (optional)"), { target: { value: "nana@" } });
-  fireEvent.change(screen.getByLabelText(/How much are you giving/), { target: { value: "12.345" } });
+  fireEvent.change(screen.getByLabelText("Other amount"), { target: { value: "12.345" } });
   fireEvent.click(screen.getByRole("checkbox"));
-  fireEvent.click(screen.getByRole("button", { name: "Send my note" }));
+  fireEvent.click(screen.getByRole("button", { name: SUBMIT }));
   expect(await screen.findByText("That email doesn't look right.")).toBeInTheDocument();
   expect(screen.getByText(/Enter an amount like/)).toBeInTheDocument();
   expect(api.submit).not.toHaveBeenCalled();
@@ -110,8 +153,10 @@ it("sends the note and shows the thank-you", async () => {
   fireEvent.click(screen.getByRole("button", { name: "$50" }));
   fireEvent.change(screen.getByLabelText("Message (optional)"), { target: { value: "Love you!" } });
   fireEvent.click(screen.getByRole("checkbox"));
-  fireEvent.click(screen.getByRole("button", { name: "Send my note" }));
+  fireEvent.click(screen.getByRole("button", { name: SUBMIT }));
   expect(await screen.findByRole("heading", { name: "Thank you!" })).toBeInTheDocument();
+  expect(screen.getByText("Rosie's family will see your note and confirm your gift when it arrives.")).toBeInTheDocument();
+  expect(screen.queryByText(/received/i)).not.toBeInTheDocument();
   expect(api.submit).toHaveBeenCalledWith(TOKEN, {
     giver_name: "Nana Jo",
     giver_email: null,
@@ -127,7 +172,7 @@ it("says plainly when the page is rate limited", async () => {
   renderAt(`/gift/${TOKEN}`);
   fireEvent.change(await screen.findByLabelText("Your name"), { target: { value: "Nana" } });
   fireEvent.click(screen.getByRole("checkbox"));
-  fireEvent.click(screen.getByRole("button", { name: "Send my note" }));
+  fireEvent.click(screen.getByRole("button", { name: SUBMIT }));
   expect(await screen.findByRole("alert")).toHaveTextContent(/try again later/);
 });
 
@@ -136,7 +181,7 @@ it("switches to the closed state if the page closes before sending", async () =>
   renderAt(`/gift/${TOKEN}`);
   fireEvent.change(await screen.findByLabelText("Your name"), { target: { value: "Nana" } });
   fireEvent.click(screen.getByRole("checkbox"));
-  fireEvent.click(screen.getByRole("button", { name: "Send my note" }));
+  fireEvent.click(screen.getByRole("button", { name: SUBMIT }));
   expect(await screen.findByRole("heading", { name: "This gift page isn't open" })).toBeInTheDocument();
 });
 
@@ -175,7 +220,7 @@ async function fillAndPickVideo() {
   expect(await screen.findByRole("button", { name: /Redo/ })).toBeInTheDocument();
   spy.mockRestore();
   fireEvent.click(screen.getByRole("checkbox"));
-  fireEvent.click(screen.getByRole("button", { name: "Send my note" }));
+  fireEvent.click(screen.getByRole("button", { name: SUBMIT }));
 }
 
 describe("video upload", () => {

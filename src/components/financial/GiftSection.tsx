@@ -106,11 +106,12 @@ export function GiftSection({ child }: GiftSectionProps) {
       <div className="flex items-end justify-between gap-3">
         <div>
           <h2 className="font-display font-bold text-lg">Gifts for {firstName}</h2>
-          {(summary.yearTotalCents > 0 || summary.newCount > 0) && (
+          {(summary.yearTotalCents > 0 || summary.newCount > 0 || summary.pendingCents > 0) && (
             <p className="text-sm text-muted-foreground">
               {[
                 summary.yearTotalCents > 0 ? `${formatCents(summary.yearTotalCents)} received in ${summary.year}` : null,
                 summary.newCount > 0 ? `${summary.newCount} new` : null,
+                summary.pendingCents > 0 ? `${formatCents(summary.pendingCents)} to confirm` : null,
               ]
                 .filter(Boolean)
                 .join(" · ")}

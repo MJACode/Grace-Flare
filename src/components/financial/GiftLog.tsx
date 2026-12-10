@@ -10,6 +10,8 @@ interface GiftLogProps {
 
 function statusLine(gift: Gift): string {
   if (gift.moved) return "Moved";
+  // A giver tapped "I sent it"; only the parent can say the money arrived.
+  if (!gift.received && gift.source === "page") return "To confirm";
   if (gift.thanked) return "Thanked";
   if (gift.received) return "Received";
   return "Not received yet";
@@ -18,6 +20,7 @@ function statusLine(gift: Gift): string {
 export function GiftRow({ gift, onOpen }: { gift: Gift; onOpen: (gift: Gift) => void }) {
   const fresh = isNewGift(gift);
   const hasVideo = videoState(gift) === "ready";
+  const status = statusLine(gift);
   return (
     <li>
       <button
@@ -35,9 +38,14 @@ export function GiftRow({ gift, onOpen }: { gift: Gift; onOpen: (gift: Gift) => 
           </p>
           <p className="text-xs text-muted-foreground">
             {format(new Date(gift.created_at), "MMM d")} ·{" "}
-            <span className={cn(gift.moved && "text-finance font-semibold")}>
+            <span
+              className={cn(
+                gift.moved && "text-finance font-semibold",
+                status === "To confirm" && "text-accent font-semibold",
+              )}
+            >
               {gift.moved && <Check className="inline w-3 h-3 mr-0.5" />}
-              {statusLine(gift)}
+              {status}
             </span>
           </p>
         </div>

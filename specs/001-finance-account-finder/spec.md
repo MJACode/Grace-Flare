@@ -195,3 +195,18 @@ A parent who hasn't opened a key account gets a single, calm in-app reminder at 
 - Trump Account auto-enrollment is a proposed rule as of 2026-09-29; copy says the $1,000 must be claimed and will be revised if the final rule changes that.
 - Sponsor ads are first-party: already covered by Privacy § 6 and Terms § 4.
 - No AI is used anywhere in this feature.
+
+## Amendment (2026-12-10, founder approved): one list, a fuller finder, "Not for us"
+
+- **One list.** "Accounts to look into" and "Accounts for your kid" merge into one list, so no account shows twice.
+  Every account has one state: **To look into**, **Opened**, or **Not for us**. "Not for us" accounts fold into a
+  collapsed "Skipped" row and can be restored. A header line shows progress ("3 of 6 decided").
+- **The finder asks four tap-only questions:** what the money is for; whether the parent is comfortable with the
+  child controlling the money at 18–21 (decides 529 vs custodial); whether the child is a U.S. citizen with an SSN
+  (decides the Trump Account); and whether family will chip in. The result ranks the full list with a one-line
+  reason per card, instead of the top two. It still never asks income, taxes or state, and stays rule-based, with
+  "Educational, not financial or tax advice." This keeps FR-008: ranking never depends on sponsors.
+- **Opened follow-up.** Marking an account Opened offers, optionally, "Want family to give to it?": the plan name and
+  a Ugift code or contribution link. This feeds the gift page and the "move gift money" card (spec 003 T017).
+- **Trump Account.** Once Opened, the $1,000 callout is replaced by "Family gifts this year: $X recorded of the $5,000
+  cap", a guide only, since we can't see gifts made outside Grace Flare.
