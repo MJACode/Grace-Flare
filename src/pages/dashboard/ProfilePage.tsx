@@ -22,11 +22,10 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { User, Users, LogOut, Baby, ClipboardList, ChevronDown, Bell, HelpCircle, Shield, Download, Trash2, Moon, Sun, SunMoon, Monitor, Sparkles, ChevronRight, SlidersHorizontal } from "lucide-react";
+import { User, Users, LogOut, Baby, ClipboardList, ChevronDown, Bell, HelpCircle, Shield, Download, Trash2, Moon, Sun, SunMoon, Monitor, Sparkles, ChevronRight, SlidersHorizontal, Bot } from "lucide-react";
 import PediatricianExport from "@/components/PediatricianExport";
 import ExportHistory from "@/components/ExportHistory";
 import PartnerManagement from "@/components/PartnerManagement";
-import ConnectClaudeSettings from "@/components/ConnectClaudeSettings";
 import { TrackingScheduleSettings } from "@/components/TrackingScheduleSettings";
 import { PushNotificationSetting } from "@/components/PushNotificationSetting";
 import { FeedbackDialog } from "@/components/FeedbackDialog";
@@ -444,7 +443,26 @@ export default function ProfilePage() {
           <ExportHistory />
         </SettingsSection>
 
-        <SettingsSection icon={Sparkles} title="AI & Claude" summary="Connect your own Claude">
+        <SettingsSection icon={Sparkles} title="AI" summary="AI Assistant and what Grace Flare remembers">
+          <Card className="border-0 bg-card">
+            <CardContent className="p-0">
+              <Link
+                to="/dashboard/ai-assistant"
+                className="flex items-center gap-3 p-4 active:scale-[0.99] transition-transform touch-target"
+              >
+                <div className="w-11 h-11 rounded-xl bg-primary/10 flex items-center justify-center shrink-0">
+                  <Bot className="w-5 h-5 text-primary" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="font-semibold text-sm">AI Assistant</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Connect Claude, ChatGPT or Grok
+                  </p>
+                </div>
+                <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
+              </Link>
+            </CardContent>
+          </Card>
           {/* What Grace Flare remembers — the AI personalization hub. Lives here
               (not under More) because it's a settings surface, not a daily read. */}
           {activeChild && (
@@ -470,7 +488,6 @@ export default function ProfilePage() {
               </CardContent>
             </Card>
           )}
-          <ConnectClaudeSettings />
         </SettingsSection>
 
         <SettingsSection icon={Shield} title="Privacy & account" summary="Export, privacy, delete account">

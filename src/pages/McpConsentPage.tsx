@@ -34,7 +34,7 @@ export default function McpConsentPage() {
   if (!session) {
     // Preserve the full consent deep link (all OAuth query params) so Auth
     // returns the user to this exact URL after they sign in. localStorage (not
-    // sessionStorage) so it survives a Capacitor WebView cold-start — Claude
+    // sessionStorage) so it survives a Capacitor WebView cold-start — the assistant
     // hands the user an external deep link, exactly the case the pending_invite
     // pattern uses localStorage for.
     try {
@@ -118,14 +118,14 @@ export default function McpConsentPage() {
         }
         const description =
           payload?.error_description ||
-          "We couldn't complete the connection. Close this window and try adding the connector in Claude again.";
+          "We couldn't complete the connection. Close this window and try adding the connector in your AI assistant again.";
         setError(description);
         setSubmitting(false);
         return;
       }
       const { redirect } = await res.json();
       if (typeof redirect !== "string" || !isSafeWebRedirect(redirect)) {
-        setError("We couldn't complete the connection. Close this window and try adding the connector in Claude again.");
+        setError("We couldn't complete the connection. Close this window and try adding the connector in your AI assistant again.");
         setSubmitting(false);
         return;
       }
@@ -163,8 +163,8 @@ export default function McpConsentPage() {
             <CardTitle className="font-display text-2xl">Flare+ unlocks this</CardTitle>
             <CardDescription>
               {FLARE_PLUS_EARLY_ACCESS
-                ? `Connecting your own Claude to ${childLabel} is part of Flare+, free during early access. Your Claude can then read your tracked logs over a secure, read-only connection — revoke any time.`
-                : `Connecting your own Claude to ${childLabel} is part of Flare+. Upgrade once and your Claude can read your tracked logs over a secure, read-only connection — revoke any time.`}
+                ? `Connecting your own AI assistant to ${childLabel} is part of Flare+, free during early access. Your assistant can then read your tracked logs over a secure, read-only connection — revoke any time.`
+                : `Connecting your own AI assistant to ${childLabel} is part of Flare+. Upgrade once and your assistant can read your tracked logs over a secure, read-only connection — revoke any time.`}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -197,7 +197,7 @@ export default function McpConsentPage() {
             </div>
             <CardTitle className="font-display text-2xl">Connection cancelled</CardTitle>
             <CardDescription>
-              No access was granted. You can close this tab and return to Claude.
+              No access was granted. You can close this tab and return to your AI assistant.
             </CardDescription>
           </CardHeader>
         </Card>
@@ -215,8 +215,8 @@ export default function McpConsentPage() {
             </div>
             <CardTitle className="font-display text-2xl">This link is incomplete</CardTitle>
             <CardDescription>
-              We couldn't read the connection details from Claude. Start over by adding the
-              Grace Flare connector in Claude again, then follow the sign-in link it gives you.
+              We couldn't read the connection details from your AI assistant. Start over by adding
+              the Grace Flare connector in your assistant again, then follow the sign-in link it gives you.
             </CardDescription>
           </CardHeader>
         </Card>
@@ -231,9 +231,9 @@ export default function McpConsentPage() {
           <div className="mx-auto w-12 h-12 bg-primary/10 rounded-xl flex items-center justify-center">
             <Sparkles className="w-6 h-6 text-primary" />
           </div>
-          <CardTitle className="font-display text-2xl">Connect Claude to {childLabel}</CardTitle>
+          <CardTitle className="font-display text-2xl">Connect your AI assistant to {childLabel}</CardTitle>
           <CardDescription>
-            Claude is asking to read your baby's tracked data so it can answer your questions.
+            Your AI assistant is asking to read your baby's tracked data so it can answer your questions.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
@@ -242,7 +242,7 @@ export default function McpConsentPage() {
               <ShieldCheck className="w-3.5 h-3.5 text-primary" /> Read-only access
             </p>
             <p className="text-xs text-muted-foreground leading-relaxed">
-              This connection is read-only — Claude cannot add, change, or delete your records through it.
+              This connection is read-only — your assistant cannot add, change, or delete your records through it.
             </p>
             <div className="flex flex-wrap gap-1.5">
               {MCP_READ_CATEGORIES.map((cat) => (
@@ -258,14 +258,14 @@ export default function McpConsentPage() {
 
           {/* LEGAL: reviewed copy */}
           <p className="text-xs text-muted-foreground leading-relaxed">
-            When you approve, your child's data is sent to <strong>your own Claude</strong> and
-            processed under <strong>Anthropic's</strong> terms for that Claude product. This is
-            you sharing your data with your own AI tool — it is separate from Grace Flare's
-            in-app AI features and from how Grace Flare itself uses Anthropic. Once your child's
-            data is in your own Claude, Grace Flare can no longer control or delete it — it's kept
-            and managed under your Claude account, not by us, so deleting data in Grace Flare won't
-            remove copies already read into Claude. You can revoke this connection any time at
-            Settings → Connect to Claude.
+            When you approve, your child's data is sent to <strong>your own AI assistant</strong>
+            (for example Claude, ChatGPT or Grok) and processed under the terms of the company that
+            provides it (Anthropic, OpenAI or xAI). This is you sharing your data with your own AI
+            tool — it is separate from Grace Flare's in-app AI features and from how Grace Flare
+            itself uses Anthropic. Once your child's data is in your own assistant, Grace Flare can
+            no longer control or delete it — it's kept and managed under your account with that
+            assistant, not by us, so deleting data in Grace Flare won't remove copies already read
+            into it. You can revoke this connection any time at Profile → AI Assistant.
           </p>
 
           {error && (
