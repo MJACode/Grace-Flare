@@ -37,7 +37,7 @@ function encodeStrict(s: string): string {
   return encodeURIComponent(s).replace(/['()*!]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 }
 
-/** A link that opens Venmo or PayPal with the amount (and, for Venmo, the note) filled in. */
+/** A link that opens Venmo, PayPal or Cash App with the amount (and, for Venmo, the note) filled in. */
 export function payHref(way: GiftWay, cents: number | null, note: string): string | null {
   const handle = (way.value ?? "").trim().replace(/^@/, "");
   if (!handle) return null;
@@ -50,5 +50,16 @@ export function payHref(way: GiftWay, cents: number | null, note: string): strin
     // PayPal.Me can't carry a note, and a currency suffix misbehaves in the PayPal app.
     return `https://paypal.me/${encodeStrict(handle)}${amount ? `/${amount}` : ""}`;
   }
+  if (way.type === "cashapp") {
+    // cash.app/$tag/25 opens Cash App with the amount; it can't carry a note.
+    const tag = handle.replace(/^\$/, "");
+    return `https://cash.app/$${encodeStrict(tag)}${amount ? `/${amount}` : ""}`;
+  }
   return null;
+}
+
+/** "(555) 123-4567" for a 10-digit Zelle phone; emails are shown as saved. */
+export function formatZelle(value: string): string {
+  const v = value.trim();
+  return /^\d{10}$/.test(v) ? `(${v.slice(0, 3)}) ${v.slice(3, 6)}-${v.slice(6)}` : v;
 }

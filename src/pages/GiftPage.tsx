@@ -20,7 +20,7 @@ import { Check, Copy, ExternalLink, Gift, Heart, Loader2 } from "lucide-react";
 import { VideoRecorder, type RecordedVideo } from "@/components/gift/VideoRecorder";
 import { formatCents, OCCASION_LABELS, parseDollars, type GiftOccasion } from "@/lib/gifts";
 import type { GiftWay } from "@/lib/giftWays";
-import { payHref, payNote } from "@/lib/giftPayLinks";
+import { formatZelle, payHref, payNote } from "@/lib/giftPayLinks";
 import {
   GiftPageError,
   MAX_GIFT_MESSAGE,
@@ -70,7 +70,9 @@ function WayToGive({ way, cents, note }: { way: GiftWay } & PayContext) {
   const [copied, setCopied] = useState<"idle" | "copied" | "failed">("idle");
   const value = (way.value ?? "").trim();
 
-  if (way.type === "ugift") {
+  if (way.type === "ugift" || way.type === "zelle") {
+    const isZelle = way.type === "zelle";
+    const shown = isZelle ? formatZelle(value) : value;
     const copy = async () => {
       try {
         await navigator.clipboard.writeText(value);
@@ -82,13 +84,21 @@ function WayToGive({ way, cents, note }: { way: GiftWay } & PayContext) {
     };
     return (
       <li className="rounded-xl border border-border p-3 space-y-2">
-        <p className="text-sm font-semibold">529 college savings</p>
+        <p className="text-sm font-semibold">{isZelle ? "Zelle" : "529 college savings"}</p>
         <p className="text-sm text-muted-foreground">
-          Give on the {way.label}'s website with this gift code. The money goes straight into the savings plan.
+          {isZelle
+            ? "Send with Zelle in your bank's app, to this email or phone."
+            : `Give on the ${way.label}'s website with this gift code. The money goes straight into the savings plan.`}
         </p>
         <div className="flex items-center gap-2">
-          <code className="flex-1 rounded-lg bg-muted px-3 py-2 text-sm font-semibold tracking-wide break-all">{value}</code>
-          <Button type="button" variant="outline" className="touch-target" onClick={copy} aria-label="Copy gift code">
+          <code className="flex-1 rounded-lg bg-muted px-3 py-2 text-sm font-semibold tracking-wide break-all">{shown}</code>
+          <Button
+            type="button"
+            variant="outline"
+            className="touch-target"
+            onClick={copy}
+            aria-label={isZelle ? "Copy Zelle email or phone" : "Copy gift code"}
+          >
             {copied === "copied" ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
           </Button>
         </div>
@@ -96,16 +106,20 @@ function WayToGive({ way, cents, note }: { way: GiftWay } & PayContext) {
           <p className="text-sm font-semibold">Amount: {formatCents(cents)}</p>
         )}
         <p className="text-xs text-muted-foreground" aria-live="polite">
-          {copied === "copied" ? "Copied." : copied === "failed" ? "Couldn't copy. Press and hold the code to copy it." : ""}
+          {copied === "copied"
+            ? "Copied."
+            : copied === "failed"
+              ? `Couldn't copy. Press and hold the ${isZelle ? "email or phone" : "code"} to copy it.`
+              : ""}
         </p>
       </li>
     );
   }
 
   const href = payHref(way, cents, note);
-  if (href && (way.type === "venmo" || way.type === "paypal")) {
-    const handle = value.replace(/^@/, "");
-    const app = way.type === "venmo" ? "Venmo" : "PayPal";
+  if (href && (way.type === "venmo" || way.type === "paypal" || way.type === "cashapp")) {
+    const handle = value.replace(/^[@$]/, "");
+    const app = way.type === "venmo" ? "Venmo" : way.type === "paypal" ? "PayPal" : "Cash App";
     return (
       <li className="rounded-xl border border-border p-3 space-y-1.5">
         <Button asChild className="touch-target w-full">
@@ -115,10 +129,10 @@ function WayToGive({ way, cents, note }: { way: GiftWay } & PayContext) {
           </a>
         </Button>
         <p className="text-sm text-muted-foreground text-center truncate">
-          {way.type === "venmo" ? `@${handle}` : `paypal.me/${handle}`}
+          {way.type === "venmo" ? `@${handle}` : way.type === "paypal" ? `paypal.me/${handle}` : `$${handle}`}
         </p>
-        {way.type === "paypal" && (
-          <p className="text-xs text-muted-foreground text-center">PayPal won't fill in a note. You can add "{note}" there.</p>
+        {way.type !== "venmo" && (
+          <p className="text-xs text-muted-foreground text-center">{app} won't fill in a note. You can add "{note}" there.</p>
         )}
       </li>
     );
@@ -382,7 +396,7 @@ export default function GiftPage() {
 
   const busy = step !== "idle";
   // "I sent it" only makes sense when the page offers a way to pay.
-  const canPay = page.ways.some((w) => w.type === "ugift" || payHref(w, null, "") !== null);
+  const canPay = page.ways.some((w) => w.type === "ugift" || w.type === "zelle" || payHref(w, null, "") !== null);
   const describedBy = (f: Field) => (errors[f] ? `${f}-error` : undefined);
 
   return (
