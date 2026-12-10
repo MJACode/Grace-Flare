@@ -44,8 +44,8 @@ const tools: ToolItem[] = [
     iconClass: "text-primary",
   },
   {
-    label: "Financial",
-    description: "Accounts for your kid",
+    label: "Baby Future Fund",
+    description: "Accounts and gifts for your kid",
     icon: DollarSign,
     path: "/dashboard/financial",
     colorClass: "bg-finance/10",

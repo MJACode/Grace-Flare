@@ -107,6 +107,7 @@ export const PREMIUM_FEATURES = {
   "activity-library": "Activity Library & weekly play plans",
   "baby-signs": "Sign Language — ASL-based program",
   "meal-plan": "Weekly solids meal plans",
+  "gifting": "Gift page & gift log",
 } as const;
 
 export type PremiumFeature = keyof typeof PREMIUM_FEATURES;
@@ -160,5 +161,9 @@ export const FEATURE_HOOK: Record<PremiumFeature, { headline: string; sub: strin
   "meal-plan": {
     headline: "Fresh meal ideas every week.",
     sub: "Flare+ builds a new weekly plan of solids ideas, matched to your baby's age, feeding style, and the allergens you've introduced.",
+  },
+  "gifting": {
+    headline: "Let family give to your baby's future.",
+    sub: "Share one link. Family leaves a message or a short video and sees how to give, and you track every gift until it's in your child's account.",
   },
 };

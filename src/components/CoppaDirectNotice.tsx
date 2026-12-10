@@ -68,7 +68,9 @@ export function CoppaDirectNotice({ onAcknowledged, onCancel }: Props) {
             used, the days you mark a sign as modeled, illnesses, medications,
             supplements), finance-planning
             answers and which savings accounts you mark as opened,
-            and short AI-generated notes
+            gifts you log or that family leaves on a gift page you set up
+            (giver's name and optional email, amount, occasion, message, and
+            any video), and short AI-generated notes
             about your child's likes, routines, and goals, which you can see
             in Export My Data and clear at any time.
           </p>
@@ -91,7 +93,9 @@ export function CoppaDirectNotice({ onAcknowledged, onCancel }: Props) {
             </Link>{" "}
             (currently Supabase for hosting, Anthropic for AI, Resend for email),
             each under a written data-processing agreement, plus any co-parent or
-            caregiver you explicitly invite via Partner Access. We do not sell or
+            caregiver you explicitly invite via Partner Access. If you set up a
+            gift page, anyone you give the link to sees the name and note you put
+            on it and the ways to give you choose. We do not sell or
             share your child's data for advertising.
           </p>
         </div>

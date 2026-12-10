@@ -142,6 +142,34 @@ own contribution link. The parent marks "Moved". The total tracks moved vs. not 
 
 ---
 
+### User Story 6 - Parent sends a custom invite for an occasion (Priority: P1)
+
+Ava turns 1 in March. Her mom opens Baby Future Fund, taps **Send an invite**, and picks "Birthday". The app fills in
+a warm message, "Ava turns 1 on March 14! Instead of toys, we're saving for her future…", which she edits. She adds
+the event name and date, picks a photo from her camera roll, and chooses a card design. The app builds a card image
+on her phone and opens the share sheet with the card, her message and the gift link. She sends it from her own Mail,
+Messages or WhatsApp. When Grandpa taps the link, the giving form already says "Birthday".
+
+**Why this priority**: A personal invite tied to a moment is what gets relatives to give; a bare link rarely does.
+
+**Independent Test**: Compose a birthday invite with a photo and a card design, share it to Mail, open the link in a
+logged-out browser, and see the occasion pre-filled.
+
+**Acceptance Scenarios**:
+
+1. **Given** an active gift page, **When** the parent picks an occasion, **Then** a starting message for that
+   occasion appears, fully editable, with the event name and date optional.
+2. **Given** a composed invite, **When** the parent taps Share, **Then** the native share sheet (or, on web, the
+   email app / clipboard) opens with the message, the card image if chosen, and the gift link tagged with the
+   occasion.
+3. **Given** a photo is chosen, **Then** it is used only on the phone to make the card. It is never uploaded to
+   Grace Flare and never appears on the public page.
+4. **Given** a relative opens a tagged link, **Then** the giving form pre-selects that occasion, and the giver can
+   change it.
+5. **Given** the gift page is off, closed or not yet created, **Then** Send an invite is not offered.
+
+---
+
 ### User Story 5 - Give by card, paid out to the parent's bank (Priority: P3, Phase 2)
 
 The parent connects payouts once (partner-hosted identity check and bank link). The gift page then also offers "Give
@@ -201,6 +229,22 @@ automatically.
 - **FR-007**: The public page MUST NOT show any tracker data, birthdate, photo, last name, ads, sponsor links, or
   third-party trackers.
 
+**Invites (Phase 1)**
+
+- **FR-019**: Parents and co-parents with an active gift page (Flare+) MUST be able to compose an invite: occasion
+  (birthday, holiday, baby shower, just because, other), an editable message starting from that occasion's template,
+  optional event name and date, an optional photo, and an optional card design.
+- **FR-020**: Invites MUST be sent by the parent from their own device (share sheet, email app, messages, or copy).
+  Grace Flare MUST NOT send invite emails and MUST NOT collect or store relatives' contact details.
+- **FR-021**: The invite link MUST be the child's gift page link plus an occasion tag limited to the fixed occasion
+  list (for example `/gift/<token>?for=birthday`). An unknown tag is ignored. The tag only pre-fills the form.
+- **FR-022**: The invite's photo and card MUST be made on the device and MUST NOT be uploaded or stored by Grace
+  Flare. Invite text, event details and photos are not saved after sharing (nothing new is collected).
+- **FR-023**: Card designs MUST use Grace Flare's brand tokens and include the child's display name, the event
+  details if given, the photo if given, and a short "Give to [name]'s future" line. The card MUST NOT include the
+  link token as text alone (the link travels in the message).
+- **FR-024**: The gift page display name MUST start blank; the parent types the name relatives will see.
+
 **Giving (Phase 1)**
 
 - **FR-008**: Givers MUST be able to submit: name (required), amount, email, occasion, written message (up to 1,000
@@ -240,6 +284,8 @@ automatically.
 - **Gift**: child, source (gift page or added by hand), giver name, giver email, amount, occasion, message, video
   object path, received, thanked, moved, timestamps.
 - **Way to give**: type (529 code, Venmo, PayPal, ask), value, label.
+- **Invite (not stored)**: occasion, message, event name and date, photo, card design. Exists only on the parent's
+  device while composing.
 - **Payout connection (Phase 2)**: partner account reference and status only, no bank details.
 
 ## Success Criteria *(mandatory)*
@@ -259,8 +305,8 @@ automatically.
 ## Assumptions
 
 - U.S. only, matching the app.
-- Display name defaults to the child's first name because the parent chooses to share it. The parent can change it
-  to a nickname.
+- Display name starts blank (founder decision 2026-12-10); the parent types the name relatives see, such as a
+  nickname or first name.
 - Givers are adults. We don't ask age; Terms say the gift page is for adults.
 - Phase 1 needs no payments partner and no new subprocessor, except possibly video transcoding (decide in plan).
 - The founder's original "holding account" idea is replaced by the partner model in Phase 2 (see Money principle).
@@ -283,6 +329,14 @@ automatically.
 3. **Video review:** yes. Videos stay hidden until the parent opens them, with no autoplay.
 4. **Venmo and PayPal handles** may be shown on the public gift page. The setup screen MUST tell the parent, in
    plain words, that anyone with the link will see them.
+
+## Founder Decisions (2026-12-10)
+
+1. **Custom invites:** parents compose an invite (message, event details, photo, designed card) and send it from
+   their own email or messages. Grace Flare does not send invite emails. Revisit Grace Flare-sent email only if
+   invites are used and parents ask for it.
+2. **One page per child:** each invite tags the same link with its occasion; no per-event pages.
+3. **Display name starts blank** (keeps the legal review's non-material call; see legal-review-log 2026-12-10).
 
 ## Open Decisions (founder)
 

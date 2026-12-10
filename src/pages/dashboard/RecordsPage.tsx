@@ -38,7 +38,7 @@ const RECORD_SECTIONS: Record<RecordSection, SectionMeta> = {
     emptyHint: "Add a child to start tracking visits, vaccines, and meds.",
   },
   financial: {
-    title: "Financial",
+    title: "Baby Future Fund",
     icon: DollarSign,
     iconClass: "text-finance",
     emptyHint: "Add a child to find the right accounts.",

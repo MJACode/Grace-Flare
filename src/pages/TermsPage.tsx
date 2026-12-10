@@ -11,7 +11,7 @@ export default function TermsPage() {
       <div className="space-y-1 mb-6">
         <h1 className="font-display text-2xl font-bold">Terms of Service</h1>
         <p className="text-xs text-muted-foreground">
-          Effective: June 20, 2026 · Last reviewed: November 3, 2026
+          Effective: June 20, 2026 · Last reviewed: December 10, 2026
         </p>
       </div>
 
@@ -35,8 +35,9 @@ export default function TermsPage() {
         <section>
           <h2 className="font-semibold text-foreground mb-2">4. Not financial advice</h2>
           <p>Financial information provided by Grace Flare is for general informational purposes only and does not constitute personalised financial, tax, or legal advice, including any tax advice within the meaning of IRS Circular 230, nor a recommendation that any particular 529 plan, FSA, HSA, insurance product, or financial product is suitable for your circumstances. Consult a licensed financial advisor before making financial decisions.</p>
-          <p className="mt-2"><strong>Account finder.</strong> The Finance account finder suggests general types of accounts using only your child's birth date (or due date) and your answers to two questions. It does not consider your income, taxes, state of residence, existing savings, or risk tolerance, and it does not evaluate or recommend any specific plan, investment, or provider. Figures describe U.S. federal rules as we understand them for the year shown; rules change and state treatment varies, so confirm with the linked source before acting.</p>
+          <p className="mt-2"><strong>Account finder.</strong> The Baby Future Fund account finder suggests general types of accounts using only your child's birth date (or due date) and your answers to two questions. It does not consider your income, taxes, state of residence, existing savings, or risk tolerance, and it does not evaluate or recommend any specific plan, investment, or provider. Figures describe U.S. federal rules as we understand them for the year shown; rules change and state treatment varies, so confirm with the linked source before acting.</p>
           <p className="mt-2">Grace Flare may display paid sponsored content from financial firms, clearly labeled as advertising. Sponsored content is not a recommendation, endorsement, or solicitation by Grace Flare, and Grace Flare is not an investment adviser, broker-dealer, or insurance producer. We do not evaluate, vet, or guarantee any advertised product, and we receive compensation for displaying advertisements or when you click them; we are not paid based on whether you open an account or how much you invest. Any transaction you enter with an advertiser is solely between you and that advertiser. Investing involves risk, including loss of principal.</p>
+          <p className="mt-2"><strong>Gifts.</strong> Grace Flare helps you share a gift page and keep track of gifts. Grace Flare does not process, hold, transfer, or guarantee any payment, and is not a party to any gift. Money moves only between the giver and you, outside the app, through the 529 plan, Venmo, PayPal, or directly, under those providers' own terms. Amounts you see in Grace Flare are what the giver or you entered; we don't check them. Confirm with your plan or provider that a gift arrived. Grace Flare does not give tax advice about gifts.</p>
         </section>
 
         <section>
@@ -55,6 +56,7 @@ export default function TermsPage() {
         <section>
           <h2 className="font-semibold text-foreground mb-2">7. Acceptable use</h2>
           <p>You agree not to: use the app for any unlawful purpose; attempt to gain unauthorised access to any part of the service; reverse-engineer the app; scrape, crawl, or use bots against the service; use Grace Flare's outputs to train competing AI models; input personal information about people other than your child or other invited adults without their permission; or use the app on behalf of a child for whom you are not the parent or legal guardian.</p>
+          <p className="mt-2"><strong>Gift pages and gift content.</strong> If you set up a gift page, you choose who gets the link and you are responsible for what you put on it. Anyone who leaves a gift through a gift page must be at least 18 years old and agrees to these Terms for what they submit. Gift messages, names, and videos must not be unlawful, harassing, hateful, threatening, sexually explicit, or violent, must not infringe anyone's rights, and must not include anyone else's personal information without their permission. A giver keeps their rights in what they submit and gives the family and Grace Flare permission to store and show it to the family for the purposes in § 6. Parents and co-parents can delete any gift and its video at any time. We may remove gift content and turn off a gift page that breaks these Terms or that we reasonably believe is being misused, for example for spam or fraud.</p>
         </section>
 
         <section>

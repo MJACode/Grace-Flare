@@ -29,30 +29,37 @@ Plan: [plan.md](plan.md). `[P]` = can run in parallel with the other `[P]` tasks
       - (d) Edge function: an unknown, inactive or lapsed token returns the same `closed` response; the rate limit
         holds; finalize rejects oversized or wrong-type objects.
       - (e) Purge removes rows and videos.
-- [ ] T010 Apply the migration on live through the CI `migrate` job and confirm the objects exist (Constitution
+- [x] T010 Apply the migration on live through the CI `migrate` job and confirm the objects exist (Constitution
       VIII).
 
 ## PR 2: App (Baby Future Fund section + disclosures)
 
 Carried over from PR 1 (see the 2026-12-09 legal-review-log entry): add `gifts` and `gift_pages` to Export My Data,
 and show "video didn't finish uploading" for gifts stuck in `pending` for more than 3 hours. Deleting a gift or
-child from the app must remove its video through the Storage API first.
+child from the app must remove its video through the Storage API first. All three are done in PR 2.
 
-- [ ] T011 Mobbin references for the gift-page setup sheet and the gift log (iOS). Cite the links in the PR.
-- [ ] T012 [P] Rename Finance to "Baby Future Fund": `FinancialTab`, `QuickNavGrid` tile, More entry, onboarding
+PR 2 ships gift-page setup behind `GIFT_PAGES_LIVE = false` (`src/lib/gifts.ts`) because the public page
+doesn't exist until PR 3; the gift log, manual gifts, video viewing and saving are live. Mobbin references (T011):
+GoHenry "Create a new link", GoFundMe quick share, Starling share-link sheet (setup sheet); Crate & Barrel Thank
+You Manager, GoFundMe donations list (log). Links in the PR description.
+
+- [x] T011 Mobbin references for the gift-page setup sheet and the gift log (iOS). Cite the links in the PR.
+- [x] T012 [P] Rename Finance to "Baby Future Fund": `FinancialTab`, `QuickNavGrid` tile, More entry, onboarding
       interest label, notification-prefs category label, FAQ answers that mention "Finance".
-- [ ] T013 [P] Hooks `useGiftPage`, `useGifts` (one key root each, onError on every mutation, 0-row = failure).
-- [ ] T014 `GiftSection`, `GiftPageSheet` (create or edit, share sheet, turn off, rotate link, warning about Venmo
+- [x] T013 [P] Hooks `useGiftPage`, `useGifts` (one key root each, onError on every mutation, 0-row = failure).
+- [x] T014 `GiftSection`, `GiftPageSheet` (create or edit, share sheet, turn off, rotate link, warning about Venmo
       and PayPal handles being visible).
-- [ ] T015 `GiftLog`, `GiftRow` (New badge, Received / Thanked / Moved, delete with plain-language confirm),
+- [x] T015 `GiftLog`, `GiftRow` (New badge, Received / Thanked / Moved, delete with plain-language confirm),
       `AddGiftDialog`, year total.
-- [ ] T016 `GiftVideoPlayer` (hidden until tapped, no autoplay; sets `viewed_at`), save to phone with Capacitor
+- [x] T016 `GiftVideoPlayer` (hidden until tapped, no autoplay; sets `viewed_at`), save to phone with Capacitor
       Share and Filesystem on iOS, download on web.
-- [ ] T017 `MoveGiftMoneyCard`: unmoved total plus the 529 plan's contribution link; disappears once everything
+- [x] T017 `MoveGiftMoneyCard`: unmoved total plus the 529 plan's contribution link; disappears once everything
       is marked moved.
-- [ ] T018 Free parents: one `PremiumGate` card explaining gifting. Lapsed Flare+: the log stays readable,
+      PR 2 note: no plan link, because the app doesn't store which 529 plan a family uses; the card says to add
+      the money from the plan's website. Revisit if the account finder starts recording the plan.
+- [x] T018 Free parents: one `PremiumGate` card explaining gifting. Lapsed Flare+: the log stays readable,
       setup is disabled, and the page shows as closed.
-- [ ] T019 Disclosures (Constitution II), in this PR:
+- [x] T019 Disclosures (Constitution II), in this PR:
       - Privacy § 2: giver data and gift data.
       - Privacy § 5: the gift page is shared by your choice.
       - Privacy § 8: deletion covers gifts and videos.
@@ -60,9 +67,13 @@ child from the app must remove its video through the Storage API first.
       - FAQ: "How does gifting work?"
       - `/subprocessors`: confirm nothing changes.
       - A new `docs/legal-review-log.md` entry.
-- [ ] T020 Component tests: gift log totals, the lapsed-Flare+ state, delete confirmation copy.
+- [x] T020 Component tests: gift log totals, the lapsed-Flare+ state, delete confirmation copy.
 
 ## PR 3: Public gift page
+
+Carried over from PR 2: flip `GIFT_PAGES_LIVE` to true; check the global Storage upload limit against 100 MB
+(consider TUS); verify the edge gateway's client-IP header on live; sweep abandoned `pending` uploads (backend
+follow-ups 4, 5, 7).
 
 - [ ] T021 Route `/gift/:token` in `App.tsx` (logged out), `GiftPage.tsx`: closed state, ways to give,
       submit form, thank-you state, plain error states (rate limited, closed, network, upload failed).
@@ -70,6 +81,26 @@ child from the app must remove its video through the Storage API first.
       with `capture`). Size check before upload.
 - [ ] T023 Make sure no analytics, sponsor or tracking code loads on this route.
 - [ ] T024 Tests: form validation, closed state, video too long or too large.
+
+PR 3 additions (founder decisions 2026-12-10):
+
+- [ ] T024a Read `?for=` on `/gift/:token`, accept only the fixed occasions, pre-select it in the form.
+- [ ] T024b `GiftPageSheet`: display name starts blank (FR-024).
+- [ ] T024c Giver assent: "You must be 18 or older. By sending, you agree to the Terms and Privacy Policy." with an
+      18+ checkbox; `noindex` on the route; enforce the 60-second video cap client-side.
+- [ ] T024d Flip `GIFT_PAGES_LIVE` to true.
+
+## PR 4: Invites (User Story 6)
+
+- [ ] T030 Mobbin references: invitation composer and card/template picker (iOS). Cite in the PR.
+- [ ] T031 `src/lib/giftInvites.ts`: occasion templates, `inviteUrl(token, occasion)`, message builder. Unit tests.
+- [ ] T032 `InviteComposer` sheet: occasion chips, editable message, event name and date, photo picker, design picker,
+      live preview. Offered only when the gift page is active and Flare+.
+- [ ] T033 Card renderer (canvas, 1080×1350, 3 brand designs, photo downscaled, EXIF dropped by re-encode).
+- [ ] T034 Share: iOS share sheet with card file + text + link (cache file deleted after); web: Web Share with files,
+      else download card + `mailto:`, else copy. Every failure explained (Constitution VI).
+- [ ] T035 Tests: templates, tagged URL, composer gating, share fallbacks. Legal-review-log entry confirming no new
+      collection (photo stays on device).
 
 ## Verify (before showing to real users)
 
