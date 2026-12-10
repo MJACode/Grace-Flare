@@ -13,9 +13,11 @@ import { ACCOUNT_KEYS, getAccountOption, type AccountKey } from "@/lib/accountOp
 import { OCCASION_LABELS, parseDollars, type GiftOccasion } from "@/lib/gifts";
 import {
   MAX_EVENT_NAME,
+  closesBeforeToday,
   eventAccountKey,
   eventOccasion,
   suggestEventName,
+  todayKey,
   type GiftEvent,
 } from "@/lib/giftEvents";
 
@@ -28,6 +30,8 @@ interface EventSheetProps {
   event?: GiftEvent | null;
   /** False when there's no gift page that's on: a new event needs one to share. */
   pageReady: boolean;
+  /** Called after a save with whether the event is still open, so the list can show the right tab. */
+  onSaved?: (stillOpen: boolean) => void;
   hasPage: boolean;
   onSetUpPage: () => void;
 }
@@ -41,7 +45,7 @@ function centsToInput(cents: number | null): string {
 }
 
 /** Make or edit an event (spec 003, decision 2026-12-10 #4). Flare+. */
-export function EventSheet({ open, onOpenChange, api, child, event, pageReady, hasPage, onSetUpPage }: EventSheetProps) {
+export function EventSheet({ open, onOpenChange, api, child, event, pageReady, hasPage, onSetUpPage, onSaved }: EventSheetProps) {
   const editing = !!event;
   const finance = useFinanceAccounts(child.id);
   const [occasion, setOccasion] = useState<GiftOccasion>("birthday");
@@ -93,7 +97,12 @@ export function EventSheet({ open, onOpenChange, api, child, event, pageReady, h
       showProgress: showProgress && !!goalCents,
       accountKey: account === NO_ACCOUNT ? null : (account as AccountKey),
     };
-    const done = { onSuccess: () => onOpenChange(false) };
+    const done = {
+      onSuccess: () => {
+        onSaved?.(!closesBeforeToday(input.eventDate, todayKey()));
+        onOpenChange(false);
+      },
+    };
     if (event) api.update.mutate({ event, input }, done);
     else api.create.mutate(input, done);
   };
@@ -168,7 +177,11 @@ export function EventSheet({ open, onOpenChange, api, child, event, pageReady, h
               <Label htmlFor="event-date">Date (optional)</Label>
               <Input id="event-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
               <p className="text-xs text-muted-foreground">
-                {date ? "The event closes 30 days after this date. You can reopen it." : "With no date, it stays open until you close it."}
+                {!date
+                  ? "With no date, it stays open until you close it."
+                  : closesBeforeToday(date, todayKey())
+                    ? "This date is more than 30 days ago, so the event goes straight to Past. You can reopen it there."
+                    : "The event closes 30 days after this date. You can reopen it."}
               </p>
             </div>
 

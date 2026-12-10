@@ -17,9 +17,19 @@ export const EVENT_CLOSE_AFTER_DAYS = 30;
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-/** Today as YYYY-MM-DD in local time, the form `closes_on` is compared in. */
+/**
+ * Today as YYYY-MM-DD in UTC. The gift-page function decides "open" with the
+ * UTC date (`utcDate` in _shared/giftPage.ts), so the app must too, or the
+ * last day reads Active in-app while the public page already says Ended.
+ */
 export function todayKey(now = new Date()): string {
-  return format(now, "yyyy-MM-dd");
+  return now.toISOString().slice(0, 10);
+}
+
+/** True when an event with this date would already be closed the day it's saved. */
+export function closesBeforeToday(eventDate: string | null, today: string): boolean {
+  const closesOn = defaultClosesOn(eventDate);
+  return closesOn !== null && closesOn < today;
 }
 
 function plusDays(dateKey: string, days: number): string {

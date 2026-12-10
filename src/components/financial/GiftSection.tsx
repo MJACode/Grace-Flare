@@ -323,6 +323,7 @@ export function GiftSection({ child, contributionUrl }: GiftSectionProps) {
           child={{ id: child.id, firstName, birthDate: child.date_of_birth }}
           event={editingEvent}
           pageReady={!!giftPage.page?.is_active}
+          onSaved={(stillOpen) => setEventTab(stillOpen ? "active" : "past")}
           hasPage={!!giftPage.page}
           onSetUpPage={() => {
             setEventSheet(null);

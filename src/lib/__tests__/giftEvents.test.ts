@@ -5,6 +5,7 @@ import {
   reopenClosesOn,
   suggestEventName,
   todayKey,
+  closesBeforeToday,
 } from "@/lib/giftEvents";
 import type { Gift } from "@/lib/gifts";
 
@@ -107,7 +108,16 @@ describe("suggestEventName", () => {
 });
 
 describe("todayKey", () => {
-  it("uses the local calendar day", () => {
-    expect(todayKey(new Date(2026, 11, 10, 23, 30))).toBe("2026-12-10");
+  it("uses the UTC day, like the gift-page function", () => {
+    expect(todayKey(new Date("2026-12-10T23:30:00Z"))).toBe("2026-12-10");
+    expect(todayKey(new Date("2026-12-11T01:30:00Z"))).toBe("2026-12-11");
+  });
+});
+
+describe("closesBeforeToday", () => {
+  it("flags a date more than 30 days ago", () => {
+    expect(closesBeforeToday("2026-11-01", "2026-12-10")).toBe(true);
+    expect(closesBeforeToday("2026-11-10", "2026-12-10")).toBe(false);
+    expect(closesBeforeToday(null, "2026-12-10")).toBe(false);
   });
 });
