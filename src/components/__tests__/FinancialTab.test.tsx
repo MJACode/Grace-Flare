@@ -9,6 +9,7 @@ const db = vi.hoisted(() => ({
   finder: null as Row | null,
   status: [] as Row[],
   gifts: [] as Row[],
+  sponsors: [] as Row[],
   legacy: false,
   writes: [] as { table: string; op: string; payload?: unknown; filters: [string, unknown][] }[],
   child: {
@@ -75,6 +76,7 @@ vi.mock("@/integrations/supabase/client", () => ({
           return { data: db.status, error: null };
         }
         if (table === "gifts") return { data: db.gifts, error: null };
+        if (table === "finance_account_sponsors") return { data: db.sponsors, error: null };
         return { data: [], error: null };
       };
       const record = () => {
@@ -146,6 +148,7 @@ beforeEach(() => {
   db.finder = null;
   db.status = [];
   db.gifts = [];
+  db.sponsors = [];
   db.legacy = false;
   db.writes = [];
   db.hasPlus = true;
@@ -309,5 +312,31 @@ describe("FinancialTab accounts", () => {
     expect(screen.queryByRole("button", { name: /^Not for us/ })).not.toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: /^I opened this/ }).length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: /details$/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("sponsored links", () => {
+  const sponsor = {
+    id: "s1",
+    account_key: "hysa",
+    firm_name: "Acme Bank",
+    cta_label: "Open with Acme Bank",
+    cta_url: "https://acme.example/open",
+    disclosure: null,
+    is_active: true,
+  };
+
+  it("show on the neutral list before the finder is answered", async () => {
+    db.sponsors = [sponsor];
+    renderTab();
+    expect(await screen.findByRole("link", { name: /Open with Acme Bank, ad/ })).toBeInTheDocument();
+  });
+
+  it("never show once the list is ranked by the finder", async () => {
+    db.sponsors = [sponsor];
+    db.finder = { goal: "education", family_contributes: true, control_ok: true, citizen_ssn: "yes" };
+    renderTab();
+    await screen.findByText(/of 6 decided/);
+    expect(screen.queryByRole("link", { name: /Acme Bank/ })).not.toBeInTheDocument();
   });
 });

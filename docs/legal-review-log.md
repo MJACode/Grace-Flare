@@ -3921,7 +3921,7 @@ A later copy pass may add the section name, e.g. "Profile → Privacy & account 
 | R1 | Citizenship / SSN question could read as collecting an SSN | Low | Copy says "we never ask for or store the number"; stored value is a 3-option enum |
 | R2 | Terms / FAQ / Privacy described the finder as two questions | Low | Updated in this PR |
 | R3 | Zelle shows a parent's email or phone to anyone with the link | Low | Parent opts in; same warning as other handles; can turn the way off or rotate the link |
-| R4 | Sponsored links vs. the now-ranked account list (Privacy says sponsors "never appear in your account-finder results") | Medium | **Open: founder decision pending in session.** Must be resolved in this PR before merge |
+| R4 | Sponsored links vs. the now-ranked account list (Privacy says sponsors "never appear in your account-finder results") | Low | **Resolved (founder, 2026-12-10):** sponsored links show only on the neutral, unranked list before the finder is answered; once answered, no card carries a sponsor. Privacy § sponsored-content text stays accurate unchanged. Test: `FinancialTab.test.tsx` "sponsored links" |
 
 **Code refs:** `src/lib/accountFinder.ts`, `src/components/financial/AccountFinder.tsx`, `src/components/records/FinancialTab.tsx`,
 `src/components/financial/AccountCard.tsx`, `src/pages/GiftPage.tsx`, `src/lib/giftPayLinks.ts`, `src/pages/TermsPage.tsx`,

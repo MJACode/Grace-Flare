@@ -128,7 +128,10 @@ function AccountsSection({ child, finance }: { child: Child; finance: ReturnType
         onMarkOpened={() => markOpened(key)}
         onSkip={finance.redesignReady ? () => finance.markSkipped.mutate(key) : undefined}
         onUndo={() => finance.restore.mutate(key)}
-        sponsor={finance.sponsors.get(key)}
+        // Sponsors show only on the neutral, unranked list (before the finder is
+        // answered). Once ranked, every card is a finder result, and Privacy says
+        // sponsored links never appear there (founder decision 2026-12-10).
+        sponsor={answers ? undefined : finance.sponsors.get(key)}
         sponsorsSettled={finance.sponsorsSettled}
         highlight={key === "trump" ? trumpHighlight(isOpened) : undefined}
         reason={entry.reason}
