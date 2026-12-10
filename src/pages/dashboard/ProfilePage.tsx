@@ -5,7 +5,7 @@ import { useChildren } from "@/hooks/useChildren";
 import { usePreferences, type ThemePreference } from "@/hooks/usePreferences";
 import { useTheme } from "@/hooks/useTheme";
 import { useNotificationPrefs } from "@/hooks/useNotificationPrefs";
-import { usePremium } from "@/hooks/usePremium";
+import { featureTipForDay, usePremium } from "@/hooks/usePremium";
 import { useCurrentRoleQuery } from "@/hooks/useCurrentRole";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent } from "@/components/ui/card";
@@ -113,7 +113,7 @@ export default function ProfilePage() {
   const { user, signOut } = useAuth();
   const { children, activeChild } = useChildren();
   const contextFirstName = activeChild?.name.split(" ")[0];
-  const { isPremium, isEarlyAccess, isLoading: planLoading } = usePremium();
+  const { isPremium, isLoading: planLoading } = usePremium();
   const { role, isResolved: roleResolved } = useCurrentRoleQuery(activeChild?.id);
   // A caregiver isn't the one who'd pay for Flare+, so the row waits for the
   // role and never shows to them.
@@ -261,11 +261,7 @@ export default function ProfilePage() {
               <div className="flex-1 min-w-0">
                 <p className="font-semibold text-sm">Flare+</p>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  {!isPremium
-                    ? "See everything Flare+ includes"
-                    : isEarlyAccess
-                      ? "Free during early access"
-                      : "Your plan is active"}
+                  {isPremium ? featureTipForDay(new Date()) : "See everything Flare+ includes"}
                 </p>
               </div>
               <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />

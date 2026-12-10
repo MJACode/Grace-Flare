@@ -23,7 +23,8 @@ vi.mock("@/hooks/useChildren", () => ({
     activeChild: { id: "child-1", name: "Ada Lovelace" },
   }),
 }));
-vi.mock("@/hooks/usePremium", () => ({
+vi.mock("@/hooks/usePremium", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/usePremium")>()),
   usePremium: () => ({
     isPremium: state.isPremium,
     isEarlyAccess: state.isEarlyAccess,
@@ -77,6 +78,12 @@ beforeEach(() => {
   state.roleResolved = true;
 });
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const tipText = () => flarePlusRow()?.querySelector("p.text-xs")?.textContent;
+
 describe("ProfilePage Flare+ row", () => {
   it("shows a free parent what Flare+ includes and links to /upgrade", () => {
     renderPage();
@@ -86,17 +93,45 @@ describe("ProfilePage Flare+ row", () => {
     expect(screen.getByText("Upgrade page")).toBeInTheDocument();
   });
 
-  it("tells an early-access parent it's free", () => {
+  it("shows an early-access parent a feature tip instead of a plan status", () => {
     state.isPremium = true;
     state.isEarlyAccess = true;
     renderPage();
-    expect(flarePlusRow()).toHaveTextContent("Free during early access");
+    const row = flarePlusRow();
+    expect(row).toHaveTextContent(/Tip: /);
+    expect(row).not.toHaveTextContent("Free during early access");
+    expect(row).not.toHaveTextContent("See everything Flare+ includes");
+    fireEvent.click(row!);
+    expect(screen.getByText("Upgrade page")).toBeInTheDocument();
   });
 
-  it("tells a paying parent their plan is active", () => {
+  it("shows a paying parent a feature tip too", () => {
     state.isPremium = true;
     renderPage();
-    expect(flarePlusRow()).toHaveTextContent("Your plan is active");
+    expect(flarePlusRow()).toHaveTextContent(/Tip: /);
+    expect(flarePlusRow()).not.toHaveTextContent("Your plan is active");
+  });
+
+  it("keeps the same tip all day and moves on the next day", () => {
+    state.isPremium = true;
+    state.isEarlyAccess = true;
+    vi.useFakeTimers({ toFake: ["Date"] });
+
+    vi.setSystemTime(new Date(2026, 11, 10, 0, 5));
+    const first = renderPage();
+    const morning = tipText();
+    expect(morning).toMatch(/^Tip: /);
+    first.unmount();
+
+    vi.setSystemTime(new Date(2026, 11, 10, 23, 55));
+    const second = renderPage();
+    expect(tipText()).toBe(morning);
+    second.unmount();
+
+    vi.setSystemTime(new Date(2026, 11, 11, 9, 0));
+    renderPage();
+    expect(tipText()).toMatch(/^Tip: /);
+    expect(tipText()).not.toBe(morning);
   });
 
   it("is hidden from a caregiver", () => {

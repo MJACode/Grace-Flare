@@ -1,6 +1,24 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import {
+  BookOpen,
+  Carrot,
+  Ear,
+  FileText,
+  Gift,
+  Hand,
+  History,
+  LineChart,
+  MessageCircle,
+  Sparkles,
+  Stethoscope,
+  ToyBrick,
+  Users,
+  type LucideIcon,
+} from "lucide-react";
+import { SOLIDS_PATH } from "@/lib/feedingRoutes";
+import { SIGNS_PROGRAM_ENABLED } from "@/lib/signsPromo";
 
 export type Tier = "free" | "plus";
 export type Status = "inactive" | "trialing" | "active" | "past_due" | "canceled" | "expired";
@@ -167,3 +185,148 @@ export const FEATURE_HOOK: Record<PremiumFeature, { headline: string; sub: strin
     sub: "Share one link. Family leaves a message or a short video and sees how to give, and you track every gift until it's in your child's account.",
   },
 };
+
+export interface FeatureGuideEntry {
+  icon: LucideIcon;
+  /** One line on what it does, written for a parent who already has it. */
+  description: string;
+  /** Where it lives, in the app's own nav words. Null when it has no single place. */
+  where: string | null;
+  route: string | null;
+  /** Profile's daily tip. Null keeps the feature out of the rotation. */
+  tip: string | null;
+  /** False hides it from /upgrade: not built yet, or listing it would imply a free-plan limit that doesn't exist. */
+  showOnUpgrade: boolean;
+}
+
+/** What each Flare+ feature is and where to find it: /upgrade's list and Profile's tip. */
+export const FEATURE_GUIDE: Record<PremiumFeature, FeatureGuideEntry> = {
+  "predictions": {
+    icon: Sparkles,
+    description: "Your baby's next nap and feed, estimated from your own logs.",
+    where: "Home",
+    route: "/dashboard",
+    tip: "Tip: Nap and feed predictions show in Sleep Coach and Feed Coach",
+    showOnUpgrade: true,
+  },
+  "cry-analysis": {
+    icon: Ear,
+    description: "Hints from the sound of your baby's cry: hunger, tiredness, or discomfort.",
+    where: "More → Cry insights",
+    route: "/dashboard/cry-analyzer",
+    tip: "Tip: Cry clues are under More → Cry insights",
+    showOnUpgrade: true,
+  },
+  "growth-analytics": {
+    icon: LineChart,
+    description: "WHO growth percentiles (birth–2 yrs) and growth trends over time.",
+    where: "More → Growth",
+    route: "/dashboard/growth",
+    tip: "Tip: Growth percentiles are under More → Growth",
+    showOnUpgrade: true,
+  },
+  "multi-caregiver": {
+    icon: Users,
+    description: "Room for four more people, like a co-parent, nanny, or grandparents, synced in real time.",
+    where: "Profile → Partner Access",
+    route: "/dashboard/profile",
+    tip: "Tip: Invite a co-parent or sitter under Profile → Partner Access",
+    showOnUpgrade: true,
+  },
+  "expert-library": {
+    icon: BookOpen,
+    description: FEATURE_HOOK["expert-library"].sub,
+    where: null,
+    route: null,
+    tip: null,
+    showOnUpgrade: false,
+  },
+  "unlimited-history": {
+    icon: History,
+    description: "Every entry you log stays in view, with no cutoff.",
+    where: null,
+    route: null,
+    tip: null,
+    showOnUpgrade: false,
+  },
+  "exports": {
+    icon: FileText,
+    description: FEATURE_HOOK["exports"].sub,
+    where: "Profile → Custom Report",
+    route: "/dashboard/profile",
+    tip: "Tip: PDF reports for checkups are under Profile → Custom Report",
+    showOnUpgrade: true,
+  },
+  "speech-class": {
+    icon: MessageCircle,
+    description: "A guided 7-day plan built from your Word Journal, one small activity a day, from 9 months.",
+    where: "Milestones",
+    route: "/dashboard/milestones",
+    tip: "Tip: Speech Class opens under Milestones from 9 months",
+    showOnUpgrade: true,
+  },
+  "visit-prep-ai": {
+    icon: Stethoscope,
+    description: "Pediatrician questions drafted from your baby's sleep, feeding, and growth logs, for every visit.",
+    where: "The stethoscope at the top of any screen",
+    route: null,
+    tip: "Tip: Visit prep is the stethoscope button at the top of the screen",
+    showOnUpgrade: true,
+  },
+  "activity-library": {
+    icon: ToyBrick,
+    description: FEATURE_HOOK["activity-library"].sub,
+    where: "Milestones → Activities",
+    route: "/dashboard/milestones?tab=activities",
+    tip: "Tip: The Activity Library is under Milestones → Activities",
+    showOnUpgrade: true,
+  },
+  "baby-signs": SIGNS_PROGRAM_ENABLED
+    ? {
+        icon: Hand,
+        description: FEATURE_HOOK["baby-signs"].sub,
+        where: "Milestones → Activities → Sign Language",
+        route: "/dashboard/signs",
+        tip: "Tip: Sign Language is under Milestones → Activities",
+        showOnUpgrade: true,
+      }
+    : {
+        icon: Hand,
+        description: "An ASL-based sign program, coming soon to Flare+.",
+        where: null,
+        route: null,
+        tip: null,
+        showOnUpgrade: true,
+      },
+  "meal-plan": {
+    icon: Carrot,
+    description: "A new plan of solids ideas each week, matched to your baby's age, feeding style, and the allergens you've introduced.",
+    where: "Food → Solids",
+    route: SOLIDS_PATH,
+    tip: "Tip: Weekly meal plans are under Food → Solids",
+    showOnUpgrade: true,
+  },
+  "gifting": {
+    icon: Gift,
+    description: "Share one link so family can leave a message and give, then track every gift until it's in your child's account.",
+    where: "More → Baby Future Fund",
+    route: "/dashboard/financial",
+    tip: "Tip: Your gift page is under More → Baby Future Fund",
+    showOnUpgrade: true,
+  },
+};
+
+/** The features /upgrade lists, in PREMIUM_FEATURES order. */
+export const UPGRADE_FEATURES = (Object.keys(FEATURE_GUIDE) as PremiumFeature[]).filter(
+  (key) => FEATURE_GUIDE[key].showOnUpgrade,
+);
+
+const FEATURE_TIPS = (Object.keys(FEATURE_GUIDE) as PremiumFeature[])
+  .map((key) => FEATURE_GUIDE[key].tip)
+  .filter((tip): tip is string => tip !== null);
+
+/** One tip per local calendar day, so it holds steady within a day and across re-renders. */
+export function featureTipForDay(date: Date): string {
+  const localDay = Math.floor(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000);
+  return FEATURE_TIPS[localDay % FEATURE_TIPS.length];
+}

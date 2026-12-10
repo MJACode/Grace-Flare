@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -53,6 +53,18 @@ function CustomMilestoneCard({ milestone, onDelete }: {
 }
 
 export default function MilestonesPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = searchParams.get("tab") === "activities" ? "activities" : "development";
+  const setTab = (next: string) =>
+    setSearchParams(
+      (prev) => {
+        const params = new URLSearchParams(prev);
+        if (next === "activities") params.set("tab", next);
+        else params.delete("tab");
+        return params;
+      },
+      { replace: true },
+    );
   const { user } = useAuth();
   const { activeChild } = useChildren();
   const queryClient = useQueryClient();
@@ -256,7 +268,7 @@ export default function MilestonesPage() {
         </p>
       </div>
 
-      <Tabs defaultValue="development" className="w-full">
+      <Tabs value={tab} onValueChange={setTab} className="w-full">
         <TabsList className="grid w-full grid-cols-2 h-14 p-1 bg-muted/60">
           <TabsTrigger
             value="development"
