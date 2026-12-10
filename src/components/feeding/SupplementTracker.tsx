@@ -15,7 +15,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
-import { format } from "date-fns";
+import { format, parseISO } from "date-fns";
 import { AddChildDialog } from "@/components/AddChildDialog";
 import { toast } from "@/hooks/use-toast";
 import type { Tables } from "@/integrations/supabase/types";
@@ -23,6 +23,12 @@ import type { Tables } from "@/integrations/supabase/types";
 const DEFAULT_SUPPLEMENTS = ["Vitamin D", "Iron"];
 
 type Supplement = Tables<"supplements">;
+
+// started_at / stopped_at are Postgres `date` columns ("yyyy-MM-dd"). `new Date()` reads
+// those as UTC midnight, which shows the day before in U.S. time zones; parseISO reads
+// them as local midnight. Writes use the parent's local calendar day for the same reason.
+const formatDay = (day: string) => format(parseISO(day), "MMM d, yyyy");
+const localToday = () => format(new Date(), "yyyy-MM-dd");
 
 export default function SupplementTracker() {
   const { user } = useAuth();
@@ -102,7 +108,7 @@ export default function SupplementTracker() {
         .from("supplements")
         .update({
           is_active: isActive,
-          stopped_at: isActive ? null : new Date().toISOString().split("T")[0],
+          stopped_at: isActive ? null : localToday(),
           updated_at: new Date().toISOString(),
         })
         .eq("id", id);
@@ -114,7 +120,7 @@ export default function SupplementTracker() {
       queryClient.setQueryData<Supplement[]>(queryKey, (old) =>
         (old ?? []).map((s) =>
           s.id === id
-            ? { ...s, is_active: isActive, stopped_at: isActive ? null : new Date().toISOString().split("T")[0] }
+            ? { ...s, is_active: isActive, stopped_at: isActive ? null : localToday() }
             : s,
         ),
       );
@@ -266,7 +272,7 @@ export default function SupplementTracker() {
               <div>
                 <p className="font-bold text-sm">{supp.name}</p>
                 <p className="text-xs text-muted-foreground">
-                  Started {format(new Date(supp.started_at), "MMM d, yyyy")}
+                  Started {formatDay(supp.started_at)}
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -301,7 +307,7 @@ export default function SupplementTracker() {
                 <div>
                   <p className="font-bold text-sm text-muted-foreground">{supp.name}</p>
                   <p className="text-xs text-muted-foreground">
-                    {format(new Date(supp.started_at), "MMM d, yyyy")} — {supp.stopped_at ? format(new Date(supp.stopped_at), "MMM d, yyyy") : ""}
+                    {formatDay(supp.started_at)} — {supp.stopped_at ? formatDay(supp.stopped_at) : ""}
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
