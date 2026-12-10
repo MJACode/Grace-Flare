@@ -11,6 +11,7 @@ import { isOccasion, type GiftOccasion as Occasion } from "@/lib/gifts";
 const FUNCTION_URL = `${import.meta.env.VITE_SUPABASE_URL ?? "https://ieuznbvvwdvhtirzwkly.supabase.co"}/functions/v1/gift-page`;
 
 export const GIFT_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
+export const GIFT_EVENT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const MAX_GIFT_VIDEO_BYTES = 100 * 1024 * 1024;
 export const MAX_GIFT_VIDEO_SECONDS = 60;
 export const GIFT_VIDEO_TYPES = ["video/mp4", "video/webm", "video/quicktime"] as const;
@@ -18,10 +19,25 @@ export const MAX_GIVER_NAME = 60;
 export const MAX_GIFT_MESSAGE = 1000;
 export const MAX_GIFT_DOLLARS = 100_000;
 
+/** An event shared as /gift/<token>?e=<id> (spec 003, decision 2026-12-10 #4). */
+export interface PublicGiftEvent {
+  id: string;
+  name: string;
+  occasion: Occasion;
+  /** YYYY-MM-DD, or null when the parent didn't set a date. */
+  event_date: string | null;
+  /** False once the parent closed it or 30 days after its date. The page stays open. */
+  is_open: boolean;
+  /** Only when the parent turned on "Show progress to family" and set a goal. */
+  progress: { raised_cents: number; goal_cents: number } | null;
+}
+
 export interface PublicGiftPage {
   display_name: string;
   note: string | null;
   ways: GiftWay[];
+  /** The event from the link's ?e=, or null (none, unknown, or not this child's). */
+  event: PublicGiftEvent | null;
 }
 
 export type LoadResult = { kind: "open"; page: PublicGiftPage } | { kind: "closed" };
@@ -33,6 +49,8 @@ export type GiftSubmission = {
   occasion?: Occasion | null;
   message?: string | null;
   video?: { mime: string; size: number } | null;
+  /** The event from the link. The server keeps it only if it is open and this child's. */
+  event_id?: string | null;
 };
 
 /** Why a request failed, in terms the page can explain. */
@@ -81,9 +99,38 @@ async function errorFrom(res: Response): Promise<GiftPageError> {
   return new GiftPageError("server");
 }
 
-export async function loadGiftPage(token: string): Promise<LoadResult> {
+const isCents = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
+
+/** Reads the event defensively: anything malformed is treated as no event. */
+export function parseGiftEvent(raw: unknown): PublicGiftEvent | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const e = raw as Record<string, unknown>;
+  if (typeof e.id !== "string" || typeof e.name !== "string" || !isOccasion(e.occasion)) return null;
+  const p = e.progress as Record<string, unknown> | null | undefined;
+  const progress =
+    p && typeof p === "object" && isCents(p.raised_cents) && isCents(p.goal_cents) && p.goal_cents > 0
+      ? { raised_cents: p.raised_cents, goal_cents: p.goal_cents }
+      : null;
+  return {
+    id: e.id,
+    name: e.name,
+    occasion: e.occasion,
+    event_date: typeof e.event_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(e.event_date) ? e.event_date : null,
+    is_open: e.is_open === true,
+    progress,
+  };
+}
+
+/** `?e=` from a gift link; anything that isn't an event id is ignored. */
+export function eventIdFromQuery(v: string | null): string | null {
+  return v && GIFT_EVENT_ID_RE.test(v.trim()) ? v.trim().toLowerCase() : null;
+}
+
+export async function loadGiftPage(token: string, eventId?: string | null): Promise<LoadResult> {
   if (!GIFT_TOKEN_RE.test(token)) return { kind: "closed" };
-  const res = await call({ method: "GET", query: `token=${encodeURIComponent(token)}` });
+  const e = eventIdFromQuery(eventId ?? null);
+  const query = `token=${encodeURIComponent(token)}${e ? `&e=${e}` : ""}`;
+  const res = await call({ method: "GET", query });
   if (!res.ok) throw await errorFrom(res);
   const body = await res.json().catch(() => null);
   if (body?.closed === true) return { kind: "closed" };
@@ -95,6 +142,7 @@ export async function loadGiftPage(token: string): Promise<LoadResult> {
       display_name: p.display_name,
       note: typeof p.note === "string" && p.note.trim() ? p.note : null,
       ways: parseWays(p.ways_to_give),
+      event: parseGiftEvent(body?.event),
     },
   };
 }

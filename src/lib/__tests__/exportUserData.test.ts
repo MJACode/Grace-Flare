@@ -71,6 +71,17 @@ describe("EXPORT_TABLES", () => {
     expect(EXPORT_TABLES.find((e) => e.table === "gifts")?.select).not.toMatch(/submitter_hash/);
   });
 
+  it("exports Baby Future Fund events and the redesign's new columns", () => {
+    expect(EXPORT_TABLES.find((e) => e.table === "gift_events")).toMatchObject({ key: "giftEvents" });
+    expect(EXPORT_TABLES.find((e) => e.table === "gifts")?.select).toMatch(/\bevent_id\b/);
+    expect(EXPORT_TABLES.find((e) => e.table === "child_account_status")?.select).toMatch(
+      /status.*plan_name.*gift_code.*contribution_url/,
+    );
+    expect(EXPORT_TABLES.find((e) => e.table === "child_finance_finder")?.select).toMatch(/\bcontrol_ok\b/);
+    // Citizenship / SSN status stays on the device; it is never a column.
+    expect(EXPORT_TABLES.find((e) => e.table === "child_finance_finder")?.select).not.toMatch(/citizen/);
+  });
+
   it("has unique keys and keeps every previously exported key", () => {
     const keys = EXPORT_TABLES.map((e) => e.key);
     expect(new Set(keys).size).toBe(keys.length);
@@ -136,6 +147,22 @@ describe("exportUserData", () => {
       expect(Object.keys(payload)).toEqual(expect.arrayContaining(EXPORT_TABLES.map((t) => t.key)));
     },
   );
+
+  it("falls back to the pre-migration columns on an undefined column (42703)", async () => {
+    respond = (table, from) => {
+      const last = queried[queried.length - 1];
+      if (table === "child_account_status" && /\bstatus\b/.test(last.select)) {
+        return { data: null, error: { code: "42703", message: "column child_account_status.status does not exist" } };
+      }
+      return { data: table === "child_account_status" && from === 0 ? [{ account_key: "529" }] : [], error: null };
+    };
+
+    const payload = await collectUserData(user);
+
+    expect(payload.accountStatus).toEqual([{ account_key: "529" }]);
+    const selects = queried.filter((q) => q.table === "child_account_status").map((q) => q.select);
+    expect(selects[selects.length - 1]).toBe("child_id, account_key, opened_at");
+  });
 
   it("still fails on other errors that carry a code", async () => {
     respond = (table) =>

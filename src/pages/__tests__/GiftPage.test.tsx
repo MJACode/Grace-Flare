@@ -97,6 +97,27 @@ it("fills the amount and occasion note into the Venmo link and shows the 529 amo
   expect(screen.getByRole("link", { name: "Pay $25.50 with Venmo" }).getAttribute("href")).toContain("amount=25.50");
 });
 
+it("fills the Cash App amount and shows Zelle with a copy button", async () => {
+  api.load.mockResolvedValue({
+    kind: "open",
+    page: {
+      display_name: "Rosie",
+      note: null,
+      event: null,
+      ways: [
+        { type: "cashapp", value: "RosieFund", label: null },
+        { type: "zelle", value: "5551234567", label: null },
+      ],
+    },
+  });
+  renderAt(`/gift/${TOKEN}`);
+  fireEvent.click(await screen.findByRole("button", { name: "$50" }));
+  expect(screen.getByRole("link", { name: "Pay $50 with Cash App" })).toHaveAttribute("href", "https://cash.app/$RosieFund/50");
+  expect(screen.getByText("(555) 123-4567")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Copy Zelle email or phone" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "I sent it · Send my note" })).toBeInTheDocument();
+});
+
 it("fills the PayPal amount and says the note isn't carried over", async () => {
   api.load.mockResolvedValue({
     kind: "open",

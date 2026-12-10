@@ -51,6 +51,14 @@ function draftFrom(ways: GiftWay[]): WayDraft {
 
 const NOTE_MAX = 280;
 
+const VALUE_INPUT: Record<Exclude<GiftWayType, "ask">, { label: string; placeholder: string }> = {
+  ugift: { label: "529 gift code", placeholder: "Gift code" },
+  venmo: { label: "Venmo username", placeholder: "@username" },
+  paypal: { label: "PayPal.Me name", placeholder: "name" },
+  cashapp: { label: "Cash App $cashtag", placeholder: "$cashtag" },
+  zelle: { label: "Email or phone for Zelle", placeholder: "Email or phone for Zelle" },
+};
+
 export function GiftPageSheet({ open, onOpenChange, api, childFirstName }: GiftPageSheetProps) {
   const { page } = api;
   const [displayName, setDisplayName] = useState("");
@@ -85,6 +93,8 @@ export function GiftPageSheet({ open, onOpenChange, api, childFirstName }: GiftP
       setShowErrors(true);
       return;
     }
+    // useGiftPage.save runs toWaysPayload, which applies normalizeWayValue
+    // (drops a Cash App "$", reduces a Zelle phone to 10 digits).
     api.save.mutate(
       { displayName, note, ways: chosen },
       {
@@ -227,9 +237,10 @@ export function GiftPageSheet({ open, onOpenChange, api, childFirstName }: GiftP
                         />
                       )}
                       <Input
-                        aria-label={`${GIFT_WAY_LABELS[type]} ${type === "ugift" ? "code" : "username"}`}
-                        placeholder={type === "ugift" ? "Gift code" : type === "venmo" ? "@username" : "name"}
+                        aria-label={VALUE_INPUT[type].label}
+                        placeholder={VALUE_INPUT[type].placeholder}
                         value={draft.value}
+                        inputMode={type === "zelle" ? "email" : undefined}
                         autoCapitalize="none"
                         autoCorrect="off"
                         onChange={(e) => setWay(type, { value: e.target.value })}
@@ -247,7 +258,7 @@ export function GiftPageSheet({ open, onOpenChange, api, childFirstName }: GiftP
             <div className="flex gap-2 rounded-2xl bg-warning/10 p-3 text-sm" role="note">
               <AlertTriangle className="w-4 h-4 text-warning shrink-0 mt-0.5" />
               <p>
-                Your Venmo or PayPal name will be visible to anyone who has the link. Share it only with people you
+                Your Venmo, PayPal, Cash App or Zelle details will be visible to anyone who has the link. Share it only with people you
                 trust, and get a new link if it spreads further.
               </p>
             </div>

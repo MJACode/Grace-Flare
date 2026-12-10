@@ -54,11 +54,11 @@ function gift(overrides: Partial<Gift>): Gift {
   };
 }
 
-function renderSection() {
+function renderSection(contributionUrl?: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <GiftSection child={{ id: "c1", name: "Ada Lovelace", parent_id: "owner-1" }} />
+      <GiftSection child={{ id: "c1", name: "Ada Lovelace", parent_id: "owner-1" }} contributionUrl={contributionUrl} />
     </QueryClientProvider>,
   );
 }
@@ -107,6 +107,21 @@ describe("GiftSection", () => {
     expect(within(log).getByRole("button", { name: /Rose/ })).toHaveTextContent("To confirm");
     expect(within(log).getByRole("button", { name: /Sam/ })).toHaveTextContent("Not received yet");
     expect(within(log).getByRole("button", { name: /Lee/ })).toHaveTextContent("Received");
+  });
+
+  it("links the move-money card to the 529's saved contribution page", async () => {
+    state.gifts = [gift({ id: "a", amount_cents: 5000, received: true })];
+    renderSection("https://ugift529.com/x");
+    const link = await screen.findByRole("link", { name: /Add it on your plan's site/ });
+    expect(link).toHaveAttribute("href", "https://ugift529.com/x");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  it("shows no plan link without a saved contribution page", async () => {
+    state.gifts = [gift({ id: "a", amount_cents: 5000, received: true })];
+    renderSection();
+    expect(await screen.findByText("$50 to move")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /plan's site/ })).not.toBeInTheDocument();
   });
 
   it("shows one Flare+ card to a free family with nothing saved", async () => {

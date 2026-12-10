@@ -1,7 +1,7 @@
 import type { Tables } from "@/integrations/supabase/types";
 
-/** A gift as the app reads it: never the rate-limit submitter_hash. */
-export type Gift = Omit<Tables<"gifts">, "submitter_hash">;
+/** A gift as the app reads it: never the rate-limit submitter_hash; event_id arrives with the events UI. */
+export type Gift = Omit<Tables<"gifts">, "submitter_hash" | "event_id">;
 
 export type GiftOccasion = "birthday" | "holiday" | "baby_shower" | "just_because" | "other";
 

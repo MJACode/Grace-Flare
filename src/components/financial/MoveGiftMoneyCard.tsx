@@ -1,15 +1,18 @@
-import { ArrowRightLeft } from "lucide-react";
+import { ArrowRightLeft, ExternalLink } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { formatCents } from "@/lib/gifts";
 
 interface MoveGiftMoneyCardProps {
   unmovedCents: number;
   childFirstName: string;
+  /** The 529's saved contribution link, when the parent added one. */
+  contributionUrl?: string | null;
 }
 
 /** Nudge to move gift money into the child's account. Gone once every gift is marked Moved. */
-export function MoveGiftMoneyCard({ unmovedCents, childFirstName }: MoveGiftMoneyCardProps) {
+export function MoveGiftMoneyCard({ unmovedCents, childFirstName, contributionUrl }: MoveGiftMoneyCardProps) {
   if (unmovedCents <= 0) return null;
+  const link = contributionUrl?.startsWith("https://") ? contributionUrl : null;
   return (
     <Card className="border-0">
       <CardContent className="p-4 flex items-start gap-3">
@@ -22,6 +25,16 @@ export function MoveGiftMoneyCard({ unmovedCents, childFirstName }: MoveGiftMone
             Add it to {childFirstName}'s 529 or savings account from your plan's website, then open each gift and
             mark it Moved.
           </p>
+          {link && (
+            <a
+              href={link}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 min-h-[48px] text-sm font-semibold text-primary hover:underline"
+            >
+              Add it on your plan's site <ExternalLink className="w-3.5 h-3.5" aria-hidden />
+            </a>
+          )}
         </div>
       </CardContent>
     </Card>

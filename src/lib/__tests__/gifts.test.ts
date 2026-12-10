@@ -1,5 +1,14 @@
 import { formatCents, isNewGift, parseDollars, STALE_PENDING_MS, summarizeGifts, videoState, type Gift } from "@/lib/gifts";
-import { giftWayError, parseWays, showsPublicHandle, toWaysPayload } from "@/lib/giftWays";
+import {
+  GIFT_WAY_HINTS,
+  GIFT_WAY_LABELS,
+  GIFT_WAY_ORDER,
+  giftWayError,
+  normalizeWayValue,
+  parseWays,
+  showsPublicHandle,
+  toWaysPayload,
+} from "@/lib/giftWays";
 
 function gift(overrides: Partial<Gift> = {}): Gift {
   return {
@@ -141,5 +150,56 @@ describe("ways to give", () => {
     expect(showsPublicHandle(ways)).toBe(true);
     expect(showsPublicHandle([{ type: "ask" }, { type: "ugift", value: "AB12", label: "NY" }])).toBe(false);
     expect(parseWays("nope")).toEqual([]);
+  });
+
+  it("Cash App: a $cashtag, stored without the $", () => {
+    expect(giftWayError({ type: "cashapp", value: "lulu_fund" })).toBeNull();
+    expect(giftWayError({ type: "cashapp", value: " $lulu_fund " })).toBeNull();
+    expect(giftWayError({ type: "cashapp", value: "L" })).toBeNull();
+    expect(giftWayError({ type: "cashapp", value: "1lulu" })).toMatch(/cashtag/);
+    expect(giftWayError({ type: "cashapp", value: "lu-lu" })).toMatch(/cashtag/);
+    expect(giftWayError({ type: "cashapp", value: "a".repeat(21) })).toMatch(/cashtag/);
+    expect(giftWayError({ type: "cashapp", value: "$" })).toMatch(/cashtag/);
+    expect(normalizeWayValue("cashapp", " $lulu ")).toBe("lulu");
+  });
+
+  it("Zelle: an email or a 10-digit U.S. phone, stored as digits", () => {
+    expect(giftWayError({ type: "zelle", value: "lulu.mom@example.com" })).toBeNull();
+    expect(giftWayError({ type: "zelle", value: "5551234567" })).toBeNull();
+    expect(giftWayError({ type: "zelle", value: "(555) 123-4567" })).toBeNull();
+    expect(giftWayError({ type: "zelle", value: "+1 555 123 4567" })).toBeNull();
+    expect(giftWayError({ type: "zelle", value: "555123456" })).toMatch(/Zelle/);
+    expect(giftWayError({ type: "zelle", value: "not an email" })).toMatch(/Zelle/);
+    expect(giftWayError({ type: "zelle", value: `${"a".repeat(250)}@example.com` })).toMatch(/Zelle/);
+    expect(normalizeWayValue("zelle", "+1 (555) 123-4567")).toBe("5551234567");
+    expect(normalizeWayValue("zelle", " Lulu@Example.com ")).toBe("Lulu@Example.com");
+  });
+
+  it("puts Cash App and Zelle after PayPal in the payload, normalized", () => {
+    expect(GIFT_WAY_ORDER).toEqual(["ugift", "venmo", "paypal", "cashapp", "zelle", "ask"]);
+    expect(
+      toWaysPayload([
+        { type: "zelle", value: "(555) 123-4567", label: "ignored" },
+        { type: "cashapp", value: "$lulu" },
+        { type: "ask" },
+      ]),
+    ).toEqual([
+      { type: "cashapp", value: "lulu" },
+      { type: "zelle", value: "5551234567" },
+      { type: "ask" },
+    ]);
+  });
+
+  it("labels, hints and the public-handle warning cover Cash App and Zelle", () => {
+    expect(GIFT_WAY_LABELS.cashapp).toBe("Cash App");
+    expect(GIFT_WAY_LABELS.zelle).toBe("Zelle");
+    expect(GIFT_WAY_HINTS.cashapp).toBe("Your $cashtag. Anyone with the link will see it.");
+    expect(GIFT_WAY_HINTS.zelle).toBe("The email or phone your bank uses for Zelle. Anyone with the link will see it.");
+    expect(showsPublicHandle([{ type: "cashapp", value: "lulu" }])).toBe(true);
+    expect(showsPublicHandle([{ type: "zelle", value: "5551234567" }])).toBe(true);
+    expect(parseWays([{ type: "cashapp", value: "lulu" }, { type: "zelle", value: "5551234567" }])).toEqual([
+      { type: "cashapp", value: "lulu", label: null },
+      { type: "zelle", value: "5551234567", label: null },
+    ]);
   });
 });

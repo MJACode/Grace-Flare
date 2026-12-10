@@ -41,6 +41,29 @@ const store: GiftPageStore = {
     if (error) throw new Error("plus_lookup_failed");
     return data === true;
   },
+  async findEvent(eventId, childId) {
+    const { data, error } = await db
+      .from("gift_events")
+      .select("id, child_id, name, occasion, event_date, goal_cents, show_progress, closes_on, closed_at")
+      .eq("id", eventId)
+      .eq("child_id", childId)
+      .maybeSingle();
+    if (error) throw new Error("event_lookup_failed");
+    return data;
+  },
+  async sumReceived(eventId) {
+    // Summed here rather than with a PostgREST aggregate (off by default).
+    // A page takes at most 50 gifts a day, so the row count stays small.
+    const { data, error } = await db
+      .from("gifts")
+      .select("amount_cents")
+      .eq("event_id", eventId)
+      .eq("received", true)
+      .not("amount_cents", "is", null)
+      .limit(10000);
+    if (error) throw new Error("event_sum_failed");
+    return (data ?? []).reduce((s, r) => s + (r.amount_cents ?? 0), 0);
+  },
   async countSubmissions(pageId, sinceIso, submitterHash) {
     let q = db.from("gifts").select("id", { count: "exact", head: true }).eq("gift_page_id", pageId).gte("created_at", sinceIso);
     if (submitterHash) q = q.eq("submitter_hash", submitterHash);

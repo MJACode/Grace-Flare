@@ -1,4 +1,4 @@
-import { payAmount, payHref, payNote } from "@/lib/giftPayLinks";
+import { formatZelle, payAmount, payHref, payNote } from "@/lib/giftPayLinks";
 
 describe("payNote", () => {
   it.each([
@@ -77,7 +77,21 @@ describe("payHref", () => {
   it("returns null for ways without a link", () => {
     expect(payHref({ type: "ugift", value: "ABCD-1234", label: "NY 529" }, 5000, "x")).toBeNull();
     expect(payHref({ type: "ask" }, 5000, "x")).toBeNull();
-    expect(payHref({ type: "cashapp" } as never, 5000, "x")).toBeNull();
+    expect(payHref({ type: "zelle", value: "5551234567" }, 5000, "x")).toBeNull();
+    expect(payHref({ type: "cashapp" }, 5000, "x")).toBeNull();
     expect(payHref({ type: "venmo", value: "  " }, 5000, "x")).toBeNull();
+  });
+
+  it("adds the Cash App amount after the $cashtag, with or without a saved $", () => {
+    expect(payHref({ type: "cashapp", value: "RosieFund" }, 5000, "x")).toBe("https://cash.app/$RosieFund/50");
+    expect(payHref({ type: "cashapp", value: "$RosieFund" }, 2550, "x")).toBe("https://cash.app/$RosieFund/25.50");
+    expect(payHref({ type: "cashapp", value: "RosieFund" }, null, "x")).toBe("https://cash.app/$RosieFund");
+  });
+});
+
+describe("formatZelle", () => {
+  it("formats a 10-digit phone and leaves an email alone", () => {
+    expect(formatZelle("5551234567")).toBe("(555) 123-4567");
+    expect(formatZelle("rosie@example.com")).toBe("rosie@example.com");
   });
 });

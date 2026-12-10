@@ -3871,3 +3871,72 @@ A later copy pass may add the section name, e.g. "Profile → Privacy & account 
 **Code refs:** `src/pages/dashboard/ProfilePage.tsx`; chevron-class fix in `src/components/ExportHistory.tsx` and `src/components/ConnectClaudeSettings.tsx`. PR #TBD.
 
 **Follow-ups:** none required.
+---
+
+## 2026-12-10 — Baby Future Fund, PR 6 backend: Cash App and Zelle, saved account details, events
+
+**Reviewer:** in-house (founder approved the 2026-12-10 redesign decisions in spec 003 and the spec 001 amendment; Claude). **Risk level:** Medium (new stored data, two new handles shown on a public link), mitigated below. **Merging applies `20261210120000_future_fund_redesign.sql` to production and redeploys `gift-page`. It needs founder approval first.**
+
+**What this adds (backend; the screens come in the PR 6 frontend half and PR 7).**
+1. Ways to give: **Cash App** ($cashtag, stored without the "$") and **Zelle** (an email or a 10-digit U.S. phone). Zelle has no link, so the public page shows the email or phone itself. Both carry the same "Anyone with the link will see it" warning as Venmo and PayPal (`showsPublicHandle`).
+2. `child_account_status`: each account is "To look into" (no row), Opened or "Not for us" (`status = 'skipped'`). Opened accounts can store a plan name, a 529 gift code and a contribution link (https only). These are what the parent chooses to share with family; no account numbers or balances.
+3. `child_finance_finder`: two tap-only answers, `control_ok` (comfortable with the child controlling the money at 18–21) and `citizen_ssn` (is the child a U.S. citizen with an SSN: yes / no / not sure). **No SSN is collected or stored**, only the yes/no/not-sure answer. Still no income, tax or state questions.
+4. `public.gift_events`: occasion, name, optional date, optional goal, "Show progress to family" (off by default), optional linked account, auto-close date (the app sets 30 days after the event) and a closed time. No photos or invite text (spec decision 4). Gifts can carry the event (`gifts.event_id`, same child only, enforced by a composite foreign key).
+5. `gift-page` function: an event link `?e=<id>` shows the event's name, occasion, date and whether it's open. Amounts appear only when the parent turned on "Show progress", and then only the goal and the total of gifts the parent marked Received. Unknown ids and another child's events answer `event: null`, so a link can't be used to probe ids. A gift sent from an event link is tagged with the event only while it's open.
+
+**Access.** `gift_events` follows `gifts`: owner and in-entitlement co-parents read and delete; writes need Flare+; caregivers, viewers and anon get nothing. The account-status UPDATE policy (owner and co-parent) is unchanged and now covers the new columns.
+
+**Deletion and export.** `gift_events` cascades from `children` and `auth.users`, so child deletion, account deletion and the inactive purge remove it with no change to `_purge_user_data`. Deleting an event keeps its gifts (the link goes to null). New columns ride on their tables' existing cascades. Export My Data adds `giftEvents` and the new columns on `gifts`, `accountStatus` and `financeFinder`.
+
+**Disclosures.** Not changed here. **PR 7 must update** Privacy § 2 (event details, saved account details, the two new finder answers), § 5 (Cash App tag or Zelle email/phone, and event name and date, are visible to anyone with the link; goal and progress only when the parent turns it on), and the FAQ. `/subprocessors` is unchanged: Grace Flare doesn't call Cash App or Zelle; the page only shows the handle.
+
+**Tested.** Local Postgres 16 (`supabase/tests/gifts_rls/run.sh`): both gifts migrations apply twice; 53 existing checks and 76 new checks pass (way rules, account status by owner / co-parent / caregiver / other family, finder answers, event RLS by role and Flare+ lapse, cross-child event links rejected, event delete with client claims keeps gifts, child and account delete cascades). Vitest: `src/test/giftPage.server.test.ts`, `src/lib/__tests__/giftPageApi.test.ts`, `src/lib/__tests__/gifts.test.ts`, `src/lib/__tests__/exportUserData.test.ts`.
+
+**Code refs:** `supabase/migrations/20261210120000_future_fund_redesign.sql`, `supabase/functions/_shared/giftPage.ts`, `supabase/functions/gift-page/index.ts`, `src/lib/giftWays.ts`, `src/lib/giftPageApi.ts`, `src/lib/exportUserData.ts`, `src/hooks/useGifts.ts`, `src/integrations/supabase/types.ts`, `supabase/tests/gifts_rls/`. PR #TBD.
+
+**Follow-ups:**
+1. After merge: on live, confirm the new columns, the 4 `gift_events` policies, `gifts_event_same_child_fkey` (SET NULL on `event_id` only), and that anon has no privilege on `gift_events`. P0 at merge.
+2. PR 7: Privacy § 2 / § 5 and FAQ copy above, before the events UI ships. P0 for PR 7.
+3. Test every Cash App link format (`https://cash.app/$<tag>/<n>`) on a real iPhone, in-app browsers included, before the public page offers it (spec decision 1). P1.
+
+---
+
+## 2026-12-10 — Baby Future Fund, PR 6 frontend: four-question account finder, one ranked list, Cash App and Zelle on the gift page
+
+**Reviewer:** in-house (Claude pre-review, not legal advice; founder approved the spec 001 amendment in session). **Risk level:** Low.
+
+**What changed.**
+- The account finder asks four tap-only questions instead of two. The two new ones are whether the parent is comfortable with the
+  child controlling the money at 18 to 21, and whether the child is a U.S. citizen with a Social Security number. The control answer is
+  stored (`child_finance_finder.control_ok`). The citizenship answer is **kept only in the parent's device storage and never sent to
+  Grace Flare** (QA 2026-12-10: citizenship status is CPRA sensitive personal information; storing it would be a material change to
+  children's data under Privacy § 12). The `citizen_ssn` column was removed from the migration before it was applied. The number is
+  never asked for.
+- Terms (Account finder paragraph), FAQ ("Is this financial advice?") and Privacy (sponsored-content paragraph) said "two questions" /
+  "two answers". All three now say four, and Terms names them.
+- Privacy § 2 "Baby Future Fund planning data" now lists every new stored item: the control answer, "not for us", and the optional
+  plan name, gift code and contribution link, and says the citizenship answer stays on the device.
+- Cash App and Zelle are added wherever ways to give are listed: Privacy § 2 (twice), Privacy § 5, Terms § 4 Gifts, FAQ (twice).
+- **Materiality call:** non-material. Reasoning: the new stored fields are parent-entered planning preferences and account labels of
+  the same kind already disclosed (finder answers, opened accounts, 529 gift code on the gift page), used for the same purpose, seen
+  by the same people (the parent and co-parents), with no new recipient, processor or sharing. The only sensitive item (citizenship)
+  is not collected. Zelle email or phone is shown only when the parent opts in, under the same public-handle warning the founder
+  accepted for Venmo and PayPal (spec 003, 2026-12-09 #4). Founder approved merging this PR in session on 2026-12-10.
+  "Last reviewed" already reads December 10, 2026.
+- Accounts can be marked "Not for us"; that also stops the reminder for that account (a row exists).
+- The public gift page shows Cash App (link with the amount filled in) and Zelle (email or phone with a copy button). Setup warns that
+  anyone with the link sees them, the same as Venmo and PayPal (spec 003 decision 2026-12-09 #4).
+
+| # | Item | Risk | Resolution |
+|---|---|---|---|
+| R1 | Citizenship / SSN question: sensitive PI under CPRA | Low | Answer stays on the device; column removed before apply; copy says so |
+| R1a | Privacy § 2 didn't list the new stored finder/account fields | Low | Updated in this PR (QA 2026-12-10 blocker) |
+| R1b | Cash App and Zelle missing from Privacy, Terms and FAQ lists | Low | Updated in this PR (QA 2026-12-10 blocker) |
+| R1c | Older installed iOS builds read any account row as Opened, so a "Not for us" account shows as Opened there | Low | Accepted: display-only, no data loss; fixed by updating the app |
+| R2 | Terms / FAQ / Privacy described the finder as two questions | Low | Updated in this PR |
+| R3 | Zelle shows a parent's email or phone to anyone with the link | Low | Parent opts in; same warning as other handles; can turn the way off or rotate the link |
+| R4 | Sponsored links vs. the now-ranked account list (Privacy says sponsors "never appear in your account-finder results") | Low | **Resolved (founder, 2026-12-10):** sponsored links show only on the neutral, unranked list before the finder is answered; once answered, no card carries a sponsor. Privacy § sponsored-content text stays accurate unchanged. Test: `FinancialTab.test.tsx` "sponsored links" |
+
+**Code refs:** `src/lib/accountFinder.ts`, `src/components/financial/AccountFinder.tsx`, `src/components/records/FinancialTab.tsx`,
+`src/components/financial/AccountCard.tsx`, `src/pages/GiftPage.tsx`, `src/lib/giftPayLinks.ts`, `src/pages/TermsPage.tsx`,
+`src/pages/FAQPage.tsx`, `src/pages/PrivacyPage.tsx`.
