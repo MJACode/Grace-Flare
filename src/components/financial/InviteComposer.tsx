@@ -14,6 +14,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/hooks/use-toast";
 import { OCCASION_LABELS, type GiftOccasion } from "@/lib/gifts";
+import { eventOccasion, type GiftEvent } from "@/lib/giftEvents";
 import {
   INVITE_OCCASIONS,
   MAX_EVENT_NAME,
@@ -41,6 +42,8 @@ interface InviteComposerProps {
   /** The gift page's display name (what relatives already see) and link. */
   displayName: string;
   pageUrl: string;
+  /** A saved event to invite to: starts from its occasion, name and date, and links to it. */
+  event?: Pick<GiftEvent, "id" | "occasion" | "name" | "event_date"> | null;
 }
 
 const DESIGN_SWATCH: Record<CardDesign, string> = {
@@ -59,11 +62,18 @@ function shareErrorMessage(err: unknown): string {
   return "We couldn't open sharing. Try again, or use Copy message.";
 }
 
-export function InviteComposer({ open, onOpenChange, displayName, pageUrl }: InviteComposerProps) {
-  const [occasion, setOccasion] = useState<GiftOccasion>("birthday");
-  const [eventName, setEventName] = useState("");
-  const [eventDate, setEventDate] = useState("");
-  const [message, setMessage] = useState(() => inviteTemplate({ name: displayName, occasion: "birthday" }));
+export function InviteComposer({ open, onOpenChange, displayName, pageUrl, event }: InviteComposerProps) {
+  const [occasion, setOccasion] = useState<GiftOccasion>(() => (event ? eventOccasion(event) : "birthday"));
+  const [eventName, setEventName] = useState(event?.name ?? "");
+  const [eventDate, setEventDate] = useState(event?.event_date ?? "");
+  const [message, setMessage] = useState(() =>
+    inviteTemplate({
+      name: displayName,
+      occasion: event ? eventOccasion(event) : "birthday",
+      eventName: event?.name,
+      eventDate: event?.event_date ?? undefined,
+    }),
+  );
   const [edited, setEdited] = useState(false);
   const [photo, setPhoto] = useState<CardPhoto | null>(null);
   const [photoLoading, setPhotoLoading] = useState(false);
@@ -83,7 +93,8 @@ export function InviteComposer({ open, onOpenChange, displayName, pageUrl }: Inv
     [displayName, occasion, eventName, eventDate],
   );
   const suggested = useMemo(() => inviteTemplate(details), [details]);
-  const url = useMemo(() => inviteUrl(pageUrl, occasion), [pageUrl, occasion]);
+  const eventId = event?.id ?? null;
+  const url = useMemo(() => inviteUrl(pageUrl, occasion, eventId), [pageUrl, occasion, eventId]);
 
   // Release the photo's pixels when it's replaced and when the sheet closes.
   useEffect(() => () => releasePhoto(photo), [photo]);
@@ -393,7 +404,9 @@ export function InviteComposer({ open, onOpenChange, displayName, pageUrl }: Inv
               </p>
             )}
             <p className="text-xs text-muted-foreground">
-              The link opens your gift page with "{OCCASION_LABELS[occasion]}" already picked. Relatives can change it.
+              {event
+                ? `The link opens your gift page for ${event.name}, so gifts from it are grouped with this event.`
+                : `The link opens your gift page with "${OCCASION_LABELS[occasion]}" already picked. Relatives can change it.`}
             </p>
           </div>
         </div>

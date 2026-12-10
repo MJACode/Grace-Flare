@@ -1,7 +1,7 @@
 import type { Tables } from "@/integrations/supabase/types";
 
-/** A gift as the app reads it: never the rate-limit submitter_hash; event_id arrives with the events UI. */
-export type Gift = Omit<Tables<"gifts">, "submitter_hash" | "event_id">;
+/** A gift as the app reads it: never the rate-limit submitter_hash. */
+export type Gift = Omit<Tables<"gifts">, "submitter_hash">;
 
 export type GiftOccasion = "birthday" | "holiday" | "baby_shower" | "just_because" | "other";
 
@@ -62,6 +62,33 @@ export function summarizeGifts(gifts: readonly Gift[], now = new Date()): GiftSu
     if (isNewGift(g)) newCount += 1;
   }
   return { yearTotalCents, unmovedCents, pendingCents, newCount, year };
+}
+
+/** To do on the Fund home. Same rules as summarizeGifts, so counts and totals agree. */
+export type GiftToDoKind = "confirm" | "thank" | "move";
+
+export const GIFT_TODO_MATCH: Record<GiftToDoKind, (g: Gift) => boolean> = {
+  // A giver tapped "I sent it"; only the parent can say the money arrived.
+  confirm: (g) => g.source === "page" && !g.received && !g.moved,
+  thank: (g) => g.received && !g.thanked,
+  // The gifts behind summarizeGifts' unmovedCents.
+  move: (g) => g.received && !g.moved && (g.amount_cents ?? 0) > 0,
+};
+
+export interface GiftToDoCounts {
+  confirm: number;
+  /** Distinct givers, so two gifts from Grandma read as one person to thank. */
+  thank: number;
+  moveCents: number;
+}
+
+export function giftToDoCounts(gifts: readonly Gift[], unmovedCents: number): GiftToDoCounts {
+  const thankNames = new Set(gifts.filter(GIFT_TODO_MATCH.thank).map((g) => g.giver_name.trim().toLowerCase()));
+  return {
+    confirm: gifts.filter(GIFT_TODO_MATCH.confirm).length,
+    thank: thankNames.size,
+    moveCents: unmovedCents,
+  };
 }
 
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });

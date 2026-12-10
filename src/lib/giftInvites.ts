@@ -18,11 +18,14 @@ export interface InviteDetails {
   eventDate?: string;
 }
 
-/** The gift page link tagged with an occasion: `/gift/<token>?for=birthday` (FR-021). */
-export function inviteUrl(pageUrl: string, occasion: GiftOccasion): string {
-  if (!isOccasion(occasion)) return pageUrl;
+/**
+ * The gift page link tagged with an occasion: `/gift/<token>?for=birthday` (FR-021),
+ * or for a saved event `/gift/<token>?e=<event id>&for=birthday`.
+ */
+export function inviteUrl(pageUrl: string, occasion: GiftOccasion, eventId?: string | null): string {
   const u = new URL(pageUrl);
-  u.searchParams.set("for", occasion);
+  if (eventId) u.searchParams.set("e", eventId);
+  if (isOccasion(occasion)) u.searchParams.set("for", occasion);
   return u.toString();
 }
 

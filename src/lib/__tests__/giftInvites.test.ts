@@ -8,7 +8,7 @@ import {
   inviteTemplate,
   inviteUrl,
 } from "@/lib/giftInvites";
-import { occasionFromQuery } from "@/lib/giftPageApi";
+import { eventIdFromQuery, occasionFromQuery } from "@/lib/giftPageApi";
 import { wrapLines } from "@/lib/giftInviteCard";
 
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
@@ -22,6 +22,13 @@ describe("inviteUrl", () => {
       expect(url).toBe(`${PAGE}?for=${o}`);
       expect(occasionFromQuery(new URL(url).searchParams.get("for"))).toBe(o);
     }
+  });
+
+  it("adds a saved event's id ahead of the occasion", () => {
+    const id = "0b7e3c1a-1111-4222-8333-944455556666";
+    const url = inviteUrl(PAGE, "birthday", id);
+    expect(url).toBe(`${PAGE}?e=${id}&for=birthday`);
+    expect(eventIdFromQuery(new URL(url).searchParams.get("e"))).toBe(id);
   });
 
   it("leaves the link alone for an unknown occasion", () => {
