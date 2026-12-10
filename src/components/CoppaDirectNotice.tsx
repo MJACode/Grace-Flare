@@ -9,7 +9,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/hooks/use-toast";
 
 // Bump whenever the direct-notice text below changes; the server records which version was signed.
-export const COPPA_DIRECT_NOTICE_VERSION = "2026-12-06";
+export const COPPA_DIRECT_NOTICE_VERSION = "2026-12-10";
 
 interface Props {
   onAcknowledged: () => void;
@@ -95,8 +95,11 @@ export function CoppaDirectNotice({ onAcknowledged, onCancel }: Props) {
             each under a written data-processing agreement, plus any co-parent or
             caregiver you explicitly invite via Partner Access. If you set up a
             gift page, anyone you give the link to sees the name and note you put
-            on it and the ways to give you choose. We do not sell or
-            share your child's data for advertising.
+            on it and the ways to give you choose. If you or a co-parent choose to
+            connect your own AI assistant (an optional Flare+ feature), your
+            child's logs are also sent to that assistant's provider, for example
+            Anthropic, OpenAI or xAI, under that person's own account and settings
+            with them. We do not sell or share your child's data for advertising.
           </p>
         </div>
         <div>

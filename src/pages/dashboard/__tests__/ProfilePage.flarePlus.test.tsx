@@ -49,7 +49,6 @@ vi.mock("@/integrations/supabase/client", () => ({ supabase: { functions: { invo
 vi.mock("@/components/PediatricianExport", () => ({ default: Empty }));
 vi.mock("@/components/ExportHistory", () => ({ default: Empty }));
 vi.mock("@/components/PartnerManagement", () => ({ default: Empty }));
-vi.mock("@/components/ConnectClaudeSettings", () => ({ default: Empty }));
 vi.mock("@/components/TrackingScheduleSettings", () => ({ TrackingScheduleSettings: Empty }));
 vi.mock("@/components/PushNotificationSetting", () => ({ PushNotificationSetting: Empty }));
 vi.mock("@/components/FeedbackDialog", () => ({ FeedbackDialog: Empty }));

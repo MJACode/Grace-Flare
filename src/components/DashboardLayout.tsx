@@ -34,6 +34,7 @@ const backTargets: Record<string, { to: string; label: string }> = {
   "/dashboard/sleep/history": { to: "/dashboard/sleep", label: "Sleep" },
   "/dashboard/profile": { to: "/dashboard", label: "Home" },
   "/dashboard/calendar": { to: "/dashboard", label: "Home" },
+  "/dashboard/ai-assistant": { to: "/dashboard/profile", label: "Profile" },
 };
 
 export default function DashboardLayout() {

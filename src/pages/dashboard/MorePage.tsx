@@ -7,7 +7,7 @@
 // surface, reached from Profile and from the AI surfaces that use it.
 
 import { Link } from "react-router-dom";
-import { Activity, Brain, ChevronRight, DollarSign, Ear, FileText, Pill, Scale, Sparkles, Stethoscope, TrendingUp, User } from "lucide-react";
+import { Activity, Bot, Brain, ChevronRight, DollarSign, Ear, FileText, Pill, Scale, Sparkles, Stethoscope, TrendingUp, User } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { usePremium } from "@/hooks/usePremium";
@@ -84,6 +84,15 @@ const tools: ToolItem[] = [
     path: "/dashboard/weekly",
     colorClass: "bg-accent/40",
     iconClass: "text-accent-foreground",
+  },
+  {
+    label: "AI Assistant",
+    description: "Connect Claude, ChatGPT or Grok",
+    icon: Bot,
+    path: "/dashboard/ai-assistant",
+    colorClass: "bg-primary/10",
+    iconClass: "text-primary",
+    premium: true,
   },
   {
     label: "Profile",

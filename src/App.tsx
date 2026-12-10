@@ -29,6 +29,7 @@ import { FEEDING_ALLERGENS_PATH } from "@/lib/feedingRoutes";
 
 import MilestonesPage from "./pages/dashboard/MilestonesPage";
 import ChildContextPage from "./pages/dashboard/ChildContextPage";
+import AiAssistantPage from "./pages/dashboard/AiAssistantPage";
 import LeapsPage from "./pages/dashboard/LeapsPage";
 import GrowthPage from "./pages/dashboard/GrowthPage";
 import ProfilePage from "./pages/dashboard/ProfilePage";
@@ -127,6 +128,7 @@ const App = () => (
                   }
                 />
                 <Route path="child-context" element={<ChildContextPage />} />
+                <Route path="ai-assistant" element={<AiAssistantPage />} />
                 <Route path="leaps" element={<LeapsPage />} />
                 <Route path="growth" element={<GrowthPage />} />
                 <Route path="profile" element={<ProfilePage />} />

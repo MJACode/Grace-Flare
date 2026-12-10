@@ -1,0 +1,1 @@
+- 2026-12-10 — Overwrote tasks/todo.md with a heredoc `>` — always append (`>>`) or Read first; check `git diff --stat` after writing shared files.

@@ -12,7 +12,7 @@ const EXCLUDED = new Set([
   path.join(SRC, "services/preVisitPdf.ts"),
 ]);
 const FONT_MONO_ALLOWLIST = new Set([
-  "src/components/ConnectClaudeSettings.tsx",
+  "src/components/AiAssistantSettings.tsx",
   "src/components/onboarding/InviteShareSheet.tsx",
 ]);
 
@@ -103,7 +103,7 @@ describe("typography guard", () => {
     expect(findViolations("src/x.tsx", 'tick={{ fontSize: isMobile ? 12 : 14 }} fontSize="0.75rem"')).toEqual([]);
     expect(findViolations("src/x.tsx", '<text fontSize="12">Day 5 of 7</text>')).toEqual([]);
     expect(
-      findViolations("src/components/ConnectClaudeSettings.tsx", '<p className="font-mono">'),
+      findViolations("src/components/AiAssistantSettings.tsx", '<p className="font-mono">'),
     ).toEqual([]);
   });
 });

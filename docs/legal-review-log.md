@@ -3973,3 +3973,79 @@ parent must turn on per event. No new processor, no new recipient, no child data
 
 **Code refs:** `src/pages/PrivacyPage.tsx`, `src/pages/FAQPage.tsx`; feature code in `src/components/financial/*`,
 `src/hooks/useGiftEvents.ts`, `src/lib/giftEvents.ts`, `src/pages/GiftPage.tsx`.
+
+---
+
+## 2026-12-10 — Connect to Claude becomes "AI Assistant" (Claude, ChatGPT, Grok)
+
+**Reviewer:** in-house (Claude pre-review via the `legal` agent, not legal advice; founder approved scope in session: own page,
+three assistants, Flare+ gate unchanged). **Risk level:** Medium. **Status:** L1–L4 decided and implemented in PR #349; MCP security
+hardening (separate audit, same PR) also lands before the first parent connects.
+
+**What changed.** The MCP card moved out of Profile into its own page, Profile → AI Assistant (`/dashboard/ai-assistant`, also
+in More). The page gives setup steps for Claude, ChatGPT, and Grok, each ending in an optional "turn off model training" step.
+Server unchanged: same read-only tools, same consent screen, same Flare+ gate. Registration was never Claude-only (open dynamic
+client registration plus PKCE). **Not yet proven:** `mcp_clients` on live has 0 rows, so no assistant, Claude included, has
+completed a connection against production. ChatGPT and Grok need a real end-to-end test before parents are pointed at them.
+
+**Disclosures updated.**
+- Privacy § 4: names Claude, ChatGPT, and Grok "or another assistant that supports this kind of connection" (open registration
+  means the list can't be closed). Says the parent's own agreement and settings with that provider decide retention **and
+  model training**, and recommends checking the training setting. Says these providers aren't subprocessors, and that a
+  co-parent or caregiver with access can also connect their own assistant (true of the current code; see L1). Dropped the old
+  sentence that our Anthropic DPA "covers that transmission": the parent's own Claude pulls the data under the parent's terms,
+  so Anthropic isn't processing it for us, and the sentence wasn't accurate even for Claude.
+- Privacy § 5: same recipient wording; each person revokes their own connections.
+- `/subprocessors`: all MCP wording removed from the Anthropic row. "Not used to train models" is now scoped to "data Grace
+  Flare sends to Anthropic". New section, "Assistants you connect yourself (not subprocessors)", outside the list.
+- FAQ: new entry on connecting an assistant (includes the training-setting line). The "third parties" answer now mentions it.
+- Consent screen: neutral recipient wording plus a bold training-setting line; fixed a missing space after "your own AI assistant".
+- Page footnote: answers can be wrong, aren't medical advice; training-setting line.
+
+**Materiality call: non-material (founder, 2026-12-10).** See L3.
+
+| # | Item | Risk | Resolution |
+|---|---|---|---|
+| L1 | Co-parents and caregivers can grant their own assistant access to the owner's child; the owner can't see or revoke it | High | **Founder decision 2026-12-10: owner and co-parents only.** Caregivers are blocked at approve and on every tool call (server). Privacy § 4/§ 5, FAQ and direct notice say so |
+| L2 | Consent screen doesn't name who's asking; open registration allows a phishing client | High | **Founder approved 2026-12-10.** Consent screen shows the registered name and the verified redirect host, with a warning for unrecognised hosts |
+| L3 | Material-change notice (Privacy § 13) | High | **Founder decision 2026-12-10: non-material.** Grace Flare's own collection, use and disclosure practices are unchanged; the server was never assistant-restricted; no data moves without a new per-connection approval on the consent screen, which now names the recipient and the training risk; 0 existing grants, so no prior consent is widened |
+| L4 | COPPA direct notice (`CoppaDirectNotice.tsx`) doesn't mention the assistant path | Medium | **Done.** One sentence added; `COPPA_DIRECT_NOTICE_VERSION` bumped to 2026-12-10. Acknowledgement is once-only, so existing signers aren't re-prompted; new signatures record the new version |
+| L5 | Consumer AI may train on child data | Medium | Disclosed in Privacy, FAQ, consent, footnote; training-off step in every guide |
+| L6 | Spoofable `client_name` in the connected list | Low | Shown raw, never upgraded to a brand; host-based name is a follow-up with L2 |
+| L7 | Vendor menu names change | Low | Steps name the place and action; re-check quarterly |
+| Q | For outside counsel when commissioned: is a parent-directed release to a training-capable consumer AI a § 312.2 "disclosure" (email-plus would then be unavailable)? | — | Logged |
+
+**Code refs:** `src/pages/PrivacyPage.tsx`, `src/pages/SubprocessorsPage.tsx`, `src/pages/FAQPage.tsx`,
+`src/pages/McpConsentPage.tsx`, `src/components/AiAssistantSettings.tsx`, `src/lib/aiAssistantGuides.ts`,
+`src/pages/dashboard/AiAssistantPage.tsx`, `supabase/functions/mcp/index.ts` (gate message only).
+
+## 2026-12-10 — MCP server hardening: co-parent-only enforced on the server, consent screen names the requester
+
+**Reviewer:** in-house (backend agent; founder-approved scope, PR #349). **Risk level:** Medium (closes L1 and L2 of the entry
+above on the server). **Status:** code + migration `20261210140000_mcp_hardening.sql` in PR #349; applies on merge. Live had 0
+rows in `mcp_clients` / `mcp_access_tokens` / `mcp_authorization_grants`, so no existing connection is affected.
+
+**What changed.**
+- **Who can connect (L1).** `/oauth/approve` now refuses anyone who doesn't own a child and isn't an active, seat-entitled
+  co-parent of one (`mcp_can_connect()`), with "Only a parent or co-parent can connect an AI assistant." Every tool call is
+  gated by `mcp_can_read_child()`, and `list_accessible_children` lists only those children. A caregiver-only, viewer-only,
+  archived or foreign child id gets the same "Child not found" result. In-app access for caregivers is unchanged (no RLS
+  policy or in-app helper touched). This makes the server match what Privacy § 4 and the FAQ already say.
+- **Consent screen names the requester (L2).** The page fetches the registered `client_name` from `GET /oauth/client` (only
+  for a registered client + redirect pair, so a hand-made consent link can't borrow a trusted name) and shows "**{name}** at
+  **{host}** wants to read {child}'s logs." The host is parsed from the same redirect URI that `/oauth/approve` re-validates,
+  so it is where the code goes. Hosts other than Claude, ChatGPT/OpenAI, Grok/xAI (and subdomains) or localhost show "We
+  don't recognise this app. Only approve if you started this connection yourself." Registration is not host-restricted.
+- **Data minimisation.** Six RPCs that returned whole rows (including `parent_id` and bookkeeping columns) now return explicit
+  user-facing columns only. Tool errors no longer carry database messages.
+- **Token lifetime.** A connection can be refreshed for at most 90 days, then the parent re-approves. Reusing an old refresh
+  token, or replaying a used authorization code, revokes the connection.
+
+**Disclosures:** none needed. Privacy § 4 / § 5, FAQ and the direct notice already say caregivers can't connect; consent copy
+adds the requester line and the warning only. **Follow-ups:** consent-screen child list still comes from `useChildren`, which
+also includes children the user only has caregiver access to (display only; the server gate is authoritative). No rate
+limiting on `/oauth/register` or `/oauth/token` yet.
+
+**Code refs:** `supabase/functions/mcp/index.ts`, `supabase/functions/_shared/childDataTools.ts`,
+`supabase/functions/_shared/mcpOAuth.ts`, `src/pages/McpConsentPage.tsx`, `src/lib/mcpKnownHosts.ts`,
+`supabase/migrations/20261210140000_mcp_hardening.sql`.
