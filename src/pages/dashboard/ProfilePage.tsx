@@ -58,7 +58,7 @@ const MUTABLE_CATEGORIES = [
   },
   {
     category: "finance",
-    label: "Finance",
+    label: "Baby Future Fund",
     description: "A heads-up when it's a good time to open an account",
   },
 ] as const;

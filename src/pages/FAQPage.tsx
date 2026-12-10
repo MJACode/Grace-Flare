@@ -18,7 +18,7 @@ const FAQS = [
   },
   {
     q: "What data does Grace Flare store?",
-    a: "We store the information you enter: your child's name, date of birth, feeding, sleep, diaper, allergen, milestone, and health logs, the foods you're leaving out for your child, play activities you've tried, and your Sign Language progress (which signs you're working on and the days you modeled them). We also keep how you offer solids and your child's current weekly plans (a meal plan, plus the other weekly plans with Flare+). We also store your account email and any notes you add. Recent logs are also saved on your phone so the app works offline. See our Privacy Policy for full details.",
+    a: "We store the information you enter: your child's name, date of birth, feeding, sleep, diaper, allergen, milestone, and health logs, the foods you're leaving out for your child, play activities you've tried, and your Sign Language progress (which signs you're working on and the days you modeled them). We also keep how you offer solids and your child's current weekly plans (a meal plan, plus the other weekly plans with Flare+). We also store your account email, any notes you add, and gifts in Baby Future Fund (gifts you log, and the name, email if given, message, amount and any video someone leaves on your gift page). Recent logs are also saved on your phone so the app works offline. See our Privacy Policy for full details.",
   },
   {
     q: "Is my child's data sent to third parties?",
@@ -30,7 +30,7 @@ const FAQS = [
   },
   {
     q: "Can I share access with my partner or caregiver?",
-    a: "Yes. You can invite a co-parent or caregiver via the Partner Management section in your Profile. The free plan includes one additional person; Flare+ includes four. A co-parent gets the same access you have. A caregiver logs feeds, sleep, and diapers; on Flare+ you can also give a caregiver the sleep & feed coach (nap and feed predictions). Finance is shared with co-parents only. If your Flare+ subscription ends, the person who joined first keeps access and anyone else is put on hold until you restart Flare+. Going on hold doesn't delete anything. You can pause or remove anyone at any time from the same section. Deleting a child or your account deletes that data for everyone. Any offline copy on someone else's phone is cleared the next time it connects.",
+    a: "Yes. You can invite a co-parent or caregiver via the Partner Management section in your Profile. The free plan includes one additional person; Flare+ includes four. A co-parent gets the same access you have. A caregiver logs feeds, sleep, and diapers; on Flare+ you can also give a caregiver the sleep & feed coach (nap and feed predictions). Baby Future Fund, including gifts, is shared with co-parents only. If your Flare+ subscription ends, the person who joined first keeps access and anyone else is put on hold until you restart Flare+. Going on hold doesn't delete anything. You can pause or remove anyone at any time from the same section. Deleting a child or your account deletes that data for everyone. Any offline copy on someone else's phone is cleared the next time it connects.",
   },
   {
     q: "How do I delete my child's data or my account?",
@@ -38,10 +38,14 @@ const FAQS = [
   },
   {
     q: "Does Grace Flare give financial advice?",
-    a: "No. The Finance section explains common types of children's savings accounts and suggests which types to look into, using only your child's birth date and your two answers. It doesn't know your income, taxes, or state, and it doesn't recommend any specific plan, investment, or company. For advice about your situation, talk to a tax professional or a licensed financial advisor.",
+    a: "No. The Baby Future Fund section explains common types of children's savings accounts and suggests which types to look into, using only your child's birth date and your two answers. It doesn't know your income, taxes, or state, and it doesn't recommend any specific plan, investment, or company. For advice about your situation, talk to a tax professional or a licensed financial advisor.",
   },
   {
-    q: "Why are there ads in Finance?",
+    q: "How does gifting work?",
+    a: "Gifting is part of Flare+, in Baby Future Fund. If you set up a gift page, you share one link with family. They leave a message or a short video and see how you'd like them to give: a 529 gift code, Venmo, PayPal, or asking you directly. The money never goes through Grace Flare; it goes straight from them to you or your child's account. You can also add a gift by hand, like a check or cash. For each gift, you track Received, Thanked, and Moved. Only you and your co-parents see gifts. Anyone with the link sees the name and note you put on the page and the ways to give, including any Venmo or PayPal name, so share it only with people you trust. You can turn the page off or get a new link at any time. Deleting a gift deletes its video too. If Flare+ ends, the page closes, but you can still watch, save, and delete your gifts. See § 2 and § 5 of our Privacy Policy.",
+  },
+  {
+    q: "Why are there ads in Baby Future Fund?",
     a: "Some account cards may show an \"Open with\" button from a financial firm that pays us. These are always labeled \"Ad.\" Ads never change which accounts we suggest, never appear in your finder results, and we never send the firm anything about you or your child. We haven't reviewed the firm or its products. See § 6 of our Privacy Policy.",
   },
   {
