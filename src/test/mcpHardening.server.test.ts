@@ -15,6 +15,7 @@ import {
   REFRESH_REUSE_GRACE_MS,
   normalizeScope,
   sanitizeClientName,
+  routeSuffix,
   validateRegistration,
 } from "../../supabase/functions/_shared/mcpOAuth";
 import { isRecognizedAssistantHost, redirectHostInfo } from "@/lib/mcpKnownHosts";
@@ -230,5 +231,32 @@ describe("mcpKnownHosts", () => {
     expect(redirectHostInfo("https://claude.ai.evil.com/cb")).toEqual({ host: "claude.ai.evil.com", recognized: false });
     expect(redirectHostInfo("not a url")).toBeNull();
     expect(redirectHostInfo(null)).toBeNull();
+  });
+});
+
+describe("routeSuffix", () => {
+  it("strips the hosted function-name prefix (/mcp/...)", () => {
+    expect(routeSuffix("/mcp/oauth/register")).toBe("/oauth/register");
+    expect(routeSuffix("/mcp/.well-known/oauth-authorization-server")).toBe(
+      "/.well-known/oauth-authorization-server",
+    );
+    expect(routeSuffix("/mcp/.well-known/oauth-protected-resource/mcp")).toBe(
+      "/.well-known/oauth-protected-resource/mcp",
+    );
+  });
+
+  it("resolves the Vercel /mcp rewrite (/mcp/mcp) to the MCP endpoint", () => {
+    expect(routeSuffix("/mcp/mcp")).toBe("/mcp");
+    expect(routeSuffix("/mcp/mcp/")).toBe("/mcp");
+  });
+
+  it("still strips the full /functions/v1/mcp prefix", () => {
+    expect(routeSuffix("/functions/v1/mcp/oauth/token")).toBe("/oauth/token");
+    expect(routeSuffix("/functions/v1/mcp/mcp")).toBe("/mcp");
+  });
+
+  it("does not strip a prefix that only looks like the function name", () => {
+    expect(routeSuffix("/mcpx/oauth/token")).toBe("/mcpx/oauth/token");
+    expect(routeSuffix("/mcp")).toBe("/");
   });
 });

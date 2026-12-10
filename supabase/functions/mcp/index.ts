@@ -54,6 +54,7 @@ import {
   MCP_SCOPE,
   normalizeScope,
   REFRESH_ABSOLUTE_LIFETIME_MS,
+  routeSuffix,
   sanitizeClientName,
   validateRegistration,
 } from "../_shared/mcpOAuth.ts";
@@ -195,16 +196,6 @@ function adminClient() {
 // Path routing: match on the suffix after the function name so both the direct
 // /functions/v1/mcp/... path and the Vercel-rewritten apex path resolve.
 // ---------------------------------------------------------------------------
-function routeSuffix(pathname: string): string {
-  // Strip a leading /functions/v1/mcp if present (direct invocation).
-  let p = pathname;
-  const fnPrefix = "/functions/v1/mcp";
-  if (p.startsWith(fnPrefix)) p = p.slice(fnPrefix.length);
-  // Normalize trailing slash, ensure leading slash.
-  if (!p.startsWith("/")) p = "/" + p;
-  if (p.length > 1 && p.endsWith("/")) p = p.replace(/\/+$/, "");
-  return p === "" ? "/" : p;
-}
 
 // ===========================================================================
 // Handlers

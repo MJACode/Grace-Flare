@@ -133,3 +133,23 @@ export function validateRegistration(body: unknown): RegistrationResult {
     clientName: sanitizeClientName(b.client_name),
   };
 }
+
+/**
+ * The route after the function name. Hosted Supabase hands the function a
+ * pathname that starts with `/mcp` (the function's name), e.g. `/mcp/oauth/register`
+ * or, through the Vercel `/mcp` rewrite, `/mcp/mcp`. Local `supabase functions
+ * serve` and some proxies pass `/functions/v1/mcp/...`. Strip whichever prefix is
+ * present, exactly once, so `/mcp/mcp` resolves to the MCP endpoint `/mcp`.
+ */
+export function routeSuffix(pathname: string): string {
+  let p = pathname;
+  for (const prefix of ["/functions/v1/mcp", "/mcp"]) {
+    if (p === prefix || p.startsWith(prefix + "/")) {
+      p = p.slice(prefix.length);
+      break;
+    }
+  }
+  if (!p.startsWith("/")) p = "/" + p;
+  if (p.length > 1 && p.endsWith("/")) p = p.replace(/\/+$/, "");
+  return p;
+}
