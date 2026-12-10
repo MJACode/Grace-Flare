@@ -139,11 +139,11 @@ export default function ConnectClaudeSettings() {
         {/* How to connect — informational, rendered for both tiers so free
             users can see what they'd be setting up. */}
         <Collapsible>
-          <CollapsibleTrigger className="w-full">
+          <CollapsibleTrigger className="group w-full">
             <div className="flex items-center gap-2 bg-background rounded-lg px-3 py-2">
               <HelpCircle className="w-4 h-4 text-primary shrink-0" />
               <span className="text-xs font-semibold flex-1 text-left">How to connect</span>
-              <ChevronDown className="w-4 h-4 text-muted-foreground transition-transform [[data-state=open]_&]:rotate-180" />
+              <ChevronDown className="w-4 h-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
             </div>
           </CollapsibleTrigger>
           <CollapsibleContent className="pt-2 px-1">
