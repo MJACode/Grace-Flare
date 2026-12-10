@@ -9,6 +9,8 @@ import {
   handleGiftPage,
   hmacHex,
   validateSubmission,
+  eventIsOpen,
+  type GiftEventRow,
   type GiftPageDeps,
   type GiftPageRow,
   type GiftPageStore,
@@ -28,6 +30,23 @@ const PAGE_ID = "99999999-0000-4000-8000-000000000099";
 const GIFT_ID = "11111111-1111-4111-8111-111111111111";
 const ORIGIN = "https://graceflare.com";
 const NOW = new Date("2026-12-10T12:00:00.000Z");
+const EVENT_ID = "e1e1e1e1-0000-4000-8000-0000000000e1";
+const OTHER_CHILD = "b1b1b1b1-0000-4000-8000-0000000000b1";
+
+function event(over: Partial<GiftEventRow> = {}): GiftEventRow {
+  return {
+    id: EVENT_ID,
+    child_id: CHILD,
+    name: "Ava turns 1",
+    occasion: "birthday",
+    event_date: "2026-12-20",
+    goal_cents: 50_000,
+    show_progress: true,
+    closes_on: "2027-01-19",
+    closed_at: null,
+    ...over,
+  };
+}
 
 function page(over: Partial<GiftPageRow> = {}): GiftPageRow {
   return {
@@ -51,17 +70,32 @@ function fakeStore(opts: {
   gift?: PendingGift | null;
   stat?: { size: number; mimetype: string } | null;
   signFails?: boolean;
+  /** Every event in the fake DB, any child. findEvent filters by child like the real query. */
+  events?: GiftEventRow[];
+  raised?: number;
+  eventLookupFails?: boolean;
 } = {}) {
   const inserted: NewGiftRow[] = [];
   const videoSets: Array<[string, string]> = [];
   const removed: string[] = [];
   const countCalls: Array<{ since: string; hash?: string }> = [];
+  const eventLookups: Array<[string, string]> = [];
+  const sumCalls: string[] = [];
   const store: GiftPageStore = {
     async findPageByToken(t) {
       return t === TOKEN ? (opts.page === undefined ? page() : opts.page) : null;
     },
     async ownerHasPlus() {
       return opts.plus ?? true;
+    },
+    async findEvent(id, childId) {
+      eventLookups.push([id, childId]);
+      if (opts.eventLookupFails) throw new Error("event_lookup_failed");
+      return (opts.events ?? []).find((e) => e.id === id && e.child_id === childId) ?? null;
+    },
+    async sumReceived(id) {
+      sumCalls.push(id);
+      return opts.raised ?? 0;
     },
     async countSubmissions(_p, since, hash) {
       countCalls.push({ since, hash });
@@ -89,7 +123,7 @@ function fakeStore(opts: {
       removed.push(path);
     },
   };
-  return { store, inserted, videoSets, removed, countCalls };
+  return { store, inserted, videoSets, removed, countCalls, eventLookups, sumCalls };
 }
 
 function deps(store: GiftPageStore, over: Partial<GiftPageDeps> = {}): GiftPageDeps {
@@ -128,6 +162,7 @@ describe("GET page", () => {
         note: "Saving for school",
         ways_to_give: [{ type: "ugift", value: "AB12-CD34", label: "NY 529" }, { type: "ask" }],
       },
+      event: null,
     });
     expect(JSON.stringify(body)).not.toContain(OWNER);
     expect(JSON.stringify(body)).not.toContain(CHILD);
@@ -147,6 +182,93 @@ describe("GET page", () => {
   });
 });
 
+describe("GET page with an event (?e=)", () => {
+  const getEvent = (e: string) =>
+    new Request(`https://fn.test/gift-page?token=${TOKEN}&e=${encodeURIComponent(e)}`, { headers: { origin: ORIGIN } });
+
+  it("returns the event with progress when the parent shows progress and set a goal", async () => {
+    const f = fakeStore({ events: [event()], raised: 12_500 });
+    const body = await (await handleGiftPage(getEvent(EVENT_ID), deps(f.store))).json();
+    expect(body.event).toEqual({
+      id: EVENT_ID,
+      name: "Ava turns 1",
+      occasion: "birthday",
+      event_date: "2026-12-20",
+      is_open: true,
+      progress: { raised_cents: 12_500, goal_cents: 50_000 },
+    });
+    expect(f.eventLookups).toEqual([[EVENT_ID, CHILD]]);
+    expect(f.sumCalls).toEqual([EVENT_ID]);
+    expect(JSON.stringify(body)).not.toContain(CHILD);
+    expect(body.page.display_name).toBe("Ava");
+  });
+
+  it("hides progress (and never sums gifts) unless show_progress is on", async () => {
+    const f = fakeStore({ events: [event({ show_progress: false })], raised: 12_500 });
+    const body = await (await handleGiftPage(getEvent(EVENT_ID), deps(f.store))).json();
+    expect(body.event.progress).toBeNull();
+    expect(JSON.stringify(body)).not.toContain("50000");
+    expect(JSON.stringify(body)).not.toContain("12500");
+    expect(f.sumCalls).toEqual([]);
+  });
+
+  it("hides progress when there is no goal, even with show_progress on", async () => {
+    const f = fakeStore({ events: [event({ goal_cents: null })], raised: 12_500 });
+    const body = await (await handleGiftPage(getEvent(EVENT_ID), deps(f.store))).json();
+    expect(body.event.progress).toBeNull();
+    expect(f.sumCalls).toEqual([]);
+  });
+
+  it.each([
+    ["another child's event", [event({ child_id: OTHER_CHILD })], EVENT_ID],
+    ["an unknown event id", [event()], "e2e2e2e2-0000-4000-8000-0000000000e2"],
+    ["a malformed event id", [event()], "not-a-uuid"],
+  ])("%s gives event: null and keeps the page open", async (_l, events, id) => {
+    const f = fakeStore({ events });
+    const res = await handleGiftPage(getEvent(id), deps(f.store));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.event).toBeNull();
+    expect(body.page.display_name).toBe("Ava");
+    expect(f.sumCalls).toEqual([]);
+  });
+
+  it("a store that ignores the child filter still can't leak another child's event", async () => {
+    const f = fakeStore();
+    f.store.findEvent = async () => event({ child_id: OTHER_CHILD });
+    const body = await (await handleGiftPage(getEvent(EVENT_ID), deps(f.store))).json();
+    expect(body.event).toBeNull();
+  });
+
+  it("an event lookup failure gives event: null, not a 500", async () => {
+    const f = fakeStore({ eventLookupFails: true });
+    const res = await handleGiftPage(getEvent(EVENT_ID), deps(f.store));
+    expect(res.status).toBe(200);
+    expect((await res.json()).event).toBeNull();
+  });
+
+  it.each([
+    ["closed by the parent", event({ closed_at: "2026-12-01T00:00:00Z" })],
+    ["past its closes_on date", event({ closes_on: "2026-12-09" })],
+  ])("an event %s still shows, with is_open false", async (_l, ev) => {
+    const body = await (await handleGiftPage(getEvent(EVENT_ID), deps(fakeStore({ events: [ev] }).store))).json();
+    expect(body.event).toMatchObject({ id: EVENT_ID, is_open: false });
+  });
+
+  it("a closed page stays closed whatever the event", async () => {
+    const f = fakeStore({ plus: false, events: [event()] });
+    expect(await (await handleGiftPage(getEvent(EVENT_ID), deps(f.store))).json()).toEqual({ closed: true });
+    expect(f.eventLookups).toEqual([]);
+  });
+
+  it("eventIsOpen matches the SQL rule, including the closes_on day itself", () => {
+    expect(eventIsOpen({ closed_at: null, closes_on: null }, "2026-12-10")).toBe(true);
+    expect(eventIsOpen({ closed_at: null, closes_on: "2026-12-10" }, "2026-12-10")).toBe(true);
+    expect(eventIsOpen({ closed_at: null, closes_on: "2026-12-09" }, "2026-12-10")).toBe(false);
+    expect(eventIsOpen({ closed_at: "2026-12-01T00:00:00Z", closes_on: null }, "2026-12-10")).toBe(false);
+  });
+});
+
 describe("submit", () => {
   it("saves a text gift as a page gift with a submitter hash and no video", async () => {
     const f = fakeStore();
@@ -160,6 +282,7 @@ describe("submit", () => {
       child_id: CHILD,
       parent_id: OWNER,
       gift_page_id: PAGE_ID,
+      event_id: null,
       source: "page",
       giver_name: "Grandma Jo",
       giver_email: "jo@example.com",
@@ -171,6 +294,31 @@ describe("submit", () => {
     });
     expect(row.submitter_hash).toMatch(/^[0-9a-f]{64}$/);
     expect(row.submitter_hash).not.toContain("203.0.113.7");
+  });
+
+  it("links the gift to an open event of the page's child", async () => {
+    const f = fakeStore({ events: [event()] });
+    const res = await handleGiftPage(submit({ event_id: EVENT_ID }), deps(f.store));
+    expect(res.status).toBe(200);
+    expect(f.inserted[0].event_id).toBe(EVENT_ID);
+    expect(f.eventLookups).toEqual([[EVENT_ID, CHILD]]);
+  });
+
+  it.each([
+    ["another child's event", { events: [event({ child_id: OTHER_CHILD })] }, EVENT_ID],
+    ["a closed event", { events: [event({ closed_at: "2026-12-01T00:00:00Z" })] }, EVENT_ID],
+    ["an event past closes_on", { events: [event({ closes_on: "2026-12-09" })] }, EVENT_ID],
+    ["an unknown event", { events: [] }, EVENT_ID],
+    ["a malformed id", { events: [event()] }, "x"],
+    ["a non-string id", { events: [event()] }, 42],
+    ["a failed lookup", { events: [event()], eventLookupFails: true }, EVENT_ID],
+  ])("stores event_id null for %s, without an error", async (_l, opts, id) => {
+    const f = fakeStore(opts);
+    const res = await handleGiftPage(submit({ event_id: id }), deps(f.store));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ gift_id: GIFT_ID });
+    expect(f.inserted).toHaveLength(1);
+    expect(f.inserted[0].event_id).toBeNull();
   });
 
   it("accepts MediaRecorder MIME types with codec parameters", async () => {

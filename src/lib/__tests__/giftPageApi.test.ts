@@ -1,6 +1,7 @@
 import {
   GiftPageError,
   describeGiftPageError,
+  eventIdFromQuery,
   finalizeGift,
   loadGiftPage,
   occasionFromQuery,
@@ -52,9 +53,80 @@ describe("loadGiftPage", () => {
     const res = await loadGiftPage(TOKEN);
     expect(res).toEqual({
       kind: "open",
-      page: { display_name: "Rosie", note: null, ways: [{ type: "venmo", value: "@rosie-fund", label: null }] },
+      page: { display_name: "Rosie", note: null, ways: [{ type: "venmo", value: "@rosie-fund", label: null }], event: null },
     });
     expect(String(fetchMock.mock.calls[0][0])).toContain(`/functions/v1/gift-page?token=${TOKEN}`);
+    expect(String(fetchMock.mock.calls[0][0])).not.toContain("&e=");
+  });
+
+  const EVENT_ID = "e1e1e1e1-0000-4000-8000-0000000000e1";
+  const pageWith = (event: unknown) =>
+    reply(200, { page: { display_name: "Rosie", note: null, ways_to_give: [{ type: "ask" }] }, event });
+
+  it("sends the event id and returns the event with progress", async () => {
+    fetchMock.mockReturnValueOnce(
+      pageWith({
+        id: EVENT_ID,
+        name: "Rosie turns 1",
+        occasion: "birthday",
+        event_date: "2026-12-20",
+        is_open: true,
+        progress: { raised_cents: 12500, goal_cents: 50000 },
+      }),
+    );
+    const res = await loadGiftPage(TOKEN, EVENT_ID.toUpperCase());
+    expect(String(fetchMock.mock.calls[0][0])).toContain(`token=${TOKEN}&e=${EVENT_ID}`);
+    expect(res.kind === "open" && res.page.event).toEqual({
+      id: EVENT_ID,
+      name: "Rosie turns 1",
+      occasion: "birthday",
+      event_date: "2026-12-20",
+      is_open: true,
+      progress: { raised_cents: 12500, goal_cents: 50000 },
+    });
+  });
+
+  it("returns an event without progress when the server hides it", async () => {
+    fetchMock.mockReturnValueOnce(
+      pageWith({ id: EVENT_ID, name: "Holidays", occasion: "holiday", event_date: null, is_open: false, progress: null }),
+    );
+    const res = await loadGiftPage(TOKEN, EVENT_ID);
+    expect(res.kind === "open" && res.page.event).toEqual({
+      id: EVENT_ID,
+      name: "Holidays",
+      occasion: "holiday",
+      event_date: null,
+      is_open: false,
+      progress: null,
+    });
+  });
+
+  it.each([
+    ["null", null],
+    ["missing name", { id: EVENT_ID, occasion: "birthday", is_open: true }],
+    ["unknown occasion", { id: EVENT_ID, name: "x", occasion: "wedding", is_open: true }],
+    ["an array", []],
+  ])("treats a %s event as no event", async (_l, event) => {
+    fetchMock.mockReturnValueOnce(pageWith(event));
+    const res = await loadGiftPage(TOKEN, EVENT_ID);
+    expect(res.kind === "open" && res.page.event).toBeNull();
+  });
+
+  it("drops malformed progress instead of showing a bad bar", async () => {
+    fetchMock.mockReturnValueOnce(
+      pageWith({ id: EVENT_ID, name: "x", occasion: "other", is_open: true, progress: { raised_cents: -1, goal_cents: 0 } }),
+    );
+    const res = await loadGiftPage(TOKEN, EVENT_ID);
+    expect(res.kind === "open" && res.page.event?.progress).toBeNull();
+  });
+
+  it("never sends a malformed event id", async () => {
+    fetchMock.mockReturnValueOnce(pageWith(null));
+    await loadGiftPage(TOKEN, "1 OR 1=1");
+    expect(String(fetchMock.mock.calls[0][0])).not.toContain("&e=");
+    expect(eventIdFromQuery("not-an-id")).toBeNull();
+    expect(eventIdFromQuery(null)).toBeNull();
+    expect(eventIdFromQuery(` ${EVENT_ID} `)).toBe(EVENT_ID);
   });
 
   it("returns closed when the server says so", async () => {
@@ -83,6 +155,12 @@ describe("submitGift", () => {
       giver_name: "Nana",
       video: { mime: "video/mp4", size: 10 },
     });
+  });
+
+  it("sends the event id with the gift", async () => {
+    fetchMock.mockReturnValueOnce(reply(200, { gift_id: "g1" }));
+    await submitGift(TOKEN, { giver_name: "Nana", event_id: "e1e1e1e1-0000-4000-8000-0000000000e1" });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ event_id: "e1e1e1e1-0000-4000-8000-0000000000e1" });
   });
 
   it.each([

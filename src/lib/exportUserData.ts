@@ -45,8 +45,8 @@ export const EXPORT_TABLES: readonly ExportTable[] = [
   { key: "illnessLogs", table: "illness_logs", label: "illness logs" },
   { key: "medicationLogs", table: "medication_logs", label: "medication logs" },
   { key: "chatConversations", table: "chat_conversations", label: "insight conversations", select: "id, title, created_at", userColumn: "user_id" },
-  { key: "financeFinder", table: "child_finance_finder", label: "account finder answers", select: "child_id, goal, family_contributes, updated_at", orderBy: ["child_id"] },
-  { key: "accountStatus", table: "child_account_status", label: "account status", select: "child_id, account_key, opened_at", orderBy: ["child_id", "account_key"] },
+  { key: "financeFinder", table: "child_finance_finder", label: "account finder answers", select: "child_id, goal, family_contributes, control_ok, citizen_ssn, updated_at", orderBy: ["child_id"] },
+  { key: "accountStatus", table: "child_account_status", label: "account status", select: "child_id, account_key, status, opened_at, plan_name, gift_code, contribution_url", orderBy: ["child_id", "account_key"] },
 
   {
     key: "profile",
@@ -116,7 +116,14 @@ export const EXPORT_TABLES: readonly ExportTable[] = [
     table: "gifts",
     label: "gifts",
     select:
-      "id, child_id, gift_page_id, source, giver_name, giver_email, amount_cents, occasion, message, video_path, video_status, viewed_at, received, thanked, moved, created_at, updated_at",
+      "id, child_id, gift_page_id, event_id, source, giver_name, giver_email, amount_cents, occasion, message, video_path, video_status, viewed_at, received, thanked, moved, created_at, updated_at",
+  },
+  {
+    key: "giftEvents",
+    table: "gift_events",
+    label: "gift events",
+    select:
+      "id, child_id, occasion, name, event_date, goal_cents, show_progress, account_key, closes_on, closed_at, created_at, updated_at",
   },
   { key: "notifications", table: "notifications", label: "notifications", userColumn: "user_id" },
   { key: "feedback", table: "feedback", label: "feedback", userColumn: "user_id" },

@@ -137,3 +137,4 @@ r=$(q -c "SELECT (SELECT count(*) FROM public.gifts)||','||(SELECT count(*) FROM
 expect "child delete removes gifts, page, notifications" "0,0,0" "$r"
 
 echo "---- $pass passed, $fail failed"
+[ "$fail" -eq 0 ]

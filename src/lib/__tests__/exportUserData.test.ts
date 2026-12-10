@@ -71,6 +71,15 @@ describe("EXPORT_TABLES", () => {
     expect(EXPORT_TABLES.find((e) => e.table === "gifts")?.select).not.toMatch(/submitter_hash/);
   });
 
+  it("exports Baby Future Fund events and the redesign's new columns", () => {
+    expect(EXPORT_TABLES.find((e) => e.table === "gift_events")).toMatchObject({ key: "giftEvents" });
+    expect(EXPORT_TABLES.find((e) => e.table === "gifts")?.select).toMatch(/\bevent_id\b/);
+    expect(EXPORT_TABLES.find((e) => e.table === "child_account_status")?.select).toMatch(
+      /status.*plan_name.*gift_code.*contribution_url/,
+    );
+    expect(EXPORT_TABLES.find((e) => e.table === "child_finance_finder")?.select).toMatch(/control_ok.*citizen_ssn/);
+  });
+
   it("has unique keys and keeps every previously exported key", () => {
     const keys = EXPORT_TABLES.map((e) => e.key);
     expect(new Set(keys).size).toBe(keys.length);

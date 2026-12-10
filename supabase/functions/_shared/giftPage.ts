@@ -12,12 +12,22 @@
 // access to gift tables, functions or the gift-videos bucket.
 //
 // Contract
-//   GET  ?token=T
-//     200 { page: { display_name, note, ways_to_give } }
+//   GET  ?token=T[&e=EVENT_ID]
+//     200 { page: { display_name, note, ways_to_give }, event }
+//         event = { id, name, occasion, event_date, is_open,
+//                   progress: { raised_cents, goal_cents } | null }
+//         or null: no `e`, a malformed id, an unknown id, or another child's
+//         event all look the same (never reveals whether an id exists).
+//         progress is non-null only when the parent turned on show_progress
+//         AND set a goal; raised_cents counts only gifts on this event that
+//         the parent marked received (a giver's "I sent it" doesn't count).
+//         A closed event still shows (is_open false); the page stays open.
 //     200 { closed: true }   unknown token, page turned off, or owner not on
 //                            Flare+. All three look the same on purpose.
 //   POST { action: "submit", token, giver_name, giver_email?, amount_cents?,
-//          occasion?, message?, video?: { mime, size } }
+//          occasion?, message?, video?: { mime, size }, event_id? }
+//     event_id is kept only when it is an OPEN event of the page's child;
+//     anything else is stored as null without an error.
 //     200 { gift_id }                          no video
 //     200 { gift_id, upload: { path, token } } video: upload with
 //                                              storage.uploadToSignedUrl
@@ -58,6 +68,8 @@ export type WayToGive =
   | { type: "ugift"; value: string; label: string }
   | { type: "venmo"; value: string; label?: string | null }
   | { type: "paypal"; value: string; label?: string | null }
+  | { type: "cashapp"; value: string; label?: string | null }
+  | { type: "zelle"; value: string; label?: string | null }
   | { type: "ask"; label?: string | null };
 
 export type GiftPageRow = {
@@ -70,11 +82,34 @@ export type GiftPageRow = {
   is_active: boolean;
 };
 
+/** Columns of public.gift_events the public page needs. */
+export type GiftEventRow = {
+  id: string;
+  child_id: string;
+  name: string;
+  occasion: Occasion;
+  event_date: string | null;
+  goal_cents: number | null;
+  show_progress: boolean;
+  closes_on: string | null;
+  closed_at: string | null;
+};
+
+export type PublicGiftEvent = {
+  id: string;
+  name: string;
+  occasion: Occasion;
+  event_date: string | null;
+  is_open: boolean;
+  progress: { raised_cents: number; goal_cents: number } | null;
+};
+
 export type NewGiftRow = {
   id: string;
   child_id: string;
   parent_id: string;
   gift_page_id: string;
+  event_id: string | null;
   source: "page";
   giver_name: string;
   giver_email: string | null;
@@ -98,6 +133,10 @@ export type PendingGift = {
 export interface GiftPageStore {
   findPageByToken(token: string): Promise<GiftPageRow | null>;
   ownerHasPlus(ownerId: string): Promise<boolean>;
+  /** The event with this id IF it belongs to `childId`, else null. */
+  findEvent(eventId: string, childId: string): Promise<GiftEventRow | null>;
+  /** Sum of amount_cents of gifts on this event with received = true. */
+  sumReceived(eventId: string): Promise<number>;
   /** Gifts on this page created at or after `sinceIso`, optionally for one submitter. */
   countSubmissions(pageId: string, sinceIso: string, submitterHash?: string): Promise<number>;
   insertGift(row: NewGiftRow): Promise<{ error: string | null }>;
@@ -164,6 +203,64 @@ export async function hmacHex(key: string, data: string): Promise<string> {
  * signed token already encodes it.) */
 export function publicPage(p: GiftPageRow) {
   return { display_name: p.display_name, note: p.note, ways_to_give: p.ways_to_give };
+}
+
+/** YYYY-MM-DD in UTC, the same calendar day as Postgres current_date on Supabase. */
+export function utcDate(d: Date): string {
+  return d.toISOString().slice(0, 10);
+}
+
+/** Mirrors the SQL definition: closed_at IS NULL AND (closes_on IS NULL OR closes_on >= current_date). */
+export function eventIsOpen(e: Pick<GiftEventRow, "closed_at" | "closes_on">, today: string): boolean {
+  return e.closed_at === null && (e.closes_on === null || e.closes_on >= today);
+}
+
+/**
+ * The event for `raw` if it is a well-formed id of an event of this page's
+ * child, else null. A lookup failure also gives null: the event is extra, so
+ * it must never cost a giver the page or their gift.
+ */
+async function eventFor(
+  store: GiftPageStore,
+  page: GiftPageRow,
+  raw: unknown,
+  log: (m: string) => void,
+): Promise<GiftEventRow | null> {
+  if (typeof raw !== "string") return null;
+  const id = raw.trim().toLowerCase();
+  if (!UUID_RE.test(id)) return null;
+  try {
+    const ev = await store.findEvent(id, page.child_id);
+    // Re-check the child here too, so a store that ignored childId can't leak.
+    return ev && ev.id === id && ev.child_id === page.child_id ? ev : null;
+  } catch {
+    log(`gift-page: event lookup failed page=${page.id}`);
+    return null;
+  }
+}
+
+async function publicEvent(
+  store: GiftPageStore,
+  ev: GiftEventRow,
+  today: string,
+  log: (m: string) => void,
+): Promise<PublicGiftEvent> {
+  let progress: PublicGiftEvent["progress"] = null;
+  if (ev.show_progress && ev.goal_cents !== null) {
+    try {
+      progress = { raised_cents: await store.sumReceived(ev.id), goal_cents: ev.goal_cents };
+    } catch {
+      log(`gift-page: event progress failed event=${ev.id}`);
+    }
+  }
+  return {
+    id: ev.id,
+    name: ev.name,
+    occasion: ev.occasion,
+    event_date: ev.event_date,
+    is_open: eventIsOpen(ev, today),
+    progress,
+  };
 }
 
 type Validated =
@@ -251,8 +348,12 @@ export async function handleGiftPage(req: Request, deps: GiftPageDeps): Promise<
 
   try {
     if (req.method === "GET") {
-      const page = await openPage(store, new URL(req.url).searchParams.get("token"));
-      return page ? json(200, { page: publicPage(page) }) : json(200, { closed: true });
+      const params = new URL(req.url).searchParams;
+      const page = await openPage(store, params.get("token"));
+      if (!page) return json(200, { closed: true });
+      const ev = await eventFor(store, page, params.get("e"), log);
+      const event = ev ? await publicEvent(store, ev, utcDate(now()), log) : null;
+      return json(200, { page: publicPage(page), event });
     }
 
     if (req.method !== "POST") return json(405, { error: "method_not_allowed" });
@@ -275,9 +376,10 @@ export async function handleGiftPage(req: Request, deps: GiftPageDeps): Promise<
 
       const hash = await hmacHex(deps.hashKey, `${clientIp(req)}|${page.id}`);
       const t = now().getTime();
-      const [mine, total] = await Promise.all([
+      const [mine, total, ev] = await Promise.all([
         store.countSubmissions(page.id, new Date(t - 60 * 60 * 1000).toISOString(), hash),
         store.countSubmissions(page.id, new Date(t - 24 * 60 * 60 * 1000).toISOString()),
+        eventFor(store, page, body.event_id, log),
       ]);
       if (mine >= PER_SUBMITTER_PER_HOUR || total >= PER_PAGE_PER_DAY) {
         log(`gift-page: rate limited page=${page.id}`);
@@ -291,6 +393,8 @@ export async function handleGiftPage(req: Request, deps: GiftPageDeps): Promise<
         child_id: page.child_id,
         parent_id: page.parent_id,
         gift_page_id: page.id,
+        // Closed or foreign events are dropped, not rejected: the gift still counts.
+        event_id: ev && eventIsOpen(ev, utcDate(now())) ? ev.id : null,
         source: "page",
         giver_name: v.giver_name,
         giver_email: v.giver_email,

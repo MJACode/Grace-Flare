@@ -3871,3 +3871,30 @@ A later copy pass may add the section name, e.g. "Profile → Privacy & account 
 **Code refs:** `src/pages/dashboard/ProfilePage.tsx`; chevron-class fix in `src/components/ExportHistory.tsx` and `src/components/ConnectClaudeSettings.tsx`. PR #TBD.
 
 **Follow-ups:** none required.
+---
+
+## 2026-12-10 — Baby Future Fund, PR 6 backend: Cash App and Zelle, saved account details, events
+
+**Reviewer:** in-house (founder approved the 2026-12-10 redesign decisions in spec 003 and the spec 001 amendment; Claude). **Risk level:** Medium (new stored data, two new handles shown on a public link), mitigated below. **Merging applies `20261210120000_future_fund_redesign.sql` to production and redeploys `gift-page`. It needs founder approval first.**
+
+**What this adds (backend; the screens come in the PR 6 frontend half and PR 7).**
+1. Ways to give: **Cash App** ($cashtag, stored without the "$") and **Zelle** (an email or a 10-digit U.S. phone). Zelle has no link, so the public page shows the email or phone itself. Both carry the same "Anyone with the link will see it" warning as Venmo and PayPal (`showsPublicHandle`).
+2. `child_account_status`: each account is "To look into" (no row), Opened or "Not for us" (`status = 'skipped'`). Opened accounts can store a plan name, a 529 gift code and a contribution link (https only). These are what the parent chooses to share with family; no account numbers or balances.
+3. `child_finance_finder`: two tap-only answers, `control_ok` (comfortable with the child controlling the money at 18–21) and `citizen_ssn` (is the child a U.S. citizen with an SSN: yes / no / not sure). **No SSN is collected or stored**, only the yes/no/not-sure answer. Still no income, tax or state questions.
+4. `public.gift_events`: occasion, name, optional date, optional goal, "Show progress to family" (off by default), optional linked account, auto-close date (the app sets 30 days after the event) and a closed time. No photos or invite text (spec decision 4). Gifts can carry the event (`gifts.event_id`, same child only, enforced by a composite foreign key).
+5. `gift-page` function: an event link `?e=<id>` shows the event's name, occasion, date and whether it's open. Amounts appear only when the parent turned on "Show progress", and then only the goal and the total of gifts the parent marked Received. Unknown ids and another child's events answer `event: null`, so a link can't be used to probe ids. A gift sent from an event link is tagged with the event only while it's open.
+
+**Access.** `gift_events` follows `gifts`: owner and in-entitlement co-parents read and delete; writes need Flare+; caregivers, viewers and anon get nothing. The account-status UPDATE policy (owner and co-parent) is unchanged and now covers the new columns.
+
+**Deletion and export.** `gift_events` cascades from `children` and `auth.users`, so child deletion, account deletion and the inactive purge remove it with no change to `_purge_user_data`. Deleting an event keeps its gifts (the link goes to null). New columns ride on their tables' existing cascades. Export My Data adds `giftEvents` and the new columns on `gifts`, `accountStatus` and `financeFinder`.
+
+**Disclosures.** Not changed here. **PR 7 must update** Privacy § 2 (event details, saved account details, the two new finder answers), § 5 (Cash App tag or Zelle email/phone, and event name and date, are visible to anyone with the link; goal and progress only when the parent turns it on), and the FAQ. `/subprocessors` is unchanged: Grace Flare doesn't call Cash App or Zelle; the page only shows the handle.
+
+**Tested.** Local Postgres 16 (`supabase/tests/gifts_rls/run.sh`): both gifts migrations apply twice; 53 existing checks and 76 new checks pass (way rules, account status by owner / co-parent / caregiver / other family, finder answers, event RLS by role and Flare+ lapse, cross-child event links rejected, event delete with client claims keeps gifts, child and account delete cascades). Vitest: `src/test/giftPage.server.test.ts`, `src/lib/__tests__/giftPageApi.test.ts`, `src/lib/__tests__/gifts.test.ts`, `src/lib/__tests__/exportUserData.test.ts`.
+
+**Code refs:** `supabase/migrations/20261210120000_future_fund_redesign.sql`, `supabase/functions/_shared/giftPage.ts`, `supabase/functions/gift-page/index.ts`, `src/lib/giftWays.ts`, `src/lib/giftPageApi.ts`, `src/lib/exportUserData.ts`, `src/hooks/useGifts.ts`, `src/integrations/supabase/types.ts`, `supabase/tests/gifts_rls/`. PR #TBD.
+
+**Follow-ups:**
+1. After merge: on live, confirm the new columns, the 4 `gift_events` policies, `gifts_event_same_child_fkey` (SET NULL on `event_id` only), and that anon has no privilege on `gift_events`. P0 at merge.
+2. PR 7: Privacy § 2 / § 5 and FAQ copy above, before the events UI ships. P0 for PR 7.
+3. Test every Cash App link format (`https://cash.app/$<tag>/<n>`) on a real iPhone, in-app browsers included, before the public page offers it (spec decision 1). P1.

@@ -542,20 +542,32 @@ export type Database = {
         Row: {
           account_key: string
           child_id: string
+          contribution_url: string | null
+          gift_code: string | null
           marked_by: string
           opened_at: string
+          plan_name: string | null
+          status: string
         }
         Insert: {
           account_key: string
           child_id: string
+          contribution_url?: string | null
+          gift_code?: string | null
           marked_by?: string
           opened_at?: string
+          plan_name?: string | null
+          status?: string
         }
         Update: {
           account_key?: string
           child_id?: string
+          contribution_url?: string | null
+          gift_code?: string | null
           marked_by?: string
           opened_at?: string
+          plan_name?: string | null
+          status?: string
         }
         Relationships: [
           {
@@ -662,6 +674,8 @@ export type Database = {
       child_finance_finder: {
         Row: {
           child_id: string
+          citizen_ssn: string | null
+          control_ok: boolean | null
           family_contributes: boolean
           goal: string
           updated_at: string
@@ -669,6 +683,8 @@ export type Database = {
         }
         Insert: {
           child_id: string
+          citizen_ssn?: string | null
+          control_ok?: boolean | null
           family_contributes: boolean
           goal: string
           updated_at?: string
@@ -676,6 +692,8 @@ export type Database = {
         }
         Update: {
           child_id?: string
+          citizen_ssn?: string | null
+          control_ok?: boolean | null
           family_contributes?: boolean
           goal?: string
           updated_at?: string
@@ -1734,6 +1752,62 @@ export type Database = {
         }
         Relationships: []
       }
+      gift_events: {
+        Row: {
+          account_key: string | null
+          child_id: string
+          closed_at: string | null
+          closes_on: string | null
+          created_at: string
+          event_date: string | null
+          goal_cents: number | null
+          id: string
+          name: string
+          occasion: string
+          parent_id: string
+          show_progress: boolean
+          updated_at: string
+        }
+        Insert: {
+          account_key?: string | null
+          child_id: string
+          closed_at?: string | null
+          closes_on?: string | null
+          created_at?: string
+          event_date?: string | null
+          goal_cents?: number | null
+          id?: string
+          name: string
+          occasion: string
+          parent_id?: string
+          show_progress?: boolean
+          updated_at?: string
+        }
+        Update: {
+          account_key?: string | null
+          child_id?: string
+          closed_at?: string | null
+          closes_on?: string | null
+          created_at?: string
+          event_date?: string | null
+          goal_cents?: number | null
+          id?: string
+          name?: string
+          occasion?: string
+          parent_id?: string
+          show_progress?: boolean
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "gift_events_child_id_fkey"
+            columns: ["child_id"]
+            isOneToOne: false
+            referencedRelation: "children"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       gift_pages: {
         Row: {
           child_id: string
@@ -1789,6 +1863,7 @@ export type Database = {
           amount_cents: number | null
           child_id: string
           created_at: string
+          event_id: string | null
           gift_page_id: string | null
           giver_email: string | null
           giver_name: string
@@ -1810,6 +1885,7 @@ export type Database = {
           amount_cents?: number | null
           child_id: string
           created_at?: string
+          event_id?: string | null
           gift_page_id?: string | null
           giver_email?: string | null
           giver_name: string
@@ -1831,6 +1907,7 @@ export type Database = {
           amount_cents?: number | null
           child_id?: string
           created_at?: string
+          event_id?: string | null
           gift_page_id?: string | null
           giver_email?: string | null
           giver_name?: string
@@ -1855,6 +1932,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "children"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "gifts_event_same_child_fkey"
+            columns: ["event_id", "child_id"]
+            isOneToOne: false
+            referencedRelation: "gift_events"
+            referencedColumns: ["id", "child_id"]
           },
           {
             foreignKeyName: "gifts_gift_page_id_fkey"

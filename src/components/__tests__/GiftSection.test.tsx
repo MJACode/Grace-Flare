@@ -46,7 +46,7 @@ vi.mock("@/integrations/supabase/client", () => ({
 
 function gift(overrides: Partial<Gift>): Gift {
   return {
-    id: "g1", child_id: "c1", parent_id: "owner-1", gift_page_id: null, source: "manual",
+    id: "g1", child_id: "c1", parent_id: "owner-1", gift_page_id: null, event_id: null, source: "manual",
     giver_name: "Rose", giver_email: null, amount_cents: null, occasion: null, message: null,
     video_path: null, video_status: "none", viewed_at: null, received: false, thanked: false, moved: false,
     created_at: new Date().toISOString(), updated_at: new Date().toISOString(),

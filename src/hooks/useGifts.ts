@@ -32,7 +32,7 @@ export type GiftPatch = Pick<
 // Everything but submitter_hash, a 7-day rate-limit hash the app never needs
 // (matches Export My Data).
 export const GIFT_COLUMNS =
-  "id, child_id, parent_id, gift_page_id, source, giver_name, giver_email, amount_cents, occasion, message, video_path, video_status, viewed_at, received, thanked, moved, created_at, updated_at";
+  "id, child_id, parent_id, gift_page_id, event_id, source, giver_name, giver_email, amount_cents, occasion, message, video_path, video_status, viewed_at, received, thanked, moved, created_at, updated_at";
 
 // RLS blocks surface as 42501 on INSERT and as 0 rows on UPDATE/DELETE.
 class NoRowsError extends Error {}
