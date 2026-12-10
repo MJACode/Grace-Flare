@@ -24,7 +24,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Skeleton } from "@/components/ui/skeleton";
 import { RetroactiveMilestoneCatchUp } from "@/components/onboarding/RetroactiveMilestoneCatchUp";
 import { WhatToExpectCard } from "@/components/WhatToExpectCard";
-import { format } from "date-fns";
+import { format, parseISO } from "date-fns";
 import { useDeleteWithUndo } from "@/hooks/useDeleteWithUndo";
 import { computeProgress } from "@/lib/milestoneProgress";
 import { SIGNS_PROGRAM_ENABLED } from "@/lib/signsPromo";
@@ -39,7 +39,7 @@ function CustomMilestoneCard({ milestone, onDelete }: {
         <div className="flex items-center gap-3">
           <div className="flex-1 min-w-0">
             <p className="text-sm font-semibold">{milestone.name}</p>
-            <p className="text-xs text-muted-foreground">{format(new Date(milestone.achieved_at), "MMM d, yyyy")}</p>
+            <p className="text-xs text-muted-foreground">{format(parseISO(milestone.achieved_at), "MMM d, yyyy")}</p>
           </div>
           <div className="flex items-center gap-1">
             <Button variant="ghost" size="icon" className="h-12 w-12 -my-2 -mr-1 text-muted-foreground hover:text-destructive" onClick={onDelete} aria-label="Delete milestone">
@@ -111,7 +111,7 @@ export default function MilestonesPage() {
       if (existing) {
         const { error } = await supabase.from("child_speech").update({
           status,
-          achieved_at: status === "achieved" ? new Date().toISOString().split("T")[0] : null,
+          achieved_at: status === "achieved" ? format(new Date(), "yyyy-MM-dd") : null,
         }).eq("id", existing.id);
         if (error) throw error;
       } else {
@@ -120,7 +120,7 @@ export default function MilestonesPage() {
           parent_id: user!.id,
           milestone_id: milestoneId,
           status,
-          achieved_at: status === "achieved" ? new Date().toISOString().split("T")[0] : null,
+          achieved_at: status === "achieved" ? format(new Date(), "yyyy-MM-dd") : null,
         });
         if (error) throw error;
       }
