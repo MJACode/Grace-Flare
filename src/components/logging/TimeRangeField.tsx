@@ -16,6 +16,8 @@ interface TimeRangeFieldProps {
   startLabel?: string;
   endLabel?: string;
   defaultExpanded?: boolean;
+  /** Locks the row to its summary and shows this in place of Edit, naming where the times can be changed. */
+  readOnlyHint?: string;
   className?: string;
 }
 
@@ -49,39 +51,49 @@ export function TimeRangeField({
   startLabel = "Started",
   endLabel = "Ended",
   defaultExpanded = false,
+  readOnlyHint,
   className,
 }: TimeRangeFieldProps) {
   const [expanded, setExpanded] = useState(defaultExpanded);
   const panelId = useId();
   const showEnd = !!onEndChange && !!endAt;
+  // Hidden, not collapsed: a lock can last a single render (a session the form
+  // declines), and collapsing would close the row the parent was typing in.
+  const showPickers = expanded && !readOnlyHint;
 
   return (
     <div className={cn("space-y-3", className)} data-testid="time-range-field">
-      <div className="flex min-h-[48px] items-center gap-2 rounded-xl bg-muted/60 pl-4 pr-1">
+      <div className={cn("flex min-h-[48px] items-center gap-2 rounded-xl bg-muted/60 pl-4", readOnlyHint ? "pr-4" : "pr-1")}>
         <p className="min-w-0 flex-1 text-left text-sm font-semibold text-foreground" data-testid="time-range-summary">
           {timeRangeSummary(startAt, showEnd ? endAt : null)}
         </p>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="touch-target shrink-0 gap-1.5 text-sm font-semibold"
-          aria-expanded={expanded}
-          aria-controls={expanded ? panelId : undefined}
-          data-testid="time-range-toggle"
-          onClick={() => setExpanded((v) => !v)}
-        >
-          {expanded ? <Check aria-hidden className="h-4 w-4" /> : <Pencil aria-hidden className="h-4 w-4" />}
-          {expanded ? (
-            "Done"
-          ) : (
-            <>
-              Edit<span className="sr-only"> times</span>
-            </>
-          )}
-        </Button>
+        {readOnlyHint ? (
+          <p className="max-w-[45%] shrink-0 text-right text-xs text-muted-foreground" data-testid="time-range-readonly-hint">
+            {readOnlyHint}
+          </p>
+        ) : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="touch-target shrink-0 gap-1.5 text-sm font-semibold"
+            aria-expanded={expanded}
+            aria-controls={expanded ? panelId : undefined}
+            data-testid="time-range-toggle"
+            onClick={() => setExpanded((v) => !v)}
+          >
+            {expanded ? <Check aria-hidden className="h-4 w-4" /> : <Pencil aria-hidden className="h-4 w-4" />}
+            {expanded ? (
+              "Done"
+            ) : (
+              <>
+                Edit<span className="sr-only"> times</span>
+              </>
+            )}
+          </Button>
+        )}
       </div>
-      {expanded && (
+      {showPickers && (
         <div id={panelId} className="space-y-4">
           <MobileDateTimePicker value={startAt} onChange={onStartChange} maxDate={new Date()} label={startLabel} />
           {showEnd && (
