@@ -102,15 +102,28 @@ Instagram, TikTok and Snapchat camera timers (recorder). The giver-removal runbo
 
 ## PR 4: Invites (User Story 6)
 
-- [ ] T030 Mobbin references: invitation composer and card/template picker (iOS). Cite in the PR.
-- [ ] T031 `src/lib/giftInvites.ts`: occasion templates, `inviteUrl(token, occasion)`, message builder. Unit tests.
-- [ ] T032 `InviteComposer` sheet: occasion chips, editable message, event name and date, photo picker, design picker,
+- [x] T030 Mobbin references: invitation composer and card/template picker (iOS). Cite in the PR.
+- [x] T031 `src/lib/giftInvites.ts`: occasion templates, `inviteUrl(token, occasion)`, message builder. Unit tests.
+- [x] T032 `InviteComposer` sheet: occasion chips, editable message, event name and date, photo picker, design picker,
       live preview. Offered only when the gift page is active and Flare+.
-- [ ] T033 Card renderer (canvas, 1080×1350, 3 brand designs, photo downscaled, EXIF dropped by re-encode).
-- [ ] T034 Share: iOS share sheet with card file + text + link (cache file deleted after); web: Web Share with files,
+- [x] T033 Card renderer (canvas, 1080×1350, 3 brand designs, photo downscaled, EXIF dropped by re-encode).
+- [x] T034 Share: iOS share sheet with card file + text + link (cache file deleted after); web: Web Share with files,
       else download card + `mailto:`, else copy. Every failure explained (Constitution VI).
-- [ ] T035 Tests: templates, tagged URL, composer gating, share fallbacks. Legal-review-log entry confirming no new
+- [x] T035 Tests: templates, tagged URL, composer gating, share fallbacks. Legal-review-log entry confirming no new
       collection (photo stays on device).
+
+PR 4 notes. Mobbin references: Givingli and Apple Invites (card layout: centred title, date, soft shapes), Partiful
+and Peerspace (composer: event name, date, message, preview, send). The photo is picked with a plain
+`<input type="file" accept="image/*">` (the iOS photo picker in the app), so no camera plugin is added. Card colors
+are `--invite-*` tokens in `index.css`, set only in `:root` so the card looks the same in dark mode. Card output is
+JPEG (smaller than PNG for photos). "No card" is offered because the card is optional (FR-019). On web, when the
+browser can't attach files to Web Share, the text is copied and the card downloaded, rather than sharing text alone
+and silently dropping the card.
+QA fixes: the photo is downscaled once on load (1,000 px), and stale picks are ignored and released. Share waits while a
+photo opens or the card draws. The composer is mounted only while open. One canvas is reused for renders (iOS
+canvas-memory cap). Fonts get 2 s and the render 8 s before an explained failure. On iOS the text is also copied when
+a card is shared (WhatsApp keeps only the image). A failed Web Share points to Copy or Email instead of copying after
+the tap has expired.
 
 ## Verify (before showing to real users)
 

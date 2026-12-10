@@ -62,6 +62,21 @@
 
     --tab-bar-height: 5rem;
 
+    /* Invite card palette (Baby Future Fund). Light values only, and not
+       overridden in .dark: the card is an image relatives see, so it must look
+       the same whatever theme the parent's phone is in. Same hues as the
+       brand tokens above. */
+    --invite-ink: 240 10% 20%;
+    --invite-shadow: 240 10% 20%;
+    --invite-ink-soft: 240 8% 46%;
+    --invite-paper: 0 0% 100%;
+    --invite-garden: 152 45% 42%;
+    --invite-garden-bg: 152 50% 94%;
+    --invite-sunrise: 30 70% 52%;
+    --invite-sunrise-bg: 30 60% 94%;
+    --invite-lullaby: 230 55% 58%;
+    --invite-lullaby-bg: 230 65% 95%;
+
     color-scheme: light;
   }
 
