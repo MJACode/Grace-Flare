@@ -4,11 +4,13 @@ type SleepDurationHintProps = {
   startAt: Date;
   endAt: Date;
   sleepType: "nap" | "night";
+  /** Off where the surface already prints the length (a TimeRangeField summary). */
+  showTotal?: boolean;
 };
 
 // A warning only — never gates Save. Renders nothing until end is after start;
 // that case is the form's own validation to explain.
-export function SleepDurationHint({ startAt, endAt, sleepType }: SleepDurationHintProps) {
+export function SleepDurationHint({ startAt, endAt, sleepType, showTotal = true }: SleepDurationHintProps) {
   const durationMin = Math.round((endAt.getTime() - startAt.getTime()) / 60_000);
   const valid = Number.isFinite(durationMin) && durationMin > 0;
   const hint = valid ? longSleepHint(durationMin, sleepType) : null;
@@ -17,7 +19,7 @@ export function SleepDurationHint({ startAt, endAt, sleepType }: SleepDurationHi
   // flick, and announcing each one floods VoiceOver.
   return (
     <div className="space-y-1">
-      {valid && (
+      {showTotal && valid && (
         <p className="text-sm text-foreground">
           <span className="font-semibold">Total</span> {formatDurationShort(durationMin)}
         </p>

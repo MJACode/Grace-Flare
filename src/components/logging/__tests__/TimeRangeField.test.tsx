@@ -95,4 +95,26 @@ describe("TimeRangeField", () => {
     expect(onEnd).toHaveBeenCalledWith(at(21, 28));
     expect(onStart).not.toHaveBeenCalled();
   });
+
+  it("read-only shows the summary and the hint, with no Edit button", () => {
+    render(<TimeRangeField startAt={at(21, 12)} onStartChange={vi.fn()} readOnlyHint="Use Adjust times to change it" />);
+
+    expect(summary()).toBe("Started 9:12 PM");
+    expect(screen.getByText("Use Adjust times to change it")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("hides the pickers while read-only, so edits can't land", () => {
+    const onStart = vi.fn();
+    const { rerender } = render(<TimeRangeField startAt={at(21, 12)} onStartChange={onStart} />);
+    fireEvent.click(toggle());
+    expect(screen.getByText("Started")).toBeInTheDocument();
+
+    rerender(<TimeRangeField startAt={at(21, 12)} onStartChange={onStart} readOnlyHint="Use Adjust times to change it" />);
+    expect(screen.queryByText("Started")).not.toBeInTheDocument();
+    expect(screen.queryByRole("spinbutton")).not.toBeInTheDocument();
+
+    rerender(<TimeRangeField startAt={at(21, 12)} onStartChange={onStart} />);
+    expect(toggle()).toBeInTheDocument();
+  });
 });

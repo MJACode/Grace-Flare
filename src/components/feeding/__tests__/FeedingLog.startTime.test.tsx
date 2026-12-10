@@ -1,4 +1,5 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { format } from "date-fns";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import FeedingLog from "@/components/feeding/FeedingLog";
 import type { ActiveFeedRow } from "@/hooks/useActiveFeed";
@@ -7,6 +8,8 @@ const ROW_LOGGED_AT = new Date(Date.now() - 45 * 60 * 1000).toISOString();
 const CORRECTED_AT = new Date(Date.now() - 90 * 60 * 1000).toISOString();
 
 let activeRow: ActiveFeedRow | null = null;
+
+const hm = (iso: string) => format(new Date(iso), "h:mm a");
 
 const { writes } = vi.hoisted(() => ({
   writes: [] as Array<{ op: "update" | "insert"; payload: Record<string, unknown>; id?: string }>,
@@ -76,7 +79,8 @@ vi.mock("@/components/feeding/FeedCoachCard", () => ({ FeedCoachCard: () => null
 // The real wheel picker can't be driven from jsdom, and PastSessionSheet renders
 // its own copies — the testids are label-scoped so the dialog's "Started" field
 // is addressable on its own.
-vi.mock("@/components/MobileDateTimePicker", () => ({
+vi.mock("@/components/MobileDateTimePicker", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/MobileDateTimePicker")>()),
   MobileDateTimePicker: ({
     value,
     onChange,
@@ -239,19 +243,27 @@ describe("FeedingLog start time when a live timer row is bound", () => {
     activeRow = breastRow();
     renderLog();
 
-    await showTimes();
-    await waitFor(() => expect(startedValue()).toBe(ROW_LOGGED_AT));
-    fireEvent.click(screen.getByTestId("correct-Started"));
-    expect(startedValue()).toBe(CORRECTED_AT);
+    // A live nursing session's Started is read-only in the form; the
+    // correction comes from the timer's Adjust times sheet.
+    await waitFor(() => expect(screen.getByTestId("time-range-summary")).toHaveTextContent(hm(ROW_LOGGED_AT)));
+    expect(screen.queryByTestId("time-range-toggle")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("Adjust times"));
+    await waitFor(() => expect(drawerState()).toBe("open"));
+    const drawer = document.querySelector("[data-vaul-drawer]") as HTMLElement;
+    fireEvent.click(within(drawer).getByTestId("correct-Started"));
+    fireEvent.click(within(drawer).getByRole("button", { name: "Update times" }));
+    await waitFor(() => expect(drawerState()).toBe("closed"));
+    expect(screen.getByTestId("time-range-summary")).toHaveTextContent(hm(CORRECTED_AT));
 
     // Bottle unmounts the timer and unbinds (the live row is a breast one);
     // returning remounts it and binds the same row a second time.
-    fireEvent.click(screen.getByRole("button", { name: "🍼 Bottle" }));
+    fireEvent.click(screen.getByText("🍼 Bottle"));
+    await showTimes();
     await waitFor(() => expect(startedValue()).toBe(CORRECTED_AT));
-    fireEvent.click(screen.getByRole("button", { name: "🤱 Breast" }));
+    fireEvent.click(screen.getByText("🤱 Breast"));
 
-    await waitFor(() => expect(startedValue()).toBe(CORRECTED_AT));
-    fireEvent.click(screen.getByRole("button", { name: "Save Feed" }));
+    await waitFor(() => expect(screen.getByTestId("time-range-summary")).toHaveTextContent(hm(CORRECTED_AT)));
+    fireEvent.click(screen.getByText("Save Feed"));
     await waitFor(() => expect(writes.length).toBeGreaterThan(0));
     const update = writes.find((w) => w.op === "update");
     expect(update?.id).toBe("nursing-row");

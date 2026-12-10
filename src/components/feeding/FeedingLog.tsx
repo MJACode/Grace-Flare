@@ -807,6 +807,9 @@ const FeedingLog = forwardRef<FeedingLogHandle, FeedingLogProps>(function Feedin
   // didn't bind: its next minute push would overwrite a typed end.
   const showEnded = (feedType === "breast" || feedType === "bottle") && !activeRow
     && !(feedType === "breast" && timerLive);
+  // The timer face owns a live nursing session's length, so a Started moved
+  // here would finalize a length the face never showed.
+  const breastStartLocked = feedType === "breast" && (!!activeRow || timerLive);
   // The end is derived from Started + duration, so setting it sets the duration
   // and moving Started carries the end along. Capped at now: the wheels aren't
   // bound by maxDate, and a feed can't have ended in the future.
@@ -1062,6 +1065,7 @@ const FeedingLog = forwardRef<FeedingLogHandle, FeedingLogProps>(function Feedin
               onStartChange={setAuthoredStart}
               endAt={showEnded ? deriveEnd(loggedAt, shownDurationMin) : null}
               onEndChange={showEnded ? setEndedAt : undefined}
+              readOnlyHint={breastStartLocked ? "Use Adjust times to change it" : undefined}
             />
 
             <div className="space-y-1">

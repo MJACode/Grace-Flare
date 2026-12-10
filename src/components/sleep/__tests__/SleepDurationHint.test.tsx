@@ -28,4 +28,12 @@ describe("SleepDurationHint", () => {
     expect(screen.queryByText(/Total/)).toBeNull();
     expect(screen.queryByText(/Check AM\/PM/)).toBeNull();
   });
+
+  it("leaves the total to the surface when showTotal is off, keeping the warning", () => {
+    render(<SleepDurationHint startAt={at(15, 6)} endAt={at(16, 6, 10)} sleepType="night" showTotal={false} />);
+    expect(screen.queryByText(/Total/)).toBeNull();
+    expect(screen.queryByText("24h 10m")).toBeNull();
+    const hint = screen.getByText("That's over 24 hours. Check AM/PM on the start time.");
+    expect(hint.closest("[aria-live='polite']")).not.toBeNull();
+  });
 });

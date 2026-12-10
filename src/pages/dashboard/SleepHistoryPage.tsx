@@ -350,7 +350,7 @@ export default function SleepHistoryPage() {
               startLabel="Start Time"
               endLabel="End Time"
             />
-            <SleepDurationHint startAt={editStartedAt} endAt={editEndedAt} sleepType={editSleepType} />
+            <SleepDurationHint startAt={editStartedAt} endAt={editEndedAt} sleepType={editSleepType} showTotal={false} />
             <div className="flex gap-2">
               <Button
                 type="button"

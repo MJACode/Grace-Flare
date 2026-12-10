@@ -1,5 +1,6 @@
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { format } from "date-fns";
 import FeedingLog from "@/components/feeding/FeedingLog";
 import type { ActiveFeedRow } from "@/hooks/useActiveFeed";
 
@@ -134,6 +135,26 @@ const liveRow = (feeding_type: "breast" | "bottle"): ActiveFeedRow =>
     source: "timer",
   }) as unknown as ActiveFeedRow;
 
+const completedBreast = () => ({
+  id: "done-row",
+  child_id: "child-1",
+  parent_id: "parent-1",
+  feeding_type: "breast",
+  side: "left",
+  duration_minutes: 20,
+  logged_at: START.toISOString(),
+  source: "manual",
+  amount_oz: null,
+  amount_oz_left: null,
+  amount_oz_right: null,
+  food_description: null,
+  food_category: null,
+  food_slug: null,
+  reaction_noted: false,
+  reaction_description: null,
+  notes: null,
+});
+
 const renderLog = () =>
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -170,6 +191,10 @@ const rerenderLog = (rerender: (ui: React.ReactElement) => void) =>
       <FeedingLog />
     </QueryClientProvider>,
   );
+
+// A live nursing session's Started is read-only, so its time is read off the summary.
+const summaryShowsStart = (iso: string) =>
+  expect(screen.getByTestId("time-range-summary")).toHaveTextContent(format(new Date(iso), "h:mm a"));
 
 const pickerTime = (label: string) => new Date(screen.getByTestId(`picker-${label}`).textContent ?? "").getTime();
 
@@ -272,8 +297,8 @@ describe("FeedingLog end time", () => {
     expect(screen.queryByTestId("picker-Ended")).not.toBeInTheDocument();
   });
 
-  it.each(["breast", "bottle"] as const)("hides Ended while a live %s session is bound", async (type) => {
-    activeRow = liveRow(type);
+  it("hides Ended while a live bottle session is bound", async () => {
+    activeRow = liveRow("bottle");
     renderLog();
     await screen.findByText("Log a Feed");
     await showTimes();
@@ -283,15 +308,65 @@ describe("FeedingLog end time", () => {
     expect(screen.getByTestId("time-range-summary")).toHaveTextContent(/^Started /);
   });
 
+  it("locks Started while a live breast session is bound, pointing to Adjust times", async () => {
+    activeRow = liveRow("breast");
+    renderLog();
+    await screen.findByText("Log a Feed");
+
+    await waitFor(() => summaryShowsStart(activeRow!.logged_at));
+    expect(screen.getByTestId("time-range-summary")).toHaveTextContent(/^Started /);
+    expect(screen.queryByTestId("time-range-toggle")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit times" })).not.toBeInTheDocument();
+    expect(screen.getByTestId("time-range-readonly-hint")).toHaveTextContent("Use Adjust times to change it");
+    expect(screen.getByRole("button", { name: /Adjust times/ })).toBeInTheDocument();
+  });
+
+  it("hides an open time row's pickers while a breast start is in flight, and Edit returns after Reset", async () => {
+    const { rerender } = renderLog();
+    await openNewFeed();
+    await showTimes();
+    expect(screen.getByTestId("picker-Started")).toBeInTheDocument();
+
+    startPending = true;
+    rerenderLog(rerender);
+    await waitFor(() => expect(screen.queryByTestId("picker-Started")).not.toBeInTheDocument());
+    expect(screen.queryByTestId("time-range-toggle")).not.toBeInTheDocument();
+    expect(screen.getByTestId("time-range-readonly-hint")).toBeInTheDocument();
+
+    startPending = false;
+    activeRow = liveRow("breast");
+    rerenderLog(rerender);
+    await waitFor(() => summaryShowsStart(activeRow!.logged_at));
+    expect(screen.queryByTestId("time-range-toggle")).not.toBeInTheDocument();
+
+    fireEvent.click(await screen.findByRole("button", { name: /Reset/ }));
+    activeRow = null;
+    rerenderLog(rerender);
+
+    expect(await screen.findByTestId("time-range-toggle")).toBeInTheDocument();
+    expect(screen.queryByTestId("time-range-readonly-hint")).not.toBeInTheDocument();
+    expect(screen.getByTestId("picker-Started")).toBeInTheDocument();
+  });
+
+  it("keeps Edit on a completed breast log being edited", async () => {
+    historyRows = [completedBreast()];
+    renderLog();
+    fireEvent.click(await screen.findByRole("button", { name: /Edit breast feed, 20 min/ }));
+    await screen.findByText("Edit Feed");
+
+    expect(screen.getByTestId("time-range-toggle")).toBeInTheDocument();
+    expect(screen.queryByTestId("time-range-readonly-hint")).not.toBeInTheDocument();
+  });
+
   it("drops a live session's minutes along with its start when the form moves to Bottle", async () => {
     activeRow = liveRow("breast");
     renderLog();
     await screen.findByText("Log a Feed");
-    await showTimes();
-    await waitFor(() => expect(screen.getByTestId("picker-Started")).toHaveTextContent(activeRow!.logged_at));
+    await waitFor(() => summaryShowsStart(activeRow!.logged_at));
     await waitFor(() => expect(screen.getAllByText("30:00").length).toBeGreaterThan(0));
 
     fireEvent.click(screen.getByRole("button", { name: "🍼 Bottle" }));
+    await showTimes();
 
     // The timer's 30 minutes aren't the parent's: kept against a fresh "now"
     // start they'd end the bottle half an hour in the future.
@@ -407,25 +482,7 @@ describe("FeedingLog end time", () => {
   );
 
   it("a Started scrubbed past now and back keeps an edited breast log's length", async () => {
-    historyRows = [{
-      id: "done-row",
-      child_id: "child-1",
-      parent_id: "parent-1",
-      feeding_type: "breast",
-      side: "left",
-      duration_minutes: 20,
-      logged_at: START.toISOString(),
-      source: "manual",
-      amount_oz: null,
-      amount_oz_left: null,
-      amount_oz_right: null,
-      food_description: null,
-      food_category: null,
-      food_slug: null,
-      reaction_noted: false,
-      reaction_description: null,
-      notes: null,
-    }];
+    historyRows = [completedBreast()];
     renderLog();
     fireEvent.click(await screen.findByRole("button", { name: /Edit breast feed, 20 min/ }));
     await screen.findByText("Edit Feed");
@@ -492,7 +549,7 @@ describe("FeedingLog end time", () => {
     startedRow = { ...liveRow("breast"), id: "my-row", logged_at: minsAgo(0).toISOString() } as ActiveFeedRow;
     fireEvent.click(screen.getByRole("button", { name: /Left/ }));
 
-    await waitFor(() => expect(screen.getByTestId("picker-Started")).toHaveTextContent(startedRow!.logged_at));
+    await waitFor(() => summaryShowsStart(startedRow!.logged_at));
     expect(screen.queryByTestId("picker-Ended")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Save Feed" }));
     await waitFor(() => expect(writes.some((w) => w.op === "update")).toBe(true));
@@ -516,7 +573,7 @@ describe("FeedingLog end time", () => {
     // Reset hands back a blank feed, so the running session is this form's to
     // finish now, and the face's pushes for it must reach the form.
     fireEvent.click(await screen.findByRole("button", { name: /Reset/ }));
-    await waitFor(() => expect(screen.getByTestId("picker-Started")).toHaveTextContent(activeRow!.logged_at));
+    await waitFor(() => summaryShowsStart(activeRow!.logged_at));
 
     fireEvent.click(screen.getByRole("button", { name: "Save Feed" }));
     await waitFor(() => expect(writes.some((w) => w.op === "update")).toBe(true));
