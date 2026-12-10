@@ -168,6 +168,12 @@ const startedValue = () => {
   return dialogPicker?.textContent ?? "";
 };
 
+// "Started" sits in a collapsed time row; its picker renders once expanded.
+const showTimes = async () => {
+  const toggle = await screen.findByTestId("time-range-toggle");
+  if (toggle.getAttribute("aria-expanded") === "false") fireEvent.click(toggle);
+};
+
 const applyPastFeed = async () => {
   fireEvent.click(await screen.findByText("Add past feed"));
   await waitFor(() => expect(screen.getByRole("radio", { name: "30m" })).toBeInTheDocument());
@@ -189,6 +195,7 @@ describe("FeedingLog start time when a live timer row is bound", () => {
     renderLog();
 
     await waitFor(() => expect(screen.getByText("Log a Feed")).toBeInTheDocument());
+    await showTimes();
     await waitFor(() => expect(startedValue()).toBe(ROW_LOGGED_AT));
   });
 
@@ -196,6 +203,7 @@ describe("FeedingLog start time when a live timer row is bound", () => {
     activeRow = bottleRow();
     renderLog();
 
+    await showTimes();
     await waitFor(() => expect(startedValue()).toBe(ROW_LOGGED_AT));
     fireEvent.click(screen.getByRole("button", { name: "Save Feed" }));
 
@@ -209,6 +217,7 @@ describe("FeedingLog start time when a live timer row is bound", () => {
     activeRow = bottleRow();
     renderLog();
 
+    await showTimes();
     await waitFor(() => expect(startedValue()).toBe(ROW_LOGGED_AT));
     fireEvent.click(screen.getByTestId("correct-Started"));
     expect(startedValue()).toBe(CORRECTED_AT);
@@ -230,6 +239,7 @@ describe("FeedingLog start time when a live timer row is bound", () => {
     activeRow = breastRow();
     renderLog();
 
+    await showTimes();
     await waitFor(() => expect(startedValue()).toBe(ROW_LOGGED_AT));
     fireEvent.click(screen.getByTestId("correct-Started"));
     expect(startedValue()).toBe(CORRECTED_AT);
@@ -253,6 +263,7 @@ describe("FeedingLog start time when a live timer row is bound", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: /Log a feed/i }));
     fireEvent.click(screen.getByRole("button", { name: "🍼 Bottle" }));
+    await showTimes();
     fireEvent.click(screen.getByTestId("correct-Started"));
     expect(startedValue()).toBe(CORRECTED_AT);
 
@@ -274,6 +285,7 @@ describe("FeedingLog start time when a live timer row is bound", () => {
     activeRow = bottleRow();
     renderLog();
 
+    await showTimes();
     await waitFor(() => expect(startedValue()).toBe(ROW_LOGGED_AT));
     fireEvent.click(screen.getByRole("button", { name: "🧴 Pump" }));
 
@@ -296,6 +308,7 @@ describe("FeedingLog when the dialog is closed without saving", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: /Log a feed/i }));
     await waitFor(() => expect(screen.getByText("Log a Feed")).toBeInTheDocument());
+    await showTimes();
     fireEvent.click(screen.getByTestId("correct-Started"));
     expect(startedValue()).toBe(CORRECTED_AT);
 
@@ -310,6 +323,7 @@ describe("FeedingLog when the dialog is closed without saving", () => {
     activeRow = bottleRow();
     rerenderLog(rerender);
 
+    await showTimes();
     await waitFor(() => expect(startedValue()).toBe(ROW_LOGGED_AT));
     fireEvent.click(screen.getByRole("button", { name: "Save Feed" }));
 
@@ -323,6 +337,7 @@ describe("FeedingLog when the dialog is closed without saving", () => {
     activeRow = bottleRow();
     renderLog();
 
+    await showTimes();
     await waitFor(() => expect(startedValue()).toBe(ROW_LOGGED_AT));
     fireEvent.change(screen.getByPlaceholderText("Any observations..."), {
       target: { value: "avocado" },
@@ -359,6 +374,7 @@ describe("FeedingLog start time when no row is bound", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Log a feed/i }));
 
     await applyPastFeed();
+    await showTimes();
     const applied = startedValue();
     expect(Date.now() - new Date(applied).getTime()).toBeGreaterThan(25 * 60 * 1000);
 
