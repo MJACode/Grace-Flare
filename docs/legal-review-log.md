@@ -3898,3 +3898,31 @@ A later copy pass may add the section name, e.g. "Profile → Privacy & account 
 1. After merge: on live, confirm the new columns, the 4 `gift_events` policies, `gifts_event_same_child_fkey` (SET NULL on `event_id` only), and that anon has no privilege on `gift_events`. P0 at merge.
 2. PR 7: Privacy § 2 / § 5 and FAQ copy above, before the events UI ships. P0 for PR 7.
 3. Test every Cash App link format (`https://cash.app/$<tag>/<n>`) on a real iPhone, in-app browsers included, before the public page offers it (spec decision 1). P1.
+
+---
+
+## 2026-12-10 — Baby Future Fund, PR 6 frontend: four-question account finder, one ranked list, Cash App and Zelle on the gift page
+
+**Reviewer:** in-house (Claude pre-review, not legal advice; founder approved the spec 001 amendment in session). **Risk level:** Low.
+
+**What changed.**
+- The account finder asks four tap-only questions instead of two. The two new ones are whether the parent is comfortable with the
+  child controlling the money at 18 to 21, and whether the child is a U.S. citizen with a Social Security number. The answer to the second is
+  only yes / not yet / not sure; the number itself is never asked for or stored (`child_finance_finder.citizen_ssn`).
+- Terms (Account finder paragraph), FAQ ("Is this financial advice?") and Privacy (sponsored-content paragraph) said "two questions" /
+  "two answers". All three now say four, and Terms names them. This is a non-material clarification: no new purpose, no new recipient,
+  no change to who sees the data. "Last reviewed" already reads December 10, 2026.
+- Accounts can be marked "Not for us"; that also stops the reminder for that account (a row exists).
+- The public gift page shows Cash App (link with the amount filled in) and Zelle (email or phone with a copy button). Setup warns that
+  anyone with the link sees them, the same as Venmo and PayPal (spec 003 decision 2026-12-09 #4).
+
+| # | Item | Risk | Resolution |
+|---|---|---|---|
+| R1 | Citizenship / SSN question could read as collecting an SSN | Low | Copy says "we never ask for or store the number"; stored value is a 3-option enum |
+| R2 | Terms / FAQ / Privacy described the finder as two questions | Low | Updated in this PR |
+| R3 | Zelle shows a parent's email or phone to anyone with the link | Low | Parent opts in; same warning as other handles; can turn the way off or rotate the link |
+| R4 | Sponsored links vs. the now-ranked account list (Privacy says sponsors "never appear in your account-finder results") | Medium | **Open: founder decision pending in session.** Must be resolved in this PR before merge |
+
+**Code refs:** `src/lib/accountFinder.ts`, `src/components/financial/AccountFinder.tsx`, `src/components/records/FinancialTab.tsx`,
+`src/components/financial/AccountCard.tsx`, `src/pages/GiftPage.tsx`, `src/lib/giftPayLinks.ts`, `src/pages/TermsPage.tsx`,
+`src/pages/FAQPage.tsx`, `src/pages/PrivacyPage.tsx`.
