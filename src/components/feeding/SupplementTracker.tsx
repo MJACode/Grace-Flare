@@ -8,8 +8,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { Pill, Plus } from "lucide-react";
+import { Pill, Plus, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
 import { format } from "date-fns";
 import { AddChildDialog } from "@/components/AddChildDialog";
@@ -27,6 +31,7 @@ export default function SupplementTracker() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [customName, setCustomName] = useState("");
   const [startDate, setStartDate] = useState(format(new Date(), "yyyy-MM-dd"));
+  const [pendingDelete, setPendingDelete] = useState<Supplement | null>(null);
 
   const queryKey = ["supplements", activeChild?.id];
 
@@ -131,6 +136,47 @@ export default function SupplementTracker() {
     },
   });
 
+  const deleteSupplement = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.from("supplements").delete().eq("id", id);
+      if (error) throw error;
+    },
+    onMutate: async (id: string) => {
+      await queryClient.cancelQueries({ queryKey });
+      const prev = queryClient.getQueryData<Supplement[]>(queryKey);
+      queryClient.setQueryData<Supplement[]>(queryKey, (old) => (old ?? []).filter((s) => s.id !== id));
+      return { prev };
+    },
+    onSuccess: () => {
+      toast({ title: "Supplement deleted" });
+    },
+    onError: (err, _id, ctx) => {
+      queryClient.setQueryData(queryKey, ctx?.prev);
+      toast({
+        title: "Couldn't delete supplement",
+        description: err instanceof Error ? `${err.message} Please try again.` : "Please try again.",
+        variant: "destructive",
+      });
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey });
+    },
+  });
+
+  const deleteButton = (supp: Supplement) => (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      className="touch-target text-muted-foreground hover:text-destructive"
+      aria-label={`Delete ${supp.name}`}
+      onClick={() => setPendingDelete(supp)}
+      disabled={deleteSupplement.isPending}
+    >
+      <Trash2 className="w-4 h-4" />
+    </Button>
+  );
+
   const handleAddDefault = (name: string) => {
     const exists = supplements?.some(s => s.name.toLowerCase() === name.toLowerCase());
     if (exists) {
@@ -230,6 +276,7 @@ export default function SupplementTracker() {
                   onCheckedChange={() => toggleSupplement.mutate({ id: supp.id, isActive: false })}
                   disabled={toggleSupplement.isPending}
                 />
+                {deleteButton(supp)}
               </div>
             </CardContent>
           </Card>
@@ -264,12 +311,36 @@ export default function SupplementTracker() {
                     onCheckedChange={() => toggleSupplement.mutate({ id: supp.id, isActive: true })}
                     disabled={toggleSupplement.isPending}
                   />
+                  {deleteButton(supp)}
                 </div>
               </CardContent>
             </Card>
           ))}
         </div>
       )}
+
+      <AlertDialog open={pendingDelete !== null} onOpenChange={(open) => { if (!open) setPendingDelete(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="font-display">Delete {pendingDelete?.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This removes the entry and its dates for good. To pause it and keep the history, turn it off instead.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="touch-target">Keep it</AlertDialogCancel>
+            <AlertDialogAction
+              className="touch-target bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => {
+                if (pendingDelete) deleteSupplement.mutate(pendingDelete.id);
+                setPendingDelete(null);
+              }}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Add custom supplement */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
