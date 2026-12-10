@@ -3979,8 +3979,8 @@ parent must turn on per event. No new processor, no new recipient, no child data
 ## 2026-12-10 — Connect to Claude becomes "AI Assistant" (Claude, ChatGPT, Grok)
 
 **Reviewer:** in-house (Claude pre-review via the `legal` agent, not legal advice; founder approved scope in session: own page,
-three assistants, Flare+ gate unchanged). **Risk level:** Medium. **Status:** copy shipped behind 0 live grants; the open items below
-must close before the first parent connects.
+three assistants, Flare+ gate unchanged). **Risk level:** Medium. **Status:** L1–L4 decided and implemented in PR #349; MCP security
+hardening (separate audit, same PR) also lands before the first parent connects.
 
 **What changed.** The MCP card moved out of Profile into its own page, Profile → AI Assistant (`/dashboard/ai-assistant`, also
 in More). The page gives setup steps for Claude, ChatGPT, and Grok, each ending in an optional "turn off model training" step.
@@ -4002,16 +4002,14 @@ completed a connection against production. ChatGPT and Grok need a real end-to-e
 - Consent screen: neutral recipient wording plus a bold training-setting line; fixed a missing space after "your own AI assistant".
 - Page footnote: answers can be wrong, aren't medical advice; training-setting line.
 
-**Materiality call: open, founder decision (L3).** The pre-review flagged that calling this "material" while sending no
-§ 13 notice is self-contradictory. Two options: reclassify as non-material because every disclosure needs a new
-per-connection opt-in on the consent screen and there are 0 existing grants, or send 30-day notice.
+**Materiality call: non-material (founder, 2026-12-10).** See L3.
 
 | # | Item | Risk | Resolution |
 |---|---|---|---|
-| L1 | Co-parents and caregivers can grant their own assistant access to the owner's child; the owner can't see or revoke it | High | **Open, founder decision.** A: owner-only grants (backend). B: keep, and disclose (done) plus owner visibility and notice |
-| L2 | Consent screen doesn't name who's asking; open registration allows a phishing client | High | **Open.** Show the verified redirect host on the consent screen, with a warning for unrecognised hosts |
-| L3 | Material-change notice (Privacy § 13) | High | **Open, founder decision** (see above) |
-| L4 | COPPA direct notice (`CoppaDirectNotice.tsx`) doesn't mention the assistant path | Medium | **Open.** One added sentence; check whether it reopens the attestation flow |
+| L1 | Co-parents and caregivers can grant their own assistant access to the owner's child; the owner can't see or revoke it | High | **Founder decision 2026-12-10: owner and co-parents only.** Caregivers are blocked at approve and on every tool call (server). Privacy § 4/§ 5, FAQ and direct notice say so |
+| L2 | Consent screen doesn't name who's asking; open registration allows a phishing client | High | **Founder approved 2026-12-10.** Consent screen shows the registered name and the verified redirect host, with a warning for unrecognised hosts |
+| L3 | Material-change notice (Privacy § 13) | High | **Founder decision 2026-12-10: non-material.** Grace Flare's own collection, use and disclosure practices are unchanged; the server was never assistant-restricted; no data moves without a new per-connection approval on the consent screen, which now names the recipient and the training risk; 0 existing grants, so no prior consent is widened |
+| L4 | COPPA direct notice (`CoppaDirectNotice.tsx`) doesn't mention the assistant path | Medium | **Done.** One sentence added; `COPPA_DIRECT_NOTICE_VERSION` bumped to 2026-12-10. Acknowledgement is once-only, so existing signers aren't re-prompted; new signatures record the new version |
 | L5 | Consumer AI may train on child data | Medium | Disclosed in Privacy, FAQ, consent, footnote; training-off step in every guide |
 | L6 | Spoofable `client_name` in the connected list | Low | Shown raw, never upgraded to a brand; host-based name is a follow-up with L2 |
 | L7 | Vendor menu names change | Low | Steps name the place and action; re-check quarterly |

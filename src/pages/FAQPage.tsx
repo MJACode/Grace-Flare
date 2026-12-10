@@ -26,7 +26,7 @@ const FAQS = [
   },
   {
     q: "Can I connect my own Claude, ChatGPT, or Grok?",
-    a: "Yes, on Flare+. Go to Profile → AI Assistant, copy your server address, and follow the steps for your assistant. You'll sign in to Grace Flare and approve read-only access, so your assistant can read your logs but can't add, change, or delete anything through this connection. Your child's data then goes to that assistant's provider (for example Anthropic, OpenAI, or xAI) under your own account with them. Their terms and your settings decide how it's kept and whether it can be used to train their AI, so check your assistant's data-training setting first. Copies they hold aren't removed if you delete data in Grace Flare. You can disconnect each assistant any time from the same page.",
+    a: "Yes, on Flare+, if you're a parent or co-parent (caregivers can't connect one). Go to Profile → AI Assistant, copy your server address, and follow the steps for your assistant. You'll sign in to Grace Flare and approve read-only access, so your assistant can read your logs but can't add, change, or delete anything through this connection. Your child's data then goes to that assistant's provider (for example Anthropic, OpenAI, or xAI) under your own account with them. Their terms and your settings decide how it's kept and whether it can be used to train their AI, so check your assistant's data-training setting first. Copies they hold aren't removed if you delete data in Grace Flare. You can disconnect each assistant any time from the same page.",
   },
   {
     q: "What does Flare+ cost?",
