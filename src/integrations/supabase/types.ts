@@ -2137,6 +2137,7 @@ export type Database = {
           last_used_at: string | null
           prev_refresh_hash: string | null
           refresh_hash: string | null
+          refresh_rotated_at: string | null
           resource: string
           revoked_at: string | null
           scope: string | null
@@ -2153,6 +2154,7 @@ export type Database = {
           last_used_at?: string | null
           prev_refresh_hash?: string | null
           refresh_hash?: string | null
+          refresh_rotated_at?: string | null
           resource: string
           revoked_at?: string | null
           scope?: string | null
@@ -2169,6 +2171,7 @@ export type Database = {
           last_used_at?: string | null
           prev_refresh_hash?: string | null
           refresh_hash?: string | null
+          refresh_rotated_at?: string | null
           resource?: string
           revoked_at?: string | null
           scope?: string | null

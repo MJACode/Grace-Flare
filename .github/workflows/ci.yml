@@ -33,6 +33,17 @@ jobs:
       - name: Type-check
         run: npm run typecheck
 
+      # Edge functions are Deno and are not covered by tsc above. Only the MCP
+      # entrypoint is checked so unrelated functions can't break CI. There is
+      # no deno.json / import map under supabase/functions; imports are full
+      # URLs (deno.land, esm.sh), which Deno 2 allows by default.
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Deno type-check (MCP edge function)
+        run: deno check supabase/functions/mcp/index.ts
+
       - name: Unit tests
         run: npm test
 

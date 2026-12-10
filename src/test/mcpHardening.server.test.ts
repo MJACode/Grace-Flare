@@ -10,7 +10,9 @@ import {
   isAllowedRedirectUri,
   isValidCodeVerifier,
   isValidS256Challenge,
+  isWithinRefreshReuseGrace,
   MCP_SCOPE,
+  REFRESH_REUSE_GRACE_MS,
   normalizeScope,
   sanitizeClientName,
   validateRegistration,
@@ -184,6 +186,28 @@ describe("mcpOAuth validators", () => {
     const bad = validateRegistration({ redirect_uris: ["https://a.example/cb#x"] });
     expect(bad.ok).toBe(false);
     expect(bad.ok === false && bad.description.includes("a.example")).toBe(false);
+  });
+});
+
+describe("refresh-token reuse grace window", () => {
+  const rotated = "2026-12-10T12:00:00.000Z";
+  const t0 = Date.parse(rotated);
+
+  it("treats a re-presented token within 30s of rotation as a retry (no revoke)", () => {
+    expect(REFRESH_REUSE_GRACE_MS).toBe(30_000);
+    expect(isWithinRefreshReuseGrace(rotated, t0)).toBe(true);
+    expect(isWithinRefreshReuseGrace(rotated, t0 + 29_999)).toBe(true);
+    expect(isWithinRefreshReuseGrace(rotated, t0 + 30_000)).toBe(true);
+  });
+
+  it("treats anything later, or with no rotation time, as reuse (revoke)", () => {
+    expect(isWithinRefreshReuseGrace(rotated, t0 + 30_001)).toBe(false);
+    expect(isWithinRefreshReuseGrace(rotated, t0 + 86_400_000)).toBe(false);
+    expect(isWithinRefreshReuseGrace(null, t0)).toBe(false);
+    expect(isWithinRefreshReuseGrace(undefined, t0)).toBe(false);
+    expect(isWithinRefreshReuseGrace("not a date", t0)).toBe(false);
+    // a rotation time in the future (clock skew) is not a grace match
+    expect(isWithinRefreshReuseGrace(rotated, t0 - 1)).toBe(false);
   });
 });
 

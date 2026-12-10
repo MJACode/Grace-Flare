@@ -34,6 +34,9 @@
 --      - prev_refresh_hash: the hash of the refresh token this row last rotated
 --        away from. Presenting it again is refresh-token reuse; the edge
 --        function revokes the connection (OAuth 2.1 / RFC 9700 § 4.14.2).
+--      - refresh_rotated_at: when that rotation happened. Re-presenting the
+--        previous token within 30 s of it is treated as a lost response or a
+--        concurrent refresh (invalid_grant, no revoke); later is reuse.
 --      - grant_id: the authorization grant the row was minted from, so replay
 --        of a consumed authorization code revokes the tokens it issued
 --        (RFC 6749 § 4.1.2).
@@ -349,6 +352,9 @@ ALTER TABLE public.mcp_access_tokens
   ADD COLUMN IF NOT EXISTS prev_refresh_hash text;
 
 ALTER TABLE public.mcp_access_tokens
+  ADD COLUMN IF NOT EXISTS refresh_rotated_at timestamptz;
+
+ALTER TABLE public.mcp_access_tokens
   ADD COLUMN IF NOT EXISTS grant_id uuid
     REFERENCES public.mcp_authorization_grants(id) ON DELETE SET NULL;
 
@@ -363,6 +369,9 @@ CREATE INDEX IF NOT EXISTS idx_mcp_access_tokens_grant_id
 COMMENT ON COLUMN public.mcp_access_tokens.prev_refresh_hash IS
   'SHA-256 of the refresh token this row last rotated away from. Presenting it '
   'again is refresh-token reuse and revokes the connection.';
+COMMENT ON COLUMN public.mcp_access_tokens.refresh_rotated_at IS
+  'When the refresh token was last rotated. A prev_refresh_hash match within '
+  '30 seconds of this is a retry (invalid_grant, no revoke), not reuse.';
 COMMENT ON COLUMN public.mcp_access_tokens.grant_id IS
   'Authorization grant this connection was minted from. Replaying that '
   'consumed code revokes the connection.';
@@ -407,6 +416,12 @@ BEGIN
     SELECT prosrc FROM pg_proc WHERE oid = 'public.mcp_can_read_child(uuid)'::regprocedure
   )) = 0 THEN
     RAISE EXCEPTION 'mcp_hardening: mcp_can_read_child lost its coparent gate';
+  END IF;
+
+  IF (SELECT count(*) FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'mcp_access_tokens'
+        AND column_name IN ('prev_refresh_hash', 'refresh_rotated_at', 'grant_id')) <> 3 THEN
+    RAISE EXCEPTION 'mcp_hardening: mcp_access_tokens rotation columns missing';
   END IF;
 END;
 $$;

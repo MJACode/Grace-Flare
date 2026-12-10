@@ -48,6 +48,7 @@ import {
 import { mintUserJwt } from "../_shared/mintUserJwt.ts";
 import {
   isValidCodeVerifier,
+  isWithinRefreshReuseGrace,
   isValidS256Challenge,
   MAX_REGISTER_BODY_BYTES,
   MCP_SCOPE,
@@ -247,14 +248,17 @@ async function handleRegister(req: Request) {
   if (Number.isFinite(declared) && declared > MAX_REGISTER_BODY_BYTES) {
     return oauthError("invalid_client_metadata", "Registration body is too large.", 413);
   }
+  // Stream the body with a hard cap so a chunked (no Content-Length) body is
+  // bounded too: stop reading as soon as it passes 16 KB.
   let raw: string;
   try {
-    raw = await req.text();
+    const capped = await readBodyCapped(req, MAX_REGISTER_BODY_BYTES);
+    if (capped === null) {
+      return oauthError("invalid_client_metadata", "Registration body is too large.", 413);
+    }
+    raw = new TextDecoder().decode(capped);
   } catch {
     return oauthError("invalid_client_metadata", "Could not read the request body.");
-  }
-  if (new TextEncoder().encode(raw).length > MAX_REGISTER_BODY_BYTES) {
-    return oauthError("invalid_client_metadata", "Registration body is too large.", 413);
   }
   let body: unknown;
   try {
@@ -293,6 +297,35 @@ async function handleRegister(req: Request) {
     },
     201,
   );
+}
+
+// Reads a request body up to maxBytes. Returns null (and cancels the stream)
+// as soon as the body exceeds the cap.
+async function readBodyCapped(
+  req: Request,
+  maxBytes: number,
+): Promise<Uint8Array | null> {
+  if (!req.body) return new Uint8Array(0);
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    out.set(c, offset);
+    offset += c.byteLength;
+  }
+  return out;
 }
 
 // Looks up a registered client and checks redirect_uri is one of its exact
@@ -734,13 +767,16 @@ async function handleToken(req: Request, origin: string) {
       // connection already rotated away from is being presented again. Either
       // the client or an attacker holds a stale copy; we can't tell which, so
       // the whole connection is revoked and the parent re-approves.
+      // Exception: within 30s of the rotation it is almost certainly the
+      // legitimate client retrying after a lost response, or a concurrent
+      // refresh. That gets plain invalid_grant with no revoke.
       const { data: reused } = await admin
         .from("mcp_access_tokens")
-        .select("id, user_id")
+        .select("id, user_id, refresh_rotated_at")
         .eq("prev_refresh_hash", refreshHash)
         .limit(1)
         .maybeSingle();
-      if (reused) {
+      if (reused && !isWithinRefreshReuseGrace(reused.refresh_rotated_at, Date.now())) {
         await admin
           .from("mcp_access_tokens")
           .update({ revoked_at: nowIso })
@@ -786,6 +822,7 @@ async function handleToken(req: Request, origin: string) {
         token_hash: newTokenHash,
         refresh_hash: newRefreshHash,
         prev_refresh_hash: refreshHash,
+        refresh_rotated_at: nowIso,
         expires_at: expiresAt,
       })
       .eq("id", row.id)

@@ -4,7 +4,6 @@ import { Navigate, useLocation, useNavigate, useSearchParams } from "react-route
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { FLARE_PLUS_EARLY_ACCESS } from "@/hooks/usePremium";
-import { useChildren } from "@/hooks/useChildren";
 import { MCP_READ_CATEGORIES } from "@/lib/mcpReadCategories";
 import { redirectHostInfo } from "@/lib/mcpKnownHosts";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -21,7 +20,6 @@ export default function McpConsentPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const { children } = useChildren();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [needsUpgrade, setNeedsUpgrade] = useState(false);
@@ -41,10 +39,18 @@ export default function McpConsentPage() {
       const url = new URL(CLIENT_INFO_URL);
       url.searchParams.set("client_id", infoClientId ?? "");
       url.searchParams.set("redirect_uri", infoRedirectUri ?? "");
-      const res = await fetch(url.toString());
+      let res: Response;
+      try {
+        res = await fetch(url.toString());
+      } catch {
+        throw new Error("unreachable");
+      }
+      // 400 = not a registered client + redirect pair. Anything else that
+      // fails (5xx, bad JSON) is treated as "couldn't reach us", retryable.
+      if (res.status === 400) throw new Error("unknown_client");
       const payload = await res.json().catch(() => null);
       if (!res.ok || typeof payload?.client_name !== "string") {
-        throw new Error("unknown_client");
+        throw new Error("unreachable");
       }
       return { client_name: payload.client_name.trim().slice(0, 64) };
     },
@@ -80,19 +86,12 @@ export default function McpConsentPage() {
 
   const redirectInfo = redirectHostInfo(redirectUri);
   const missingRequired = !clientId || !redirectUri || !redirectInfo;
-  const clientUnverified = clientInfo.isError;
+  const clientUnverified =
+    clientInfo.isError && clientInfo.error?.message === "unknown_client";
+  const clientUnreachable = clientInfo.isError && !clientUnverified;
 
-  const childNames = children.map((c) => c.name).filter(Boolean);
-  const childLabel =
-    childNames.length === 0
-      ? "your baby's data"
-      : childNames.length === 1
-      ? childNames[0]
-      : childNames.slice(0, -1).join(", ") + " and " + childNames[childNames.length - 1];
-  const childPossessive =
-    childNames.length === 0
-      ? "your baby's"
-      : `${childLabel}${childLabel.endsWith("s") ? "'" : "'s"}`;
+  // Children are not named here: MCP serves only children the user owns or
+  // co-parents, and useChildren() also includes caregiver-only children.
 
   // https, or http only for localhost. The edge function already checks this
   // for registered clients; the page checks again because it navigates itself.
@@ -196,8 +195,8 @@ export default function McpConsentPage() {
             <CardTitle className="font-display text-2xl">Flare+ unlocks this</CardTitle>
             <CardDescription>
               {FLARE_PLUS_EARLY_ACCESS
-                ? `Connecting your own AI assistant to ${childLabel} is part of Flare+, free during early access. Your assistant can then read your tracked logs over a secure, read-only connection — revoke any time.`
-                : `Connecting your own AI assistant to ${childLabel} is part of Flare+. Upgrade once and your assistant can read your tracked logs over a secure, read-only connection — revoke any time.`}
+                ? `Connecting your own AI assistant to Grace Flare is part of Flare+, free during early access. Your assistant can then read your tracked logs over a secure, read-only connection — revoke any time.`
+                : `Connecting your own AI assistant to Grace Flare is part of Flare+. Upgrade once and your assistant can read your tracked logs over a secure, read-only connection — revoke any time.`}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -238,6 +237,31 @@ export default function McpConsentPage() {
     );
   }
 
+  if (clientUnreachable && !missingRequired) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background px-4">
+        <Card className="w-full max-w-md">
+          <CardHeader className="text-center space-y-2">
+            <div className="mx-auto w-12 h-12 bg-destructive/10 rounded-xl flex items-center justify-center">
+              <AlertTriangle className="w-6 h-6 text-destructive" />
+            </div>
+            <CardTitle className="font-display text-2xl">Couldn't reach Grace Flare</CardTitle>
+            <CardDescription>Check your connection and try again.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button
+              className="w-full touch-target"
+              onClick={() => clientInfo.refetch()}
+              disabled={clientInfo.isFetching}
+            >
+              {clientInfo.isFetching ? "Trying again…" : "Try again"}
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
   if (missingRequired || clientUnverified) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background px-4">
@@ -264,13 +288,13 @@ export default function McpConsentPage() {
           <div className="mx-auto w-12 h-12 bg-primary/10 rounded-xl flex items-center justify-center">
             <Sparkles className="w-6 h-6 text-primary" />
           </div>
-          <CardTitle className="font-display text-2xl">Connect your AI assistant to {childLabel}</CardTitle>
+          <CardTitle className="font-display text-2xl">Connect your AI assistant to Grace Flare</CardTitle>
           <CardDescription>
             {clientInfo.data ? (
               <>
                 <strong className="text-foreground">{clientInfo.data.client_name}</strong> at{" "}
                 <strong className="text-foreground">{redirectInfo?.host}</strong> wants to read{" "}
-                {childPossessive} logs.
+                your baby's logs.
               </>
             ) : (
               "Checking which app is asking…"

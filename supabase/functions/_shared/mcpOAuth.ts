@@ -1,7 +1,7 @@
 // Pure validation helpers for the `mcp` edge function's OAuth endpoints.
 //
 // No Deno or network imports, so vitest can exercise them directly
-// (src/test/mcpOAuth.server.test.ts). Every check here runs BEFORE any
+// (src/test/mcpHardening.server.test.ts). Every check here runs BEFORE any
 // database work, and every rejection uses a fixed message: request values are
 // never echoed back to the caller.
 
@@ -17,6 +17,22 @@ export const DEFAULT_CLIENT_NAME = "MCP Client";
 // A connection can be refreshed for at most this long after it was first
 // issued; after that the user re-approves in Grace Flare (M3).
 export const REFRESH_ABSOLUTE_LIFETIME_MS = 90 * 24 * 60 * 60 * 1000;
+
+// A refresh token presented again within this window of its own rotation is
+// treated as a lost response or a concurrent refresh from the legitimate
+// client: plain invalid_grant, no revoke. Later than this it is reuse and the
+// connection is revoked.
+export const REFRESH_REUSE_GRACE_MS = 30 * 1000;
+
+export function isWithinRefreshReuseGrace(
+  rotatedAt: string | null | undefined,
+  nowMs: number,
+): boolean {
+  if (!rotatedAt) return false;
+  const t = new Date(rotatedAt).getTime();
+  if (!Number.isFinite(t)) return false;
+  return nowMs - t >= 0 && nowMs - t <= REFRESH_REUSE_GRACE_MS;
+}
 
 // RFC 7636 § 4.1: code_verifier = 43*128 unreserved characters.
 const CODE_VERIFIER_RE = /^[A-Za-z0-9\-._~]{43,128}$/;
