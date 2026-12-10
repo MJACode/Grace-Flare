@@ -67,6 +67,7 @@
        the same whatever theme the parent's phone is in. Same hues as the
        brand tokens above. */
     --invite-ink: 240 10% 20%;
+    --invite-shadow: 240 10% 20%;
     --invite-ink-soft: 240 8% 46%;
     --invite-paper: 0 0% 100%;
     --invite-garden: 152 45% 42%;

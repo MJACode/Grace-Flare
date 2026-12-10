@@ -172,10 +172,16 @@ describe("deleteGiftDescription", () => {
   });
 
   describe("Send an invite", () => {
-    it("is offered when the page is on and Flare+ is active", async () => {
+    it("is offered when the page is on and Flare+ is active, and nothing stays after closing", async () => {
       state.page = page();
       renderSection();
-      expect(await screen.findByRole("button", { name: /Send an invite/ })).toBeInTheDocument();
+      fireEvent.click(await screen.findByRole("button", { name: /Send an invite/ }));
+      const message = (await screen.findByLabelText("Message")) as HTMLTextAreaElement;
+      fireEvent.change(message, { target: { value: "Private words" } });
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByLabelText("Message")).not.toBeInTheDocument());
+      fireEvent.click(screen.getByRole("button", { name: /Send an invite/ }));
+      expect(((await screen.findByLabelText("Message")) as HTMLTextAreaElement).value).not.toBe("Private words");
     });
 
     it("isn't offered when the page is off", async () => {

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { InviteComposer } from "@/components/financial/InviteComposer";
 
-const mocks = vi.hoisted(() => ({ share: vi.fn(), copy: vi.fn(), render: vi.fn() }));
+const mocks = vi.hoisted(() => ({ share: vi.fn(), copy: vi.fn(), render: vi.fn(), loadPhoto: vi.fn() }));
 
 vi.mock("@/lib/giftInviteShare", async (orig) => ({
   ...(await orig<typeof import("@/lib/giftInviteShare")>()),
@@ -11,6 +11,7 @@ vi.mock("@/lib/giftInviteShare", async (orig) => ({
 vi.mock("@/lib/giftInviteCard", async (orig) => ({
   ...(await orig<typeof import("@/lib/giftInviteCard")>()),
   renderInviteCard: mocks.render,
+  loadPhoto: mocks.loadPhoto,
 }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
 
@@ -85,4 +86,53 @@ it("offers an email draft with the message and link", () => {
   open();
   const email = screen.getByRole("link", { name: /Email/ });
   expect(email.getAttribute("href")).toMatch(/^mailto:\?subject=A%20gift%20for%20Ava&body=.*for%3Dbirthday/);
+});
+
+it("holds Share while a photo is opening, then draws the card with it", async () => {
+  let finish: (c: HTMLCanvasElement) => void = () => undefined;
+  mocks.loadPhoto.mockReturnValue(new Promise((r) => (finish = r)));
+  open();
+  await screen.findByAltText(/Invite card preview/);
+  const file = new File(["x"], "ava.jpg", { type: "image/jpeg" });
+  fireEvent.change(screen.getByTestId("invite-photo-file"), { target: { files: [file] } });
+  expect(await screen.findByText("Adding your photo to the card…")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Share invite/ })).toBeDisabled();
+  const photo = document.createElement("canvas");
+  finish(photo);
+  await waitFor(() => expect(mocks.render).toHaveBeenLastCalledWith(expect.objectContaining({ photo })));
+  await waitFor(() => expect(screen.getByRole("button", { name: /Share invite/ })).toBeEnabled());
+});
+
+it("uses only the latest photo when two picks finish out of order", async () => {
+  const resolvers: ((c: HTMLCanvasElement) => void)[] = [];
+  mocks.loadPhoto.mockImplementation(() => new Promise((r) => resolvers.push(r)));
+  open();
+  const input = screen.getByTestId("invite-photo-file");
+  fireEvent.change(input, { target: { files: [new File(["a"], "a.jpg", { type: "image/jpeg" })] } });
+  fireEvent.change(input, { target: { files: [new File(["b"], "b.jpg", { type: "image/jpeg" })] } });
+  const first = document.createElement("canvas");
+  first.width = 10;
+  const second = document.createElement("canvas");
+  resolvers[1](second);
+  await waitFor(() => expect(mocks.render).toHaveBeenLastCalledWith(expect.objectContaining({ photo: second })));
+  resolvers[0](first);
+  await waitFor(() => expect(first.width).toBe(0)); // stale photo released, not used
+  expect(mocks.render).not.toHaveBeenCalledWith(expect.objectContaining({ photo: first }));
+});
+
+it("disables Share, Copy and Email when the message is too long", () => {
+  open();
+  fireEvent.change(screen.getByLabelText("Message"), { target: { value: "x".repeat(601) } });
+  expect(screen.getByRole("button", { name: /Share invite/ })).toBeDisabled();
+  expect(screen.getByRole("button", { name: /Copy message/ })).toBeDisabled();
+  expect(screen.getByRole("button", { name: /Email/ })).toBeDisabled();
+  expect(screen.queryByRole("link", { name: /Email/ })).not.toBeInTheDocument();
+});
+
+it("points to Copy or Email when sharing doesn't open", async () => {
+  mocks.share.mockResolvedValue("unavailable");
+  open();
+  await screen.findByAltText(/Invite card preview/);
+  fireEvent.click(screen.getByRole("button", { name: /Share invite/ }));
+  expect(await screen.findByText(/Use Copy message or Email instead/)).toBeInTheDocument();
 });

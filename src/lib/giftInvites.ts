@@ -74,9 +74,7 @@ export function inviteTemplate(d: InviteDetails): string {
   let opening: string;
   switch (d.occasion) {
     case "birthday":
-      opening = event
-        ? `You're invited to ${event}${when}! We're celebrating ${name}'s birthday.`
-        : `We're celebrating ${name}'s birthday${when}!`;
+      opening = event ? `You're invited to ${event}${when}!` : `We're celebrating ${name}'s birthday${when}!`;
       break;
     case "holiday":
       opening = event
@@ -97,7 +95,7 @@ export function inviteTemplate(d: InviteDetails): string {
 
   return [
     opening,
-    `Instead of more things, we're saving for ${name}'s future. If you'd like to give, you can do it here, and leave a note or a short video for ${name} too.`,
+    `Instead of more things, we're saving for ${name}'s future. If you'd like to give, the link below shows how, and you can leave a note or a short video for ${name} too.`,
     "No gift needed. Your love means the most.",
   ].join(" ");
 }

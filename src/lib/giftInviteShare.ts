@@ -12,7 +12,14 @@ import { Directory, Filesystem } from "@capacitor/filesystem";
 import { Share } from "@capacitor/share";
 import { isShareCancel } from "@/lib/giftVideos";
 
-export type InviteShareResult = "shared" | "dismissed" | "copied";
+/**
+ * shared: the share sheet completed. sharedTextCopied: also copied the text,
+ * because some apps (WhatsApp, Instagram) keep only the card and drop the
+ * message and link. dismissed: the parent closed the sheet. copied: no share
+ * sheet here, so the text was copied (and the card downloaded). unavailable:
+ * the browser's share sheet failed; the parent should use Copy or Email.
+ */
+export type InviteShareResult = "shared" | "sharedTextCopied" | "dismissed" | "copied" | "unavailable";
 
 export interface InviteShare {
   title: string;
@@ -66,7 +73,16 @@ export function downloadCard(card: Blob) {
 export async function shareInvite({ title, text, card }: InviteShare): Promise<InviteShareResult> {
   if (Capacitor.isNativePlatform()) {
     let files: string[] | undefined;
+    let textCopied = false;
     if (card) {
+      // Some apps keep only the image from a share; put the message and link
+      // on the clipboard too so the parent can paste it.
+      try {
+        await Clipboard.write({ string: text });
+        textCopied = true;
+      } catch {
+        textCopied = false;
+      }
       try {
         const written = await Filesystem.writeFile({
           path: CARD_FILE,
@@ -80,7 +96,7 @@ export async function shareInvite({ title, text, card }: InviteShare): Promise<I
     }
     try {
       await Share.share({ title, text, files, dialogTitle: "Send invite" });
-      return "shared";
+      return textCopied ? "sharedTextCopied" : "shared";
     } catch (err) {
       if (isShareCancel(err)) return "dismissed";
       throw new InviteShareError("share");
@@ -100,7 +116,9 @@ export async function shareInvite({ title, text, card }: InviteShare): Promise<I
         return "shared";
       } catch (err) {
         if (isAbort(err)) return "dismissed";
-        // Fall through to copy.
+        // The tap's permission is used up by now, so an automatic copy would
+        // usually be refused. Let the parent pick Copy or Email instead.
+        return "unavailable";
       }
     }
   }

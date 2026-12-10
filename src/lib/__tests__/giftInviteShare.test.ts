@@ -39,9 +39,11 @@ describe("iOS app", () => {
     cap.writeFile.mockResolvedValue({ uri: "file:///cache/grace-flare-invite.jpg" });
   });
 
-  it("shares the card file and text, then deletes the cache file", async () => {
+  it("shares the card file and text, copies the text too, then deletes the cache file", async () => {
     cap.share.mockResolvedValue({});
-    await expect(shareInvite({ ...base, card })).resolves.toBe("shared");
+    cap.clipboard.mockResolvedValue(undefined);
+    await expect(shareInvite({ ...base, card })).resolves.toBe("sharedTextCopied");
+    expect(cap.clipboard).toHaveBeenCalledWith({ string: base.text });
     expect(cap.share).toHaveBeenCalledWith(
       expect.objectContaining({ text: base.text, files: ["file:///cache/grace-flare-invite.jpg"] }),
     );
@@ -106,12 +108,17 @@ describe("web", () => {
     await expect(shareInvite(base)).resolves.toBe("dismissed");
   });
 
-  it("falls back to copy when Web Share fails or doesn't exist", async () => {
+  it("reports unavailable, without an automatic copy, when Web Share fails", async () => {
     Object.defineProperty(navigator, "share", { configurable: true, value: vi.fn().mockRejectedValue(new Error("nope")) });
+    Object.defineProperty(navigator, "canShare", { configurable: true, value: () => true });
+    await expect(shareInvite(base)).resolves.toBe("unavailable");
+    await expect(shareInvite({ ...base, card })).resolves.toBe("unavailable");
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it("copies straight away when there's no Web Share", async () => {
     await expect(shareInvite(base)).resolves.toBe("copied");
-    Object.defineProperty(navigator, "share", { configurable: true, value: undefined });
-    await expect(shareInvite(base)).resolves.toBe("copied");
-    expect(writeText).toHaveBeenCalledTimes(2);
+    expect(writeText).toHaveBeenCalledWith(base.text);
   });
 
   it("explains a failed copy", async () => {

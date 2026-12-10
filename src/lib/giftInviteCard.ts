@@ -1,6 +1,6 @@
 // Draws a Baby Future Fund invite card on the parent's phone (spec 003, FR-022,
 // FR-023). 1080×1350 JPEG on an offscreen canvas. The photo is read locally,
-// downscaled into the canvas and re-encoded, so EXIF (location, camera) is
+// downscaled to 1000 px once on load and re-encoded, so EXIF (location, camera) is
 // dropped and nothing is uploaded. Colors come from the --invite-* tokens in
 // index.css; fonts are the app's Quicksand and Nunito.
 
@@ -19,6 +19,7 @@ export const CARD_DESIGN_LABELS: Record<CardDesign, string> = {
 };
 
 export interface CardPalette {
+  shadow: string;
   ink: string;
   inkSoft: string;
   paper: string;
@@ -33,7 +34,9 @@ export function cardPalette(design: CardDesign, root: Element = document.documen
     const v = css.getPropertyValue(`--invite-${name}`).trim();
     return v ? `hsl(${v})` : "";
   };
+  const shadow = css.getPropertyValue("--invite-shadow").trim();
   return {
+    shadow: shadow ? `hsl(${shadow} / 0.08)` : "transparent",
     ink: token("ink"),
     inkSoft: token("ink-soft"),
     paper: token("paper"),
@@ -56,15 +59,40 @@ export function photoProblem(file: { type: string; size: number }): string | nul
   return null;
 }
 
-/** Decodes a photo, honoring its rotation. Throws InviteCardError("photo_read"). */
-export async function loadPhoto(file: Blob): Promise<CanvasImageSource & { width: number; height: number }> {
-  try {
-    if (typeof createImageBitmap === "function") {
-      return await createImageBitmap(file, { imageOrientation: "from-image" });
+/** Longest side a photo is kept at: the card draws it at 460 px. */
+export const PHOTO_MAX_SIDE = 1000;
+
+export type CardPhoto = HTMLCanvasElement;
+
+function shrinkToCanvas(src: CanvasImageSource, w: number, h: number): CardPhoto {
+  const scale = Math.min(1, PHOTO_MAX_SIDE / Math.max(w, h));
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(w * scale));
+  c.height = Math.max(1, Math.round(h * scale));
+  const ctx = c.getContext("2d");
+  if (!ctx) throw new InviteCardError("photo_read");
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(src, 0, 0, c.width, c.height);
+  return c;
+}
+
+/**
+ * Decodes a photo (honoring its rotation) and keeps only a copy at most
+ * 1000 px on its longest side, so a 48 MP camera photo doesn't sit in memory.
+ * The full-size decode is released straight away. Throws InviteCardError("photo_read").
+ */
+export async function loadPhoto(file: Blob): Promise<CardPhoto> {
+  if (typeof createImageBitmap === "function") {
+    let bitmap: ImageBitmap | null = null;
+    try {
+      bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+      return shrinkToCanvas(bitmap, bitmap.width, bitmap.height);
+    } catch {
+      // Fall through to <img>, which some WebKit builds decode where
+      // createImageBitmap can't (HEIC on iOS).
+    } finally {
+      bitmap?.close();
     }
-  } catch {
-    // Fall through to <img>, which some WebKit builds decode where
-    // createImageBitmap can't (HEIC on iOS).
   }
   const url = URL.createObjectURL(file);
   try {
@@ -72,12 +100,19 @@ export async function loadPhoto(file: Blob): Promise<CanvasImageSource & { width
     img.decoding = "async";
     img.src = url;
     await img.decode();
-    return img;
+    return shrinkToCanvas(img, img.naturalWidth, img.naturalHeight);
   } catch {
     throw new InviteCardError("photo_read");
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+/** Frees a photo's pixels now rather than at the next garbage collection. */
+export function releasePhoto(photo: CardPhoto | null | undefined) {
+  if (!photo) return;
+  photo.width = 0;
+  photo.height = 0;
 }
 
 /** Splits text into at most `maxLines` lines that fit `maxWidth`, ending with "…" if cut. */
@@ -111,13 +146,34 @@ export function wrapLines(
   return lines;
 }
 
+function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise((resolve) => {
+    const t = setTimeout(() => resolve(fallback), ms);
+    p.then(
+      (v) => {
+        clearTimeout(t);
+        resolve(v);
+      },
+      () => {
+        clearTimeout(t);
+        resolve(fallback);
+      },
+    );
+  });
+}
+
+/** Waits up to 2 s for the brand fonts; after that the card uses system fonts. */
 async function ensureFonts() {
   if (!document.fonts?.load) return;
-  await Promise.all([
-    document.fonts.load('700 88px "Quicksand"'),
-    document.fonts.load('600 44px "Nunito"'),
-    document.fonts.load('700 44px "Nunito"'),
-  ]).catch(() => undefined);
+  await withTimeout(
+    Promise.all([
+      document.fonts.load('700 88px "Quicksand"'),
+      document.fonts.load('600 44px "Nunito"'),
+      document.fonts.load('700 44px "Nunito"'),
+    ]).then(() => undefined),
+    2000,
+    undefined,
+  );
 }
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
@@ -145,7 +201,7 @@ function drawHeart(ctx: CanvasRenderingContext2D, cx: number, cy: number, size: 
 
 export interface CardInput extends InviteDetails {
   design: CardDesign;
-  photo?: (CanvasImageSource & { width: number; height: number }) | null;
+  photo?: CardPhoto | null;
 }
 
 /** Draws the card onto `ctx` (CARD_WIDTH × CARD_HEIGHT). Exported for tests. */
@@ -172,7 +228,7 @@ export function drawCard(ctx: CanvasRenderingContext2D, input: CardInput, p: Car
   const pw = W - 160;
   const ph = H - 160;
   ctx.save();
-  ctx.shadowColor = "rgba(0, 0, 0, 0.08)";
+  ctx.shadowColor = p.shadow;
   ctx.shadowBlur = 40;
   ctx.shadowOffsetY = 12;
   ctx.fillStyle = p.paper;
@@ -260,16 +316,26 @@ export function drawCard(ctx: CanvasRenderingContext2D, input: CardInput, p: Car
   ctx.fillText("Made with Grace Flare", cx, py + ph - 60);
 }
 
-/** Renders the card to a JPEG blob. Throws InviteCardError("render"). */
+// One canvas, reused: iOS WebKit caps total canvas memory, and a fresh
+// 1080×1350 canvas per render (about 6 MB each) can hit that cap before
+// garbage collection frees the old ones.
+let sharedCanvas: HTMLCanvasElement | null = null;
+
+/** Renders the card to a JPEG blob. Throws InviteCardError("render"), including after 8 s. */
 export async function renderInviteCard(input: CardInput): Promise<Blob> {
   await ensureFonts();
-  const canvas = document.createElement("canvas");
+  sharedCanvas ??= document.createElement("canvas");
+  const canvas = sharedCanvas;
   canvas.width = CARD_WIDTH;
   canvas.height = CARD_HEIGHT;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new InviteCardError("render");
   drawCard(ctx, input, cardPalette(input.design));
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
+  const blob = await withTimeout(
+    new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9)),
+    8000,
+    null,
+  );
   if (!blob) throw new InviteCardError("render");
   return blob;
 }

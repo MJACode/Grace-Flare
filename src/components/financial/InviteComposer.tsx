@@ -1,8 +1,9 @@
 // Invite composer for a Baby Future Fund gift page (spec 003, User Story 6).
 // The parent picks an occasion, edits a starting message, optionally adds an
 // event name and date, a photo and a card design, and sends it from their own
-// phone. Nothing here is saved or uploaded (FR-020, FR-022): the photo is read
-// locally into a canvas and dropped when the sheet closes.
+// phone. Nothing here is saved or uploaded (FR-020, FR-022). GiftSection mounts
+// this only while the sheet is open, so the photo, message and event details
+// are dropped (and the photo's pixels released) when it closes.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy, ImagePlus, Loader2, Mail, Send, X } from "lucide-react";
@@ -27,12 +28,12 @@ import {
   CARD_DESIGN_LABELS,
   loadPhoto,
   photoProblem,
+  releasePhoto,
   renderInviteCard,
   type CardDesign,
+  type CardPhoto,
 } from "@/lib/giftInviteCard";
 import { copyInviteText, shareInvite, InviteShareError } from "@/lib/giftInviteShare";
-
-type Photo = Awaited<ReturnType<typeof loadPhoto>>;
 
 interface InviteComposerProps {
   open: boolean;
@@ -62,9 +63,11 @@ export function InviteComposer({ open, onOpenChange, displayName, pageUrl }: Inv
   const [occasion, setOccasion] = useState<GiftOccasion>("birthday");
   const [eventName, setEventName] = useState("");
   const [eventDate, setEventDate] = useState("");
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState(() => inviteTemplate({ name: displayName, occasion: "birthday" }));
   const [edited, setEdited] = useState(false);
-  const [photo, setPhoto] = useState<Photo | null>(null);
+  const [photo, setPhoto] = useState<CardPhoto | null>(null);
+  const [photoLoading, setPhotoLoading] = useState(false);
+  const photoRequest = useRef(0);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [design, setDesign] = useState<CardDesign | null>("garden");
   const [card, setCard] = useState<Blob | null>(null);
@@ -82,18 +85,14 @@ export function InviteComposer({ open, onOpenChange, displayName, pageUrl }: Inv
   const suggested = useMemo(() => inviteTemplate(details), [details]);
   const url = useMemo(() => inviteUrl(pageUrl, occasion), [pageUrl, occasion]);
 
-  // Fresh composer each time it opens; nothing carries over (FR-022).
-  useEffect(() => {
-    if (!open) return;
-    setOccasion("birthday");
-    setEventName("");
-    setEventDate("");
-    setEdited(false);
-    setPhoto(null);
-    setPhotoError(null);
-    setDesign("garden");
-    setCopiedNote(null);
-  }, [open]);
+  // Release the photo's pixels when it's replaced and when the sheet closes.
+  useEffect(() => () => releasePhoto(photo), [photo]);
+  useEffect(
+    () => () => {
+      photoRequest.current++;
+    },
+    [],
+  );
 
   // The message follows the template until the parent edits it.
   useEffect(() => {
@@ -149,19 +148,28 @@ export function InviteComposer({ open, onOpenChange, displayName, pageUrl }: Inv
       setPhotoError(problem);
       return;
     }
+    // Only the latest pick counts, however long each takes to decode.
+    const request = ++photoRequest.current;
+    setPhotoLoading(true);
+    setPhotoError(null);
     try {
-      setPhoto(await loadPhoto(file));
-      setPhotoError(null);
-      if (!design) setDesign("garden");
+      const loaded = await loadPhoto(file);
+      if (request !== photoRequest.current) {
+        releasePhoto(loaded);
+        return;
+      }
+      setPhoto(loaded);
     } catch {
-      setPhotoError("We couldn't open that photo. Try another one.");
+      if (request === photoRequest.current) setPhotoError("We couldn't open that photo. Try another one.");
+    } finally {
+      if (request === photoRequest.current) setPhotoLoading(false);
     }
   };
 
   const text = inviteShareText(message, url);
   const title = `A gift for ${displayName}`;
   const tooLong = message.length > MAX_INVITE_MESSAGE;
-  const cardPending = !!design && (rendering || (!card && !cardError));
+  const cardPending = !!design && (photoLoading || rendering || (!card && !cardError));
 
   const handleShare = async () => {
     setSharing(true);
@@ -174,6 +182,10 @@ export function InviteComposer({ open, onOpenChange, displayName, pageUrl }: Inv
             ? "Invite copied and card saved to your downloads. Paste the message into an email or text and attach the card."
             : "Invite copied. Paste it into an email or text.",
         );
+      } else if (result === "sharedTextCopied") {
+        setCopiedNote("Your message and link are copied too. If the app only sent the card, paste them in.");
+      } else if (result === "unavailable") {
+        setCopiedNote("Sharing didn't open here. Use Copy message or Email instead.");
       }
     } catch (err) {
       toast({ title: "Couldn't send the invite", description: shareErrorMessage(err), variant: "destructive" });
@@ -227,7 +239,7 @@ export function InviteComposer({ open, onOpenChange, displayName, pageUrl }: Inv
                 id="invite-event"
                 value={eventName}
                 maxLength={MAX_EVENT_NAME}
-                placeholder="Ava's first birthday"
+                placeholder={`${displayName}'s birthday party`}
                 onChange={(e) => setEventName(e.target.value)}
               />
             </div>
@@ -240,7 +252,7 @@ export function InviteComposer({ open, onOpenChange, displayName, pageUrl }: Inv
           <div className="space-y-1.5">
             <div className="flex items-baseline justify-between">
               <Label htmlFor="invite-message">Message</Label>
-              <span className={`text-xs tabular-nums ${tooLong ? "text-destructive" : "text-muted-foreground"}`}>
+              <span id="invite-message-count" className={`text-xs tabular-nums ${tooLong ? "text-destructive" : "text-muted-foreground"}`}>
                 {message.length}/{MAX_INVITE_MESSAGE}
               </span>
             </div>
@@ -249,13 +261,16 @@ export function InviteComposer({ open, onOpenChange, displayName, pageUrl }: Inv
               rows={6}
               value={message}
               aria-invalid={tooLong}
+              aria-describedby="invite-message-count invite-message-hint"
               onChange={(e) => {
                 setMessage(e.target.value);
                 setEdited(true);
               }}
             />
             <div className="flex items-center justify-between gap-2">
-              <p className="text-xs text-muted-foreground">Your gift link is added at the end.</p>
+              <p id="invite-message-hint" className="text-xs text-muted-foreground">
+                {tooLong ? `Keep the message to ${MAX_INVITE_MESSAGE} characters. ` : ""}Your gift link is added at the end.
+              </p>
               {edited && message !== suggested && (
                 <Button
                   type="button"
@@ -268,7 +283,6 @@ export function InviteComposer({ open, onOpenChange, displayName, pageUrl }: Inv
                 </Button>
               )}
             </div>
-            {tooLong && <p className="text-xs text-destructive">Keep the message to {MAX_INVITE_MESSAGE} characters.</p>}
           </div>
 
           <div className="space-y-2">
@@ -309,10 +323,17 @@ export function InviteComposer({ open, onOpenChange, displayName, pageUrl }: Inv
                   data-testid="invite-photo-file"
                 />
                 <div className="flex items-center gap-2">
-                  <Button type="button" variant="outline" className="touch-target" onClick={() => fileRef.current?.click()}>
-                    <ImagePlus className="w-4 h-4 mr-2" /> {photo ? "Change photo" : "Add a photo"}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="touch-target"
+                    disabled={photoLoading}
+                    onClick={() => fileRef.current?.click()}
+                  >
+                    {photoLoading ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <ImagePlus className="w-4 h-4 mr-2" />}
+                    {photoLoading ? "Opening photo…" : photo ? "Change photo" : "Add a photo"}
                   </Button>
-                  {photo && (
+                  {photo && !photoLoading && (
                     <Button type="button" variant="ghost" className="touch-target" onClick={() => setPhoto(null)}>
                       <X className="w-4 h-4 mr-1" /> Remove
                     </Button>
@@ -332,7 +353,7 @@ export function InviteComposer({ open, onOpenChange, displayName, pageUrl }: Inv
                     <p role="alert" className="text-sm text-destructive p-4 text-center">{cardError}</p>
                   ) : (
                     <div className="aspect-[4/5] w-full max-w-xs mx-auto flex items-center justify-center">
-                      <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" aria-label="Drawing card" />
+                      <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" aria-hidden />
                     </div>
                   )}
                 </div>
@@ -341,6 +362,11 @@ export function InviteComposer({ open, onOpenChange, displayName, pageUrl }: Inv
           </div>
 
           <div className="space-y-2 pb-2">
+            {cardPending && (
+              <p role="status" className="text-xs text-muted-foreground">
+                {photoLoading ? "Adding your photo to the card…" : "Drawing your card…"}
+              </p>
+            )}
             <Button className="touch-target w-full" onClick={handleShare} disabled={sharing || tooLong || cardPending}>
               {sharing ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Send className="w-4 h-4 mr-2" />}
               Share invite
@@ -349,11 +375,17 @@ export function InviteComposer({ open, onOpenChange, displayName, pageUrl }: Inv
               <Button variant="outline" className="touch-target" onClick={handleCopy} disabled={tooLong}>
                 <Copy className="w-4 h-4 mr-2" /> Copy message
               </Button>
-              <Button asChild variant="outline" className="touch-target">
-                <a href={inviteMailto(title, text)}>
+              {tooLong ? (
+                <Button variant="outline" className="touch-target" disabled>
                   <Mail className="w-4 h-4 mr-2" /> Email
-                </a>
-              </Button>
+                </Button>
+              ) : (
+                <Button asChild variant="outline" className="touch-target">
+                  <a href={inviteMailto(title, text)}>
+                    <Mail className="w-4 h-4 mr-2" /> Email
+                  </a>
+                </Button>
+              )}
             </div>
             {copiedNote && (
               <p className="text-sm text-muted-foreground flex items-start gap-1.5" aria-live="polite">

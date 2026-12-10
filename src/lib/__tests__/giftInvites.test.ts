@@ -49,12 +49,13 @@ describe("inviteTemplate", () => {
       expect(t).toMatch(/saving for Ava's future/);
       expect(t).not.toMatch(/\$\d/);
       expect(t).not.toMatch(/undefined|null/);
+      expect(t).toMatch(/the link below/);
     }
   });
 
   it("weaves in the event name and date", () => {
     const t = inviteTemplate({ name: "Ava", occasion: "birthday", eventName: "  Ava's   first birthday ", eventDate: "2027-03-14" });
-    expect(t.startsWith("You're invited to Ava's first birthday on Sunday, March 14! We're celebrating Ava's birthday.")).toBe(true);
+    expect(t.startsWith("You're invited to Ava's first birthday on Sunday, March 14! Instead of more things")).toBe(true);
   });
 
   it("mentions the date without an event name", () => {
@@ -93,5 +94,32 @@ describe("share text", () => {
     expect(inviteMailto("A gift for Ava", "Hi & bye\nhttps://x/y?for=birthday")).toBe(
       "mailto:?subject=A%20gift%20for%20Ava&body=Hi%20%26%20bye%0Ahttps%3A%2F%2Fx%2Fy%3Ffor%3Dbirthday",
     );
+  });
+});
+
+describe("card drawing", () => {
+  function fakeCtx() {
+    const texts: string[] = [];
+    const ctx = new Proxy(
+      { texts, measureText: (s: string) => ({ width: s.length * 20 }), fillText: (s: string) => texts.push(s) },
+      { get: (t, k) => (k in t ? t[k as keyof typeof t] : () => undefined), set: () => true },
+    );
+    return { ctx: ctx as unknown as CanvasRenderingContext2D, texts };
+  }
+  const palette = { shadow: "s", ink: "i", inkSoft: "k", paper: "p", accent: "a", background: "b" };
+
+  it("prints the headline, date, future line and credit, and never a link", async () => {
+    const { drawCard } = await import("@/lib/giftInviteCard");
+    const { ctx, texts } = fakeCtx();
+    drawCard(ctx, { name: "Ava", occasion: "birthday", eventName: "Party", eventDate: "2027-03-14", design: "garden" }, palette);
+    expect(texts).toEqual(["Party", "Sunday, March 14", "Give to Ava's future", "Made with Grace Flare"]);
+    expect(texts.join(" ")).not.toMatch(/http|gift\//);
+  });
+
+  it("checks photo files", async () => {
+    const { photoProblem } = await import("@/lib/giftInviteCard");
+    expect(photoProblem({ type: "image/heic", size: 5e6 })).toBeNull();
+    expect(photoProblem({ type: "application/pdf", size: 1 })).toMatch(/Choose a photo/);
+    expect(photoProblem({ type: "image/jpeg", size: 31 * 1024 * 1024 })).toMatch(/over 30 MB/);
   });
 });

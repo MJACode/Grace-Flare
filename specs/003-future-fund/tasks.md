@@ -119,6 +119,11 @@ are `--invite-*` tokens in `index.css`, set only in `:root` so the card looks th
 JPEG (smaller than PNG for photos). "No card" is offered because the card is optional (FR-019). On web, when the
 browser can't attach files to Web Share, the text is copied and the card downloaded, rather than sharing text alone
 and silently dropping the card.
+QA fixes: the photo is downscaled once on load (1,000 px), and stale picks are ignored and released. Share waits while a
+photo opens or the card draws. The composer is mounted only while open. One canvas is reused for renders (iOS
+canvas-memory cap). Fonts get 2 s and the render 8 s before an explained failure. On iOS the text is also copied when
+a card is shared (WhatsApp keeps only the image). A failed Web Share points to Copy or Email instead of copying after
+the tap has expired.
 
 ## Verify (before showing to real users)
 

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Gift as GiftIcon, Plus, Send, Settings2 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -41,6 +41,9 @@ export function GiftSection({ child }: GiftSectionProps) {
   const { summary } = gifts;
   // Invites only for a page that's on and while Flare+ is active (US6 scenario 5).
   const canInvite = GIFT_PAGES_LIVE && hasPlus && !!giftPage.page?.is_active;
+  useEffect(() => {
+    if (!canInvite) setInviteOpen(false);
+  }, [canInvite]);
 
   const openGift = (gift: Gift) => {
     setSelectedId(gift.id);
@@ -194,7 +197,8 @@ export function GiftSection({ child }: GiftSectionProps) {
       {GIFT_PAGES_LIVE && hasPlus && (
         <GiftPageSheet open={pageSheetOpen} onOpenChange={setPageSheetOpen} api={giftPage} childFirstName={firstName} />
       )}
-      {canInvite && giftPage.page && (
+      {/* Mounted only while open, so nothing from an invite outlives the sheet (FR-022). */}
+      {canInvite && giftPage.page && inviteOpen && (
         <InviteComposer
           open={inviteOpen}
           onOpenChange={setInviteOpen}
