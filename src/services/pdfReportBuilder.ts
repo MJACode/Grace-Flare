@@ -138,7 +138,7 @@ function renderTitleAndDisclaimer(h: PdfHelpers, data: ReportData) {
 function renderChildInfo(h: PdfHelpers, data: ReportData) {
   h.heading("Child Information");
   h.bodyText(`Name: ${data.child.name}`);
-  h.bodyText(`Date of Birth: ${format(new Date(data.child.date_of_birth), "MMMM d, yyyy")}`);
+  h.bodyText(`Date of Birth: ${format(parseISO(data.child.date_of_birth), "MMMM d, yyyy")}`);
   h.bodyText(`Age: ${getAge(data.child.date_of_birth, data.child.is_premature ?? false, data.child.due_date)}`);
   if (data.child.is_premature) h.bodyText(`Premature: Yes (Due date: ${data.child.due_date ?? "N/A"})`);
   h.spacer();
@@ -179,7 +179,7 @@ function renderMilestones(h: PdfHelpers, data: ReportData) {
     sortedDomains.forEach((domain) => {
       h.subheading(domain);
       groups[domain].forEach((m: any) => {
-        h.bodyText(`✓ ${m.speech?.name ?? "Unknown"}${m.achieved_at ? ` — ${format(new Date(m.achieved_at), "MMM d, yyyy")}` : ""}`, 4);
+        h.bodyText(`✓ ${m.speech?.name ?? "Unknown"}${m.achieved_at ? ` — ${format(parseISO(m.achieved_at), "MMM d, yyyy")}` : ""}`, 4);
       });
     });
   } else {
@@ -474,8 +474,8 @@ function renderIllness(h: PdfHelpers, data: ReportData) {
 
   if (illnesses.length) {
     illnesses.forEach((ill: any) => {
-      const end = ill.end_date ? format(new Date(ill.end_date), "MMM d") : "Ongoing";
-      h.bodyText(`${ill.illness_name}: ${format(new Date(ill.start_date), "MMM d")} — ${end}${ill.notes ? ` (${ill.notes})` : ""}`);
+      const end = ill.end_date ? format(parseISO(ill.end_date), "MMM d") : "Ongoing";
+      h.bodyText(`${ill.illness_name}: ${format(parseISO(ill.start_date), "MMM d")} — ${end}${ill.notes ? ` (${ill.notes})` : ""}`);
       const relatedMeds = medications.filter((m: any) => m.illness_log_id === ill.id);
       relatedMeds.forEach((m: any) => {
         h.bodyText(`Rx: ${m.medication_name}${m.dose ? `, ${m.dose}` : ""}${m.frequency ? `, ${m.frequency}` : ""}`, 6);
@@ -488,8 +488,8 @@ function renderIllness(h: PdfHelpers, data: ReportData) {
   if (standaloneMeds.length) {
     h.subheading("Other Medications");
     standaloneMeds.forEach((m: any) => {
-      const end = m.end_date ? format(new Date(m.end_date), "MMM d") : "Ongoing";
-      h.bodyText(`${m.medication_name}: ${format(new Date(m.start_date), "MMM d")} — ${end}${m.dose ? ` (${m.dose})` : ""}${m.frequency ? `, ${m.frequency}` : ""}`, 4);
+      const end = m.end_date ? format(parseISO(m.end_date), "MMM d") : "Ongoing";
+      h.bodyText(`${m.medication_name}: ${format(parseISO(m.start_date), "MMM d")} — ${end}${m.dose ? ` (${m.dose})` : ""}${m.frequency ? `, ${m.frequency}` : ""}`, 4);
     });
   }
   h.spacer();

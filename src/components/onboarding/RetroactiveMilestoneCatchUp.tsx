@@ -1,3 +1,4 @@
+import { format } from "date-fns";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -80,7 +81,7 @@ export function RetroactiveMilestoneCatchUp({
 
       const entries = Object.entries(marks);
       if (action === "saved" && entries.length > 0) {
-        const today = new Date().toISOString().split("T")[0];
+        const today = format(new Date(), "yyyy-MM-dd");
         const rows = entries.map(([milestoneId, status]) => ({
           child_id: childId,
           parent_id: user.id,

@@ -80,10 +80,8 @@ function suggestFromNights(
     if (hour >= 18) {
       key = format(d, "yyyy-MM-dd");
     } else if (hour < 5) {
-      key = format(subDays(startOfDay(d), 0), "yyyy-MM-dd");
-      // pull back to prev evening
-      const prev = subDays(new Date(key), 1);
-      key = format(prev, "yyyy-MM-dd");
+      // pull back to the previous evening (local day)
+      key = format(subDays(startOfDay(d), 1), "yyyy-MM-dd");
     } else {
       continue;
     }

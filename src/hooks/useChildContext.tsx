@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
-import { format, subHours } from "date-fns";
+import { format, parseISO, subHours } from "date-fns";
 
 export interface ChildContext {
   childName: string;
@@ -57,7 +57,7 @@ export function useChildContext(childId?: string) {
       }
 
       // 3. Calculate child age
-      const dob = new Date(child.date_of_birth);
+      const dob = parseISO(child.date_of_birth);
       const now = new Date();
       const ageDays = Math.floor((now.getTime() - dob.getTime()) / (1000 * 60 * 60 * 24));
       const ageWeeks = Math.floor(ageDays / 7);

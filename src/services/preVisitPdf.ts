@@ -241,7 +241,7 @@ export async function buildPreVisitPdf(args: BuildPreVisitPdfArgs) {
 
   h.heading("Visit Details");
   h.bodyText(`Child: ${child.name}`);
-  h.bodyText(`Date of birth: ${format(new Date(child.date_of_birth), "MMMM d, yyyy")}`);
+  h.bodyText(`Date of birth: ${format(parseChildDate(child.date_of_birth), "MMMM d, yyyy")}`);
   h.bodyText(`Age at visit: ${ageAt(child.date_of_birth, visitDate, child.is_premature, child.due_date)}`);
   h.bodyText(`Visit type: ${visitLabel}`);
   h.bodyText(`Scheduled: ${format(visitDate, "EEEE, MMMM d, yyyy 'at' h:mm a")}`);
@@ -278,7 +278,7 @@ export async function buildPreVisitPdf(args: BuildPreVisitPdfArgs) {
   h.bodyText(`Sleep sessions logged: ${recent.sleepCount}`);
   h.bodyText(`Diapers logged: ${recent.diaperCount}`);
   if (recent.latestMeasuredAt) {
-    const measuredOn = format(new Date(recent.latestMeasuredAt), "MMM d, yyyy");
+    const measuredOn = format(parseChildDate(recent.latestMeasuredAt), "MMM d, yyyy");
     const parts: string[] = [];
     if (recent.latestWeightOz != null) {
       const lb = Math.floor(recent.latestWeightOz / 16);
