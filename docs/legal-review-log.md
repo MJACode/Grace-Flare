@@ -3940,3 +3940,36 @@ A later copy pass may add the section name, e.g. "Profile → Privacy & account 
 **Code refs:** `src/lib/accountFinder.ts`, `src/components/financial/AccountFinder.tsx`, `src/components/records/FinancialTab.tsx`,
 `src/components/financial/AccountCard.tsx`, `src/pages/GiftPage.tsx`, `src/lib/giftPayLinks.ts`, `src/pages/TermsPage.tsx`,
 `src/pages/FAQPage.tsx`, `src/pages/PrivacyPage.tsx`.
+
+---
+
+## 2026-12-10 — Baby Future Fund, PR 7: events and the Fund home
+
+**Reviewer:** in-house (Claude pre-review, not legal advice; founder approved the spec 003 redesign decisions #4–#6 and asked for
+PR 7 in session). **Risk level:** Low.
+
+**What changed.** Parents can create events (occasion, name, optional date, optional goal, optional linked account; stored in
+`gift_events`, schema live since PR 6 #347). Each event is shared as the child's existing gift link plus `?e=<event id>`; there is
+still one link per child. Gifts left through an event link carry `gifts.event_id`. Events close on their own 30 days after their
+date. The Baby Future Fund home is reorganized (fund total, events, to do, all gifts, accounts). Invite text and photos are still never
+stored (FR-022 still holds for them).
+
+**Disclosures updated in this PR.**
+- Privacy § 2 (Gifts): lists the stored event fields and that event-link gifts are linked to the event.
+- Privacy § 5 (gift page link holders): event name and date are visible to link holders; goal and received total only when the
+  parent turns on "Show progress to family" (off by default). Changed "other gifts" to "anyone's individual gifts", since an
+  opted-in progress total is an aggregate.
+- FAQ (gifting answer): the same, in plain words.
+
+**Materiality call:** non-material. Parent-entered labels for gifts already disclosed, same purpose, same viewers (parent, co-parents,
+and link holders the parent chose). The only new thing a link holder can see beyond the event name is an aggregate total that the
+parent must turn on per event. No new processor, no new recipient, no child data on the public page.
+
+| # | Item | Risk | Resolution |
+|---|---|---|---|
+| E1 | Event name could include personal details (e.g. a last name) shown on the public page | Low | Parent-written, same as the page's display name and note; parent can edit or delete the event |
+| E2 | Progress total reveals how much family gave in aggregate | Low | Off by default; per-event opt-in; shows only gifts the parent marked received |
+| E3 | Foreign or guessed event ids | Low | Edge function returns `event: null` for unknown or other-child ids, and submit drops them (PR 6 tests) |
+
+**Code refs:** `src/pages/PrivacyPage.tsx`, `src/pages/FAQPage.tsx`; feature code in `src/components/financial/*`,
+`src/hooks/useGiftEvents.ts`, `src/lib/giftEvents.ts`, `src/pages/GiftPage.tsx`.
