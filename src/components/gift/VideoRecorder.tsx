@@ -12,7 +12,8 @@ export interface RecordedVideo {
 
 function pickRecorderMime(): string | null {
   if (typeof MediaRecorder === "undefined") return null;
-  for (const m of ["video/mp4", "video/webm;codecs=vp8,opus", "video/webm"]) {
+  // H.264 + AAC first: it plays everywhere parents watch, including the iOS app.
+  for (const m of ["video/mp4;codecs=avc1.42E01E,mp4a.40.2", "video/mp4", "video/webm;codecs=vp8,opus", "video/webm"]) {
     if (MediaRecorder.isTypeSupported?.(m)) return m;
   }
   return null;
@@ -28,6 +29,8 @@ interface Props {
   value: RecordedVideo | null;
   onChange: (v: RecordedVideo | null) => void;
   disabled?: boolean;
+  /** True while the camera is open or recording, so the form can hold Send. */
+  onBusyChange?: (busy: boolean) => void;
 }
 
 /**
@@ -35,7 +38,7 @@ interface Props {
  * 60 seconds; chosen files are checked for type, size and length. The camera
  * is released as soon as recording ends or the component unmounts.
  */
-export function VideoRecorder({ value, onChange, disabled }: Props) {
+export function VideoRecorder({ value, onChange, disabled, onBusyChange }: Props) {
   const [mode, setMode] = useState<Mode>("idle");
   const [elapsed, setElapsed] = useState(0);
   const [problem, setProblem] = useState<string | null>(null);
@@ -46,6 +49,8 @@ export function VideoRecorder({ value, onChange, disabled }: Props) {
   const timerRef = useRef<number | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const recordable = canRecord();
+  const mountedRef = useRef(true);
+  const requestRef = useRef(0);
 
   const stopStream = () => {
     streamRef.current?.getTracks().forEach((t) => t.stop());
@@ -54,7 +59,22 @@ export function VideoRecorder({ value, onChange, disabled }: Props) {
     timerRef.current = null;
   };
 
-  useEffect(() => () => stopStream(), []);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      const rec = recorderRef.current;
+      if (rec) {
+        rec.onstop = null;
+        if (rec.state === "recording") rec.stop();
+      }
+      stopStream();
+    };
+  }, []);
+
+  useEffect(() => {
+    onBusyChange?.(mode !== "idle");
+  }, [mode, onBusyChange]);
 
   useEffect(() => {
     if (!value) {
@@ -69,8 +89,14 @@ export function VideoRecorder({ value, onChange, disabled }: Props) {
   const startCamera = async () => {
     setProblem(null);
     setMode("starting");
+    const request = ++requestRef.current;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: true });
+      // Cancelled or unmounted while the permission prompt was open: release it now.
+      if (request !== requestRef.current || !mountedRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       streamRef.current = stream;
       setMode("live");
       requestAnimationFrame(() => {
@@ -80,6 +106,7 @@ export function VideoRecorder({ value, onChange, disabled }: Props) {
         }
       });
     } catch {
+      if (request !== requestRef.current || !mountedRef.current) return;
       stopStream();
       setMode("idle");
       setProblem("We couldn't open your camera. Allow camera access, or choose a video instead.");
@@ -91,13 +118,28 @@ export function VideoRecorder({ value, onChange, disabled }: Props) {
     const mime = pickRecorderMime();
     if (!stream || !mime) return;
     const chunks: Blob[] = [];
-    const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 2_500_000 });
+    const fail = () => {
+      if (recorderRef.current) recorderRef.current.onstop = null;
+      recorderRef.current = null;
+      stopStream();
+      setMode("idle");
+      setProblem("Recording stopped unexpectedly. Try again, or choose a video instead.");
+    };
+    let rec: MediaRecorder;
+    try {
+      rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 2_500_000 });
+    } catch {
+      fail();
+      return;
+    }
     recorderRef.current = rec;
+    rec.onerror = fail;
     const started = Date.now();
     rec.ondataavailable = (e) => {
       if (e.data.size > 0) chunks.push(e.data);
     };
     rec.onstop = () => {
+      recorderRef.current = null;
       const seconds = Math.min((Date.now() - started) / 1000, MAX_GIFT_VIDEO_SECONDS);
       stopStream();
       setMode("idle");
@@ -114,7 +156,12 @@ export function VideoRecorder({ value, onChange, disabled }: Props) {
       }
       onChange({ blob, mime: type, seconds });
     };
-    rec.start(1000);
+    try {
+      rec.start(1000);
+    } catch {
+      fail();
+      return;
+    }
     setElapsed(0);
     setMode("recording");
     timerRef.current = window.setInterval(() => {
@@ -129,6 +176,7 @@ export function VideoRecorder({ value, onChange, disabled }: Props) {
   };
 
   const cancelCamera = () => {
+    requestRef.current++;
     stopStream();
     setMode("idle");
   };
@@ -155,7 +203,9 @@ export function VideoRecorder({ value, onChange, disabled }: Props) {
         ref={fileRef}
         type="file"
         accept="video/mp4,video/quicktime,video/webm"
-        capture="user"
+        // Only when in-page recording isn't available: `capture` opens the
+        // camera instead of the library, so "Choose a video" must not set it.
+        capture={recordable ? undefined : "user"}
         className="hidden"
         onChange={onFile}
         data-testid="gift-video-file"

@@ -68,6 +68,7 @@ it("shows the page name, note and ways to give, and marks the page noindex", asy
   expect(venmo).toHaveAttribute("href", "https://venmo.com/u/rosie-fund");
   expect(venmo).toHaveAttribute("rel", "noopener noreferrer");
   expect(document.head.querySelector('meta[name="robots"]')).toHaveAttribute("content", "noindex, nofollow");
+  expect(document.head.querySelector('meta[name="referrer"]')).toHaveAttribute("content", "no-referrer");
   expect(api.load).toHaveBeenCalledWith(TOKEN);
 });
 
@@ -127,7 +128,7 @@ it("says plainly when the page is rate limited", async () => {
   fireEvent.change(await screen.findByLabelText("Your name"), { target: { value: "Nana" } });
   fireEvent.click(screen.getByRole("checkbox"));
   fireEvent.click(screen.getByRole("button", { name: "Send my note" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent(/wait an hour/);
+  expect(await screen.findByRole("alert")).toHaveTextContent(/try again later/);
 });
 
 it("switches to the closed state if the page closes before sending", async () => {
@@ -154,35 +155,86 @@ it("offers a retry when the page can't load", async () => {
   await waitFor(() => expect(screen.getByRole("heading", { name: "A gift for Rosie" })).toBeInTheDocument());
 });
 
-it("keeps the note when the video upload fails and offers to retry the video", async () => {
-  api.submit.mockResolvedValue({ giftId: "g1", upload: { path: "o/c/g1.mp4", token: "t" } });
-  api.upload.mockRejectedValueOnce(new GiftPageError("network")).mockResolvedValueOnce(undefined);
-  api.finalize.mockResolvedValue("ready");
-  renderAt(`/gift/${TOKEN}`);
+async function fillAndPickVideo() {
   fireEvent.change(await screen.findByLabelText("Your name"), { target: { value: "Nana" } });
-  // Choose a file through the hidden picker (duration is read from metadata).
   const file = new File([new Uint8Array(10)], "hi.mp4", { type: "video/mp4" });
   const origCreate = document.createElement.bind(document);
   const spy = vi.spyOn(document, "createElement").mockImplementation((tag: string) => {
     const el = origCreate(tag);
     if (tag === "video") {
       Object.defineProperty(el, "duration", { value: 20 });
-      Object.defineProperty(el, "src", { set() { queueMicrotask(() => (el as HTMLVideoElement).onloadedmetadata?.(new Event("loadedmetadata"))); } });
+      Object.defineProperty(el, "src", {
+        set() {
+          queueMicrotask(() => (el as HTMLVideoElement).onloadedmetadata?.(new Event("loadedmetadata")));
+        },
+      });
     }
     return el;
   });
-  URL.createObjectURL = vi.fn(() => "blob:x");
-  URL.revokeObjectURL = vi.fn();
   fireEvent.change(screen.getByTestId("gift-video-file"), { target: { files: [file] } });
   expect(await screen.findByRole("button", { name: /Redo/ })).toBeInTheDocument();
   spy.mockRestore();
-
   fireEvent.click(screen.getByRole("checkbox"));
   fireEvent.click(screen.getByRole("button", { name: "Send my note" }));
-  expect(await screen.findByText(/your video didn't upload/)).toBeInTheDocument();
-  expect(api.submit.mock.calls[0][1].video).toEqual({ mime: "video/mp4", size: 10 });
-  fireEvent.click(screen.getByRole("button", { name: /Try the video again/ }));
-  await waitFor(() => expect(screen.queryByText(/your video didn't upload/)).not.toBeInTheDocument());
-  expect(api.upload).toHaveBeenCalledTimes(2);
-  expect(api.finalize).toHaveBeenCalledWith(TOKEN, "g1");
+}
+
+describe("video upload", () => {
+  const origCreateUrl = URL.createObjectURL;
+  const origRevokeUrl = URL.revokeObjectURL;
+  beforeEach(() => {
+    URL.createObjectURL = vi.fn(() => "blob:x");
+    URL.revokeObjectURL = vi.fn();
+    api.submit.mockResolvedValue({ giftId: "g1", upload: { path: "o/c/g1.mp4", token: "t" } });
+  });
+  afterEach(() => {
+    URL.createObjectURL = origCreateUrl;
+    URL.revokeObjectURL = origRevokeUrl;
+  });
+
+  it("uploads, finalizes and thanks the giver", async () => {
+    api.upload.mockResolvedValue(undefined);
+    api.finalize.mockResolvedValue("ready");
+    renderAt(`/gift/${TOKEN}`);
+    await fillAndPickVideo();
+    expect(await screen.findByRole("heading", { name: "Thank you!" })).toHaveFocus();
+    expect(api.submit.mock.calls[0][1].video).toEqual({ mime: "video/mp4", size: 10 });
+    expect(screen.queryByText(/didn't upload/)).not.toBeInTheDocument();
+  });
+
+  it("keeps the note when the upload fails, and the retry uploads again", async () => {
+    api.upload.mockRejectedValueOnce(new GiftPageError("network")).mockResolvedValueOnce(undefined);
+    api.finalize.mockResolvedValue("ready");
+    renderAt(`/gift/${TOKEN}`);
+    await fillAndPickVideo();
+    expect(await screen.findByText(/your video didn't upload/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Try the video again/ }));
+    await waitFor(() => expect(screen.queryByText(/your video didn't upload/)).not.toBeInTheDocument());
+    expect(api.upload).toHaveBeenCalledTimes(2);
+    expect(api.finalize).toHaveBeenCalledTimes(1);
+  });
+
+  it("after the upload landed, the retry only finalizes", async () => {
+    api.upload.mockResolvedValue(undefined);
+    api.finalize.mockRejectedValueOnce(new GiftPageError("network")).mockResolvedValueOnce("ready");
+    renderAt(`/gift/${TOKEN}`);
+    await fillAndPickVideo();
+    expect(await screen.findByText(/your video didn't upload/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Try the video again/ }));
+    await waitFor(() => expect(screen.queryByText(/your video didn't upload/)).not.toBeInTheDocument());
+    expect(api.upload).toHaveBeenCalledTimes(1);
+    expect(api.finalize).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["the server couldn't take the video", () => api.submit.mockResolvedValue({ giftId: "g1", upload: null })],
+    ["finalize says the video failed", () => { api.upload.mockResolvedValue(undefined); api.finalize.mockResolvedValue("failed"); }],
+    ["the page closed during finalize", () => { api.upload.mockResolvedValue(undefined); api.finalize.mockRejectedValue(new GiftPageError("closed")); }],
+  ])("tells the giver, with no retry, when %s", async (_label, setup) => {
+    setup();
+    renderAt(`/gift/${TOKEN}`);
+    await fillAndPickVideo();
+    expect(await screen.findByText(/your video didn't upload/)).toBeInTheDocument();
+    expect(screen.getByText(/send the video to the parents another way/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Try the video again/ })).not.toBeInTheDocument();
+  });
 });

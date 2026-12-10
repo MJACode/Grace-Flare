@@ -3,10 +3,11 @@
 // how to give, and leave their name, amount, occasion, message and an optional
 // video. Grace Flare never handles the money (FR-002).
 //
-// No analytics, sponsor or third-party code on this route (FR-016). The token
-// is the only credential, so the page is noindex and sends no referrer.
+// No analytics, tracking or sponsor code on this route (FR-016). The app-wide
+// Google Fonts stylesheet still loads; with no-referrer it never sees the token.
+// The token is the only credential, so the page is noindex and sends no referrer.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -43,7 +44,9 @@ type Load = { kind: "loading" } | { kind: "open"; page: PublicGiftPage } | { kin
 
 type Sent =
   | { kind: "done" }
-  | { kind: "video_failed"; giftId: string; upload: { path: string; token: string } | null };
+  // upload: the signed target while the file still needs sending; null once it
+  // landed (retry only finalizes) or when no retry is possible (canRetry false).
+  | { kind: "video_failed"; giftId: string; upload: { path: string; token: string } | null; canRetry: boolean };
 
 /** Adds noindex and no-referrer meta tags while the page is mounted. */
 function usePrivatePageMeta() {
@@ -58,17 +61,17 @@ function usePrivatePageMeta() {
 }
 
 function WayToGive({ way }: { way: GiftWay }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"idle" | "copied" | "failed">("idle");
   const value = (way.value ?? "").trim();
 
   if (way.type === "ugift") {
     const copy = async () => {
       try {
         await navigator.clipboard.writeText(value);
-        setCopied(true);
-        window.setTimeout(() => setCopied(false), 2000);
+        setCopied("copied");
+        window.setTimeout(() => setCopied("idle"), 2000);
       } catch {
-        setCopied(false);
+        setCopied("failed");
       }
     };
     return (
@@ -80,9 +83,12 @@ function WayToGive({ way }: { way: GiftWay }) {
         <div className="flex items-center gap-2">
           <code className="flex-1 rounded-lg bg-muted px-3 py-2 text-sm font-semibold tracking-wide break-all">{value}</code>
           <Button type="button" variant="outline" className="touch-target" onClick={copy} aria-label="Copy gift code">
-            {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+            {copied === "copied" ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
           </Button>
         </div>
+        <p className="text-xs text-muted-foreground" aria-live="polite">
+          {copied === "copied" ? "Copied." : copied === "failed" ? "Couldn't copy. Press and hold the code to copy it." : ""}
+        </p>
       </li>
     );
   }
@@ -160,6 +166,12 @@ export default function GiftPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [step, setStep] = useState<"idle" | "saving" | "uploading">("idle");
   const [sent, setSent] = useState<Sent | null>(null);
+  const [recorderBusy, setRecorderBusy] = useState(false);
+  const thanksRef = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    if (sent) thanksRef.current?.focus();
+  }, [sent]);
 
   const fetchPage = useCallback(async () => {
     setLoad({ kind: "loading" });
@@ -191,14 +203,21 @@ export default function GiftPage() {
     return { errors: e, cents };
   };
 
-  const uploadAndFinalize = async (giftId: string, upload: { path: string; token: string }, v: RecordedVideo) => {
+  // Upload (if the file still needs sending), then finalize. A retry after the
+  // upload landed only finalizes: the signed URL won't take the same path twice.
+  const uploadAndFinalize = async (giftId: string, upload: { path: string; token: string } | null, v: RecordedVideo) => {
     setStep("uploading");
+    let pending = upload;
     try {
-      await uploadGiftVideo(upload, v.blob, v.mime);
+      if (pending) {
+        await uploadGiftVideo(pending, v.blob, v.mime);
+        pending = null;
+      }
       const result = await finalizeGift(token, giftId);
-      setSent(result === "ready" ? { kind: "done" } : { kind: "video_failed", giftId, upload: null });
-    } catch {
-      setSent({ kind: "video_failed", giftId, upload });
+      setSent(result === "ready" ? { kind: "done" } : { kind: "video_failed", giftId, upload: null, canRetry: false });
+    } catch (err) {
+      const closed = err instanceof GiftPageError && err.kind === "closed";
+      setSent({ kind: "video_failed", giftId, upload: pending, canRetry: !closed });
     } finally {
       setStep("idle");
     }
@@ -211,6 +230,9 @@ export default function GiftPage() {
     setErrors(e);
     if (Object.keys(e).length) {
       setFormError("Check the highlighted fields.");
+      const first = (["giver_name", "giver_email", "amount_cents", "message", "adult"] as Field[]).find((f) => e[f]);
+      const id = { giver_name: "giver-name", giver_email: "giver-email", amount_cents: "gift-amount", message: "gift-message", adult: "giver-adult", video: "" }[first ?? "video"];
+      if (id) window.setTimeout(() => document.getElementById(id)?.focus(), 0);
       return;
     }
     setStep("saving");
@@ -225,6 +247,10 @@ export default function GiftPage() {
       });
       if (video && res.upload) {
         await uploadAndFinalize(res.giftId, res.upload, video);
+      } else if (video) {
+        // The server saved the note but couldn't take the video.
+        setSent({ kind: "video_failed", giftId: res.giftId, upload: null, canRetry: false });
+        setStep("idle");
       } else {
         setSent({ kind: "done" });
         setStep("idle");
@@ -292,18 +318,18 @@ export default function GiftPage() {
         <Card>
           <CardContent className="p-6 space-y-3 text-center">
             <Heart className="w-8 h-8 mx-auto text-primary" aria-hidden />
-            <h1 className="font-display text-xl font-bold">Thank you!</h1>
+            <h1 ref={thanksRef} tabIndex={-1} className="font-display text-xl font-bold outline-none">Thank you!</h1>
             <p className="text-sm text-muted-foreground">
               {page.display_name}'s family will see your gift and message.
             </p>
             {sent.kind === "video_failed" && (
               <div className="rounded-xl bg-muted p-3 space-y-2 text-left" role="alert">
                 <p className="text-sm">Your note was sent, but your video didn't upload.</p>
-                {sent.upload && video ? (
+                {sent.canRetry && video ? (
                   <Button
                     className="touch-target w-full"
                     disabled={step === "uploading"}
-                    onClick={() => uploadAndFinalize(sent.giftId, sent.upload!, video)}
+                    onClick={() => uploadAndFinalize(sent.giftId, sent.upload, video)}
                   >
                     {step === "uploading" ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : null}
                     Try the video again
@@ -324,6 +350,7 @@ export default function GiftPage() {
   }
 
   const busy = step !== "idle";
+  const describedBy = (f: Field) => (errors[f] ? `${f}-error` : undefined);
 
   return (
     <Shell>
@@ -346,16 +373,16 @@ export default function GiftPage() {
         <div className="space-y-1.5">
           <Label htmlFor="giver-name">Your name</Label>
           <Input id="giver-name" value={name} maxLength={MAX_GIVER_NAME + 10} autoComplete="name"
-            aria-invalid={!!errors.giver_name} onChange={(e) => setName(e.target.value)} />
-          {errors.giver_name && <p className="text-sm text-destructive">{errors.giver_name}</p>}
+            aria-invalid={!!errors.giver_name} aria-describedby={describedBy("giver_name")} onChange={(e) => setName(e.target.value)} />
+          {errors.giver_name && <p id="giver_name-error" className="text-sm text-destructive">{errors.giver_name}</p>}
         </div>
 
         <div className="space-y-1.5">
           <Label htmlFor="giver-email">Your email (optional)</Label>
           <Input id="giver-email" type="email" inputMode="email" value={email} autoComplete="email"
-            aria-invalid={!!errors.giver_email} onChange={(e) => setEmail(e.target.value)} />
+            aria-invalid={!!errors.giver_email} aria-describedby={describedBy("giver_email")} onChange={(e) => setEmail(e.target.value)} />
           <p className="text-xs text-muted-foreground">Only the parents see this. We never email you.</p>
-          {errors.giver_email && <p className="text-sm text-destructive">{errors.giver_email}</p>}
+          {errors.giver_email && <p id="giver_email-error" className="text-sm text-destructive">{errors.giver_email}</p>}
         </div>
 
         <div className="space-y-1.5">
@@ -369,9 +396,9 @@ export default function GiftPage() {
             ))}
           </div>
           <Input id="gift-amount" inputMode="decimal" placeholder="Other amount" value={amount}
-            aria-invalid={!!errors.amount_cents} onChange={(e) => setAmount(e.target.value)} />
+            aria-invalid={!!errors.amount_cents} aria-describedby={describedBy("amount_cents")} onChange={(e) => setAmount(e.target.value)} />
           <p className="text-xs text-muted-foreground">This helps the family keep track. Send the money using a way above.</p>
-          {errors.amount_cents && <p className="text-sm text-destructive">{errors.amount_cents}</p>}
+          {errors.amount_cents && <p id="amount_cents-error" className="text-sm text-destructive">{errors.amount_cents}</p>}
         </div>
 
         <fieldset className="space-y-1.5">
@@ -393,32 +420,33 @@ export default function GiftPage() {
             <span className="text-xs text-muted-foreground tabular-nums">{message.length}/{MAX_GIFT_MESSAGE}</span>
           </div>
           <Textarea id="gift-message" rows={4} value={message} maxLength={MAX_GIFT_MESSAGE}
-            aria-invalid={!!errors.message} onChange={(e) => setMessage(e.target.value)} />
-          {errors.message && <p className="text-sm text-destructive">{errors.message}</p>}
+            aria-invalid={!!errors.message} aria-describedby={describedBy("message")} onChange={(e) => setMessage(e.target.value)} />
+          {errors.message && <p id="message-error" className="text-sm text-destructive">{errors.message}</p>}
         </div>
 
         <div className="space-y-1.5">
           <p className="text-sm font-medium">Video message (optional)</p>
-          <VideoRecorder value={video} onChange={setVideo} disabled={busy} />
+          <VideoRecorder value={video} onChange={setVideo} disabled={busy} onBusyChange={setRecorderBusy} />
           {errors.video && <p className="text-sm text-destructive">{errors.video}</p>}
         </div>
 
         <div className="space-y-1.5">
           <div className="flex items-start gap-3">
             <Checkbox id="giver-adult" checked={adult} onCheckedChange={(c) => setAdult(c === true)}
-              aria-invalid={!!errors.adult} className="mt-0.5" />
+              aria-invalid={!!errors.adult} aria-describedby={describedBy("adult")} className="mt-0.5" />
             <Label htmlFor="giver-adult" className="text-sm font-normal leading-snug">
               I'm 18 or older. By sending, I agree to the{" "}
               <Link to="/terms" target="_blank" className="underline">Terms</Link> and{" "}
               <Link to="/privacy" target="_blank" className="underline">Privacy Policy</Link>.
             </Label>
           </div>
-          {errors.adult && <p className="text-sm text-destructive">{errors.adult}</p>}
+          {errors.adult && <p id="adult-error" className="text-sm text-destructive">{errors.adult}</p>}
         </div>
 
         {formError && <p role="alert" className="text-sm text-destructive">{formError}</p>}
 
-        <Button type="submit" className="touch-target w-full" disabled={busy}>
+        {recorderBusy && <p className="text-sm text-muted-foreground">Finish or cancel your video to send.</p>}
+        <Button type="submit" className="touch-target w-full" disabled={busy || recorderBusy}>
           {busy && <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />}
           {step === "uploading" ? "Uploading your video…" : step === "saving" ? "Sending…" : "Send my note"}
         </Button>

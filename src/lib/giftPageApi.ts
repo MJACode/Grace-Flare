@@ -136,7 +136,7 @@ export function describeGiftPageError(e: unknown): string {
     case "closed":
       return "This gift page isn't taking gifts right now. Check with the parents.";
     case "rate_limited":
-      return "That's a lot of gifts in a short time. Please wait an hour and try again.";
+      return "This gift page has had a lot of gifts in a short time. Please try again later.";
     case "network":
       return "We couldn't reach Grace Flare. Check your connection and try again.";
     case "invalid":

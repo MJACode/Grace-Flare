@@ -91,7 +91,8 @@ PR 3 additions (founder decisions 2026-12-10):
 - [x] T024d Flip `GIFT_PAGES_LIVE` to true.
 
 PR 3 notes. T023: no analytics, tracking or sponsor SDK exists anywhere in the app (`index.html`, `src`,
-`package.json`), and `/gift/:token` renders no sponsor or account-finder content. `vercel.json` sends
+`package.json`), and `/gift/:token` renders no sponsor or account-finder content. The app-wide Google Fonts
+stylesheet still loads (no referrer is sent; self-hosting is a follow-up). `vercel.json` sends
 `X-Robots-Tag: noindex`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store` on `/gift/*`, and the page
 adds the matching meta tags. `robots.txt` stays open on purpose: a crawler blocked there never sees `noindex` and
 can still list the bare URL. The 60-second cap: recording stops itself at 60 seconds, and a chosen file over 60

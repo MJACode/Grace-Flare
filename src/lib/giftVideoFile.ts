@@ -10,10 +10,19 @@ export function readVideoDuration(blob: Blob): Promise<number | null> {
     const url = URL.createObjectURL(blob);
     const el = document.createElement("video");
     el.preload = "metadata";
-    const done = (v: number | null) => {
+    let settled = false;
+    // Some mobile browsers never fire either event; give up rather than hang.
+    const timer = window.setTimeout(() => done(null), 5000);
+    function done(v: number | null) {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      el.onloadedmetadata = null;
+      el.onerror = null;
+      el.removeAttribute("src");
       URL.revokeObjectURL(url);
       resolve(v);
-    };
+    }
     el.onloadedmetadata = () => done(Number.isFinite(el.duration) ? el.duration : null);
     el.onerror = () => done(null);
     el.src = url;
