@@ -5,6 +5,8 @@ import { useChildren } from "@/hooks/useChildren";
 import { usePreferences, type ThemePreference } from "@/hooks/usePreferences";
 import { useTheme } from "@/hooks/useTheme";
 import { useNotificationPrefs } from "@/hooks/useNotificationPrefs";
+import { usePremium } from "@/hooks/usePremium";
+import { useCurrentRoleQuery } from "@/hooks/useCurrentRole";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -67,6 +69,11 @@ export default function ProfilePage() {
   const { user, signOut } = useAuth();
   const { children, activeChild } = useChildren();
   const contextFirstName = activeChild?.name.split(" ")[0];
+  const { isPremium, isEarlyAccess, isLoading: planLoading } = usePremium();
+  const { role, isResolved: roleResolved } = useCurrentRoleQuery(activeChild?.id);
+  // A caregiver isn't the one who'd pay for Flare+, so the row waits for the
+  // role and never shows to them.
+  const showFlarePlus = !planLoading && (activeChild ? roleResolved && role !== "caregiver" : true);
   const { prefs, setPrefs } = usePreferences();
   const { theme, setTheme } = useTheme();
   const {
@@ -189,6 +196,32 @@ export default function ProfilePage() {
           )}
         </CardContent>
       </Card>
+
+      {showFlarePlus && (
+        <Card className="border-0 bg-card">
+          <CardContent className="p-0">
+            <Link
+              to="/upgrade"
+              className="flex items-center gap-3 p-4 active:scale-[0.99] transition-transform touch-target"
+            >
+              <div className="w-11 h-11 rounded-xl bg-primary/10 flex items-center justify-center shrink-0">
+                <Sparkles className="w-5 h-5 text-primary" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="font-semibold text-sm">Flare+</p>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  {!isPremium
+                    ? "See everything Flare+ includes"
+                    : isEarlyAccess
+                      ? "Free during early access"
+                      : "Your plan is active"}
+                </p>
+              </div>
+              <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
+            </Link>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Pediatrician Report — collapsible */}
       <Collapsible>

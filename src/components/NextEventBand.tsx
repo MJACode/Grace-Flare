@@ -205,7 +205,7 @@ function whenText(at: Date, now: Date, calmMode: boolean): string {
 
 function BandCard({ children }: { children: ReactNode }) {
   return (
-    <PremiumGate feature="predictions" variant="blur">
+    <PremiumGate feature="predictions">
       <Card className="border border-primary/15 bg-gradient-to-br from-primary/8 to-accent/8">
         <CardContent className="p-4">
           <div className="flex items-center gap-2 mb-2">

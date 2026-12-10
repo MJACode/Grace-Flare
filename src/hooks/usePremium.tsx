@@ -110,3 +110,55 @@ export const PREMIUM_FEATURES = {
 } as const;
 
 export type PremiumFeature = keyof typeof PREMIUM_FEATURES;
+
+/** Per-feature pitch: UpgradeSheet leads with it, PremiumGate's teaser reuses `sub`. */
+export const FEATURE_HOOK: Record<PremiumFeature, { headline: string; sub: string }> = {
+  "predictions": {
+    headline: "Know when she'll need her next nap.",
+    sub: "Your baby's next nap and feed, estimated from your own logs. The more you log, the sharper it gets.",
+  },
+  "cry-analysis": {
+    headline: "What is she trying to tell you?",
+    sub: "Hints from the sound of your baby's cry — could be hunger, tiredness, or discomfort. You know your baby best.",
+  },
+  "growth-analytics": {
+    headline: "Full WHO percentile charts.",
+    sub: "WHO growth percentiles (birth–2 yrs), growth trends, and PDFs to share at checkups.",
+  },
+  "multi-caregiver": {
+    headline: "Bring your sitter in too.",
+    sub: "Your free plan includes one person beyond you. Flare+ makes room for four — co-parent, nanny, or grandparents — synced in real time.",
+  },
+  "expert-library": {
+    headline: "Guides for the questions you actually have.",
+    sub: "Sleep, feeding, and milestones — searchable, ad-free.",
+  },
+  "unlimited-history": {
+    headline: "Every entry, forever.",
+    sub: "Flare+ keeps your full log history in view.",
+  },
+  "exports": {
+    headline: "Checkup-ready in one tap.",
+    sub: "Generate PDF reports for pediatrician visits with all logs and notes.",
+  },
+  "speech-class": {
+    headline: "A weekly speech practice plan, built for your baby.",
+    sub: "Flare+ turns your Word Journal into a guided 7-day plan — one small activity a day, tuned to her age.",
+  },
+  "visit-prep-ai": {
+    headline: "Walk into every checkup with your questions ready.",
+    sub: "Flare+ drafts pediatrician questions from your baby's actual sleep, feeding, and growth data — for every visit, as many times as you need.",
+  },
+  "activity-library": {
+    headline: "Know exactly what to play today.",
+    sub: "50+ age-matched activities across motor, language, thinking, social, and sensory play — plus a weekly play plan built for your baby.",
+  },
+  "baby-signs": {
+    headline: "Talk with your baby before they can talk.",
+    sub: "A staged, ASL-based sign program — 20 signs from MILK to THANK YOU, with progress tracking for every sign your baby learns.",
+  },
+  "meal-plan": {
+    headline: "Fresh meal ideas every week.",
+    sub: "Flare+ builds a new weekly plan of solids ideas, matched to your baby's age, feeding style, and the allergens you've introduced.",
+  },
+};

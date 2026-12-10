@@ -471,7 +471,7 @@ export default function MilestonesPage() {
               <WordJournal childId={activeChild.id} ageMonths={ageMonths} />
 
               {ageMonths >= 9 && (
-                <PremiumGate feature="speech-class" variant="replace">
+                <PremiumGate feature="speech-class">
                   <SpeechClass
                     childId={activeChild.id}
                     childName={activeChild.name}
