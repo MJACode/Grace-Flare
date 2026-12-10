@@ -146,6 +146,22 @@ describe("exportUserData", () => {
     },
   );
 
+  it("falls back to the pre-migration columns on an undefined column (42703)", async () => {
+    respond = (table, from) => {
+      const last = queried[queried.length - 1];
+      if (table === "child_account_status" && /\bstatus\b/.test(last.select)) {
+        return { data: null, error: { code: "42703", message: "column child_account_status.status does not exist" } };
+      }
+      return { data: table === "child_account_status" && from === 0 ? [{ account_key: "529" }] : [], error: null };
+    };
+
+    const payload = await collectUserData(user);
+
+    expect(payload.accountStatus).toEqual([{ account_key: "529" }]);
+    const selects = queried.filter((q) => q.table === "child_account_status").map((q) => q.select);
+    expect(selects[selects.length - 1]).toBe("child_id, account_key, opened_at");
+  });
+
   it("still fails on other errors that carry a code", async () => {
     respond = (table) =>
       table === "meal_plans"

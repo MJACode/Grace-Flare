@@ -17,6 +17,8 @@ import { formatCents, GIFT_PAGES_LIVE, isNewGift, type Gift } from "@/lib/gifts"
 
 interface GiftSectionProps {
   child: { id: string; name: string; parent_id: string };
+  /** The 529's saved contribution link, for the "move gift money" card. */
+  contributionUrl?: string | null;
 }
 
 function pageStatus(page: GiftPage, hasPlus: boolean): string {
@@ -25,7 +27,7 @@ function pageStatus(page: GiftPage, hasPlus: boolean): string {
 }
 
 /** Gifts from family (spec 003). Flare+; the log stays readable after a lapse. */
-export function GiftSection({ child }: GiftSectionProps) {
+export function GiftSection({ child, contributionUrl }: GiftSectionProps) {
   const firstName = child.name.split(" ")[0] || child.name;
   const gifts = useGifts(child.id);
   const giftPage = useGiftPage(child.id);
@@ -153,7 +155,7 @@ export function GiftSection({ child }: GiftSectionProps) {
         </Card>
       )}
 
-      <MoveGiftMoneyCard unmovedCents={summary.unmovedCents} childFirstName={firstName} />
+      <MoveGiftMoneyCard unmovedCents={summary.unmovedCents} childFirstName={firstName} contributionUrl={contributionUrl} />
 
       {gifts.gifts.length > 0 ? (
         <Card className="border-0">

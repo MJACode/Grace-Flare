@@ -17,6 +17,12 @@ export interface ExportTable {
   userColumn?: string;
   /** Stable ordering for pagination. Defaults to `id`. */
   orderBy?: string[];
+  /**
+   * The select from before a migration added columns, used when `select`
+   * hits an undefined column (Postgres 42703): the frontend can deploy before
+   * the `migrate` job. Drop it once the migration is live.
+   */
+  legacySelect?: string;
 }
 
 /**
@@ -45,8 +51,8 @@ export const EXPORT_TABLES: readonly ExportTable[] = [
   { key: "illnessLogs", table: "illness_logs", label: "illness logs" },
   { key: "medicationLogs", table: "medication_logs", label: "medication logs" },
   { key: "chatConversations", table: "chat_conversations", label: "insight conversations", select: "id, title, created_at", userColumn: "user_id" },
-  { key: "financeFinder", table: "child_finance_finder", label: "account finder answers", select: "child_id, goal, family_contributes, control_ok, citizen_ssn, updated_at", orderBy: ["child_id"] },
-  { key: "accountStatus", table: "child_account_status", label: "account status", select: "child_id, account_key, status, opened_at, plan_name, gift_code, contribution_url", orderBy: ["child_id", "account_key"] },
+  { key: "financeFinder", table: "child_finance_finder", label: "account finder answers", select: "child_id, goal, family_contributes, control_ok, citizen_ssn, updated_at", legacySelect: "child_id, goal, family_contributes, updated_at", orderBy: ["child_id"] },
+  { key: "accountStatus", table: "child_account_status", label: "account status", select: "child_id, account_key, status, opened_at, plan_name, gift_code, contribution_url", legacySelect: "child_id, account_key, opened_at", orderBy: ["child_id", "account_key"] },
 
   {
     key: "profile",
@@ -117,6 +123,8 @@ export const EXPORT_TABLES: readonly ExportTable[] = [
     label: "gifts",
     select:
       "id, child_id, gift_page_id, event_id, source, giver_name, giver_email, amount_cents, occasion, message, video_path, video_status, viewed_at, received, thanked, moved, created_at, updated_at",
+    legacySelect:
+      "id, child_id, gift_page_id, source, giver_name, giver_email, amount_cents, occasion, message, video_path, video_status, viewed_at, received, thanked, moved, created_at, updated_at",
   },
   {
     key: "giftEvents",
@@ -158,10 +166,10 @@ const untypedClient = supabase as unknown as { from(table: string): { select(col
 
 // The PostgREST max-rows cap truncates a plain select without an error, so page
 // until an empty page comes back rather than trusting a single response.
-async function readAll(entry: ExportTable, userId: string): Promise<unknown[]> {
+async function readAll(entry: ExportTable, userId: string, select = entry.select): Promise<unknown[]> {
   const rows: unknown[] = [];
   for (;;) {
-    let query = untypedClient.from(entry.table).select(entry.select ?? "*");
+    let query = untypedClient.from(entry.table).select(select ?? "*");
     if (entry.userColumn) query = query.eq(entry.userColumn, userId);
     for (const col of entry.orderBy ?? ["id"]) query = query.order(col, { ascending: true });
     const { data, error } = await query.range(rows.length, rows.length + PAGE_SIZE - 1);
@@ -188,7 +196,14 @@ export async function collectUserData(user: { id: string; email?: string | null 
   const results = await Promise.all(
     EXPORT_TABLES.map(async (entry) => {
       try {
-        return { entry, rows: await readAll(entry, user.id) };
+        try {
+          return { entry, rows: await readAll(entry, user.id) };
+        } catch (err) {
+          if (entry.legacySelect && (err as { code?: unknown } | null)?.code === "42703") {
+            return { entry, rows: await readAll(entry, user.id, entry.legacySelect) };
+          }
+          throw err;
+        }
       } catch (err) {
         if (isMissingTableError(err)) return { entry, rows: [] as unknown[] };
         return { entry, error: (err as { message?: string } | null)?.message ?? String(err) };
