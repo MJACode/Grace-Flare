@@ -201,7 +201,7 @@ export default function SleepPage() {
   // rules and the coach have to band the same baby.
   const ageMonths = sleepAgeMonths(activeChild);
   const ageDays = Math.floor(
-    (Date.now() - new Date(activeChild.date_of_birth).getTime()) / (1000 * 60 * 60 * 24),
+    (Date.now() - parseISO(activeChild.date_of_birth).getTime()) / (1000 * 60 * 60 * 24),
   );
 
   // Calm, non-clinical reassurance tying more night wakings to normal

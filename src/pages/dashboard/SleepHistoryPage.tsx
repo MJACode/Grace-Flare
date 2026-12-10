@@ -21,7 +21,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { AddChildDialog } from "@/components/AddChildDialog";
-import { MobileDateTimePicker } from "@/components/MobileDateTimePicker";
+import { TimeRangeField } from "@/components/logging/TimeRangeField";
 import { GroupedLogList } from "@/components/logging/GroupedLogList";
 import { LoggedByChip } from "@/components/LoggedByChip";
 import { SleepDurationHint } from "@/components/sleep/SleepDurationHint";
@@ -342,17 +342,13 @@ export default function SleepHistoryPage() {
                 <Moon className="w-5 h-5" /> Night
               </Button>
             </div>
-            <MobileDateTimePicker
-              label="Start Time"
-              value={editStartedAt}
-              onChange={setEditStartedAt}
-              maxDate={new Date()}
-            />
-            <MobileDateTimePicker
-              label="End Time"
-              value={editEndedAt}
-              onChange={setEditEndedAt}
-              maxDate={new Date()}
+            <TimeRangeField
+              startAt={editStartedAt}
+              onStartChange={setEditStartedAt}
+              endAt={editEndedAt}
+              onEndChange={setEditEndedAt}
+              startLabel="Start Time"
+              endLabel="End Time"
             />
             <SleepDurationHint startAt={editStartedAt} endAt={editEndedAt} sleepType={editSleepType} />
             <div className="flex gap-2">

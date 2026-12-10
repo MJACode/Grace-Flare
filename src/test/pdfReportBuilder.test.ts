@@ -94,6 +94,17 @@ describe("generatePediatricianReport", () => {
     expect(textCalls.some((t) => typeof t === "string" && t === "FEEDING")).toBe(true);
   });
 
+  it("reports a restarted supplement as active, not its stopped earlier course", () => {
+    const feedings = [{ feeding_type: "bottle", amount_oz: 4, duration_minutes: null }];
+    const supplements = [
+      { name: "Vitamin D", is_active: false, frequency: null, form: null },
+      { name: "Vitamin D", is_active: true, frequency: "Daily", form: "Drops" },
+    ];
+    generatePediatricianReport({ ...baseData, feedings, supplements }, new Set(["feeding"]));
+    const flat = mockDoc.text.mock.calls.map((c) => c[0]).flat().join("\n");
+    expect(flat).toContain("Vitamin D: Yes  |  Frequency: Daily  |  Form: Drops");
+  });
+
   it("renders the milestones section when 'speech' is in sections", () => {
     generatePediatricianReport(baseData, new Set(["speech"]));
     const textCalls = mockDoc.text.mock.calls.map((c) => c[0]);

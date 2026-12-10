@@ -192,6 +192,7 @@ describe("FeedingLog allergen chips", () => {
     await openSolid();
     fireEvent.click(await screen.findByRole("button", { name: /Peanut/ }));
     fireEvent.click(screen.getByRole("button", { name: /Sesame/ }));
+    fireEvent.click(screen.getByTestId("time-range-toggle"));
     fireEvent.click(screen.getByTestId("pick-Started"));
     fireEvent.click(screen.getByRole("button", { name: "Save solids" }));
 
