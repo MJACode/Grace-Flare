@@ -18,8 +18,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { Check, Copy, ExternalLink, Gift, Heart, Loader2 } from "lucide-react";
 import { VideoRecorder, type RecordedVideo } from "@/components/gift/VideoRecorder";
-import { OCCASION_LABELS, parseDollars, type GiftOccasion } from "@/lib/gifts";
+import { formatCents, OCCASION_LABELS, parseDollars, type GiftOccasion } from "@/lib/gifts";
 import type { GiftWay } from "@/lib/giftWays";
+import { payHref, payNote } from "@/lib/giftPayLinks";
 import {
   GiftPageError,
   MAX_GIFT_MESSAGE,
@@ -60,7 +61,12 @@ function usePrivatePageMeta() {
   }, []);
 }
 
-function WayToGive({ way }: { way: GiftWay }) {
+interface PayContext {
+  cents: number | null;
+  note: string;
+}
+
+function WayToGive({ way, cents, note }: { way: GiftWay } & PayContext) {
   const [copied, setCopied] = useState<"idle" | "copied" | "failed">("idle");
   const value = (way.value ?? "").trim();
 
@@ -86,6 +92,9 @@ function WayToGive({ way }: { way: GiftWay }) {
             {copied === "copied" ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
           </Button>
         </div>
+        {cents != null && cents > 0 && (
+          <p className="text-sm font-semibold">Amount: {formatCents(cents)}</p>
+        )}
         <p className="text-xs text-muted-foreground" aria-live="polite">
           {copied === "copied" ? "Copied." : copied === "failed" ? "Couldn't copy. Press and hold the code to copy it." : ""}
         </p>
@@ -93,20 +102,24 @@ function WayToGive({ way }: { way: GiftWay }) {
     );
   }
 
-  if (way.type === "venmo" || way.type === "paypal") {
+  const href = payHref(way, cents, note);
+  if (href && (way.type === "venmo" || way.type === "paypal")) {
     const handle = value.replace(/^@/, "");
-    const href = way.type === "venmo" ? `https://venmo.com/u/${encodeURIComponent(handle)}` : `https://paypal.me/${encodeURIComponent(handle)}`;
+    const app = way.type === "venmo" ? "Venmo" : "PayPal";
     return (
-      <li className="rounded-xl border border-border p-3 flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-sm font-semibold">{way.type === "venmo" ? "Venmo" : "PayPal"}</p>
-          <p className="text-sm text-muted-foreground truncate">{way.type === "venmo" ? `@${handle}` : `paypal.me/${handle}`}</p>
-        </div>
-        <Button asChild variant="outline" className="touch-target shrink-0">
+      <li className="rounded-xl border border-border p-3 space-y-1.5">
+        <Button asChild className="touch-target w-full">
           <a href={href} target="_blank" rel="noopener noreferrer">
-            Open <ExternalLink className="w-4 h-4 ml-1.5" />
+            {cents != null && cents > 0 ? `Pay ${formatCents(cents)} with ${app}` : `Open ${app}`}
+            <ExternalLink className="w-4 h-4 ml-1.5" aria-hidden />
           </a>
         </Button>
+        <p className="text-sm text-muted-foreground text-center truncate">
+          {way.type === "venmo" ? `@${handle}` : `paypal.me/${handle}`}
+        </p>
+        {way.type === "paypal" && (
+          <p className="text-xs text-muted-foreground text-center">PayPal won't fill in a note. You can add "{note}" there.</p>
+        )}
       </li>
     );
   }
@@ -119,13 +132,26 @@ function WayToGive({ way }: { way: GiftWay }) {
   );
 }
 
-function WaysToGive({ ways }: { ways: GiftWay[] }) {
+function StepHeading({ n, id, children }: { n?: number; id: string; children: React.ReactNode }) {
+  return (
+    <div className="flex items-center gap-2">
+      {n != null && (
+        <span aria-hidden className="w-7 h-7 shrink-0 rounded-full bg-primary text-primary-foreground text-sm font-bold flex items-center justify-center">
+          {n}
+        </span>
+      )}
+      <h2 id={id} className="font-display text-lg font-bold">{children}</h2>
+    </div>
+  );
+}
+
+function WaysToGive({ ways, cents, note, step }: { ways: GiftWay[]; step?: number } & PayContext) {
   return (
     <section aria-labelledby="ways-heading" className="space-y-3">
-      <h2 id="ways-heading" className="font-display text-lg font-bold">Ways to give</h2>
+      <StepHeading n={step} id="ways-heading">{step ? "Send it" : "Ways to give"}</StepHeading>
       <ul className="space-y-2">
         {(ways.length ? ways : [{ type: "ask" } as GiftWay]).map((w) => (
-          <WayToGive key={w.type} way={w} />
+          <WayToGive key={w.type} way={w} cents={cents} note={note} />
         ))}
       </ul>
       <p className="text-xs text-muted-foreground">
@@ -230,7 +256,7 @@ export default function GiftPage() {
     setErrors(e);
     if (Object.keys(e).length) {
       setFormError("Check the highlighted fields.");
-      const first = (["giver_name", "giver_email", "amount_cents", "message", "adult"] as Field[]).find((f) => e[f]);
+      const first = (["amount_cents", "giver_name", "giver_email", "message", "adult"] as Field[]).find((f) => e[f]);
       const id = { giver_name: "giver-name", giver_email: "giver-email", amount_cents: "gift-amount", message: "gift-message", adult: "giver-adult", video: "" }[first ?? "video"];
       if (id) window.setTimeout(() => document.getElementById(id)?.focus(), 0);
       return;
@@ -311,6 +337,11 @@ export default function GiftPage() {
   }
 
   const page = load.page;
+  const liveAmount = parseDollars(amount);
+  const pay: PayContext = {
+    cents: "cents" in liveAmount ? liveAmount.cents : null,
+    note: payNote(page.display_name, occasion),
+  };
 
   if (sent) {
     return (
@@ -320,7 +351,7 @@ export default function GiftPage() {
             <Heart className="w-8 h-8 mx-auto text-primary" aria-hidden />
             <h1 ref={thanksRef} tabIndex={-1} className="font-display text-xl font-bold outline-none">Thank you!</h1>
             <p className="text-sm text-muted-foreground">
-              {page.display_name}'s family will see your gift and message.
+              {page.display_name}'s family will see your note and confirm your gift when it arrives.
             </p>
             {sent.kind === "video_failed" && (
               <div className="rounded-xl bg-muted p-3 space-y-2 text-left" role="alert">
@@ -341,7 +372,7 @@ export default function GiftPage() {
             )}
           </CardContent>
         </Card>
-        <WaysToGive ways={page.ways} />
+        <WaysToGive ways={page.ways} {...pay} />
         <p className="text-xs text-center text-muted-foreground">
           If you haven't sent the money yet, use one of the ways above.
         </p>
@@ -350,6 +381,8 @@ export default function GiftPage() {
   }
 
   const busy = step !== "idle";
+  // "I sent it" only makes sense when the page offers a way to pay.
+  const canPay = page.ways.some((w) => w.type === "ugift" || payHref(w, null, "") !== null);
   const describedBy = (f: Field) => (errors[f] ? `${f}-error` : undefined);
 
   return (
@@ -362,11 +395,46 @@ export default function GiftPage() {
         )}
       </header>
 
-      <WaysToGive ways={page.ways} />
+      {/* Outside the form so Enter in the amount field doesn't submit the note. */}
+      <section aria-labelledby="amount-heading" className="space-y-4">
+        <div className="space-y-1">
+          <StepHeading n={1} id="amount-heading">How much would you like to give?</StepHeading>
+          <p className="text-sm text-muted-foreground">Optional. This helps the family keep track.</p>
+        </div>
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Quick amounts">
+            {AMOUNT_CHIPS.map((d) => (
+              <Button key={d} type="button" variant={amount === String(d) ? "default" : "outline"}
+                className="touch-target rounded-full" aria-pressed={amount === String(d)} onClick={() => setAmount(String(d))}>
+                ${d}
+              </Button>
+            ))}
+          </div>
+          <Label htmlFor="gift-amount" className="sr-only">Other amount</Label>
+          <Input id="gift-amount" inputMode="decimal" placeholder="Other amount" value={amount}
+            aria-invalid={!!errors.amount_cents} aria-describedby={describedBy("amount_cents")} onChange={(e) => setAmount(e.target.value)} />
+          {errors.amount_cents && <p id="amount_cents-error" className="text-sm text-destructive">{errors.amount_cents}</p>}
+        </div>
+
+        <fieldset className="space-y-1.5">
+          <legend className="text-sm font-medium mb-1.5">Occasion (optional)</legend>
+          <div className="flex flex-wrap gap-2">
+            {OCCASIONS.map((o) => (
+              <Button key={o} type="button" variant={occasion === o ? "default" : "outline"}
+                className="touch-target rounded-full" aria-pressed={occasion === o}
+                onClick={() => setOccasion(occasion === o ? null : o)}>
+                {OCCASION_LABELS[o]}
+              </Button>
+            ))}
+          </div>
+        </fieldset>
+      </section>
+
+      <WaysToGive ways={page.ways} step={2} {...pay} />
 
       <form onSubmit={onSubmit} noValidate className="space-y-5" aria-labelledby="note-heading">
         <div className="space-y-1">
-          <h2 id="note-heading" className="font-display text-lg font-bold">Leave a note with your gift</h2>
+          <StepHeading n={3} id="note-heading">Tell the family</StepHeading>
           <p className="text-sm text-muted-foreground">So the family knows who it's from and can thank you.</p>
         </div>
 
@@ -385,34 +453,6 @@ export default function GiftPage() {
           {errors.giver_email && <p id="giver_email-error" className="text-sm text-destructive">{errors.giver_email}</p>}
         </div>
 
-        <div className="space-y-1.5">
-          <Label htmlFor="gift-amount">How much are you giving? (optional)</Label>
-          <div className="flex flex-wrap gap-2" role="group" aria-label="Quick amounts">
-            {AMOUNT_CHIPS.map((d) => (
-              <Button key={d} type="button" variant={amount === String(d) ? "default" : "outline"}
-                className="touch-target rounded-full" aria-pressed={amount === String(d)} onClick={() => setAmount(String(d))}>
-                ${d}
-              </Button>
-            ))}
-          </div>
-          <Input id="gift-amount" inputMode="decimal" placeholder="Other amount" value={amount}
-            aria-invalid={!!errors.amount_cents} aria-describedby={describedBy("amount_cents")} onChange={(e) => setAmount(e.target.value)} />
-          <p className="text-xs text-muted-foreground">This helps the family keep track. Send the money using a way above.</p>
-          {errors.amount_cents && <p id="amount_cents-error" className="text-sm text-destructive">{errors.amount_cents}</p>}
-        </div>
-
-        <fieldset className="space-y-1.5">
-          <legend className="text-sm font-medium mb-1.5">Occasion (optional)</legend>
-          <div className="flex flex-wrap gap-2">
-            {OCCASIONS.map((o) => (
-              <Button key={o} type="button" variant={occasion === o ? "default" : "outline"}
-                className="touch-target rounded-full" aria-pressed={occasion === o}
-                onClick={() => setOccasion(occasion === o ? null : o)}>
-                {OCCASION_LABELS[o]}
-              </Button>
-            ))}
-          </div>
-        </fieldset>
 
         <div className="space-y-1.5">
           <div className="flex items-baseline justify-between">
@@ -448,8 +488,9 @@ export default function GiftPage() {
         {recorderBusy && <p className="text-sm text-muted-foreground">Finish or cancel your video to send.</p>}
         <Button type="submit" className="touch-target w-full" disabled={busy || recorderBusy}>
           {busy && <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />}
-          {step === "uploading" ? "Uploading your video…" : step === "saving" ? "Sending…" : "Send my note"}
+          {step === "uploading" ? "Uploading your video…" : step === "saving" ? "Sending…" : canPay ? "I sent it · Send my note" : "Send my note"}
         </Button>
+        <p className="text-xs text-muted-foreground text-center">The family confirms when it arrives.</p>
       </form>
     </Shell>
   );

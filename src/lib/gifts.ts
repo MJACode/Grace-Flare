@@ -40,6 +40,8 @@ export interface GiftSummary {
   yearTotalCents: number;
   /** Sum of received gifts not yet marked moved into the child's account. */
   unmovedCents: number;
+  /** Sum of gifts from the gift page not yet marked received ("To confirm"). Not part of any total. */
+  pendingCents: number;
   newCount: number;
   year: number;
 }
@@ -49,15 +51,17 @@ export function summarizeGifts(gifts: readonly Gift[], now = new Date()): GiftSu
   const year = now.getFullYear();
   let yearTotalCents = 0;
   let unmovedCents = 0;
+  let pendingCents = 0;
   let newCount = 0;
   for (const g of gifts) {
     // Only money that has arrived counts (FR-011); a gift can be logged first.
     const cents = g.received ? g.amount_cents ?? 0 : 0;
     if (new Date(g.created_at).getFullYear() === year) yearTotalCents += cents;
     if (!g.moved) unmovedCents += cents;
+    if (g.source === "page" && !g.received && !g.moved) pendingCents += g.amount_cents ?? 0;
     if (isNewGift(g)) newCount += 1;
   }
-  return { yearTotalCents, unmovedCents, newCount, year };
+  return { yearTotalCents, unmovedCents, pendingCents, newCount, year };
 }
 
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });

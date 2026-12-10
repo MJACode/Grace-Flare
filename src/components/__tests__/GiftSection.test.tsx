@@ -95,6 +95,20 @@ describe("GiftSection", () => {
     expect(screen.getByRole("button", { name: /Add/ })).toBeInTheDocument();
   });
 
+  it("labels an unconfirmed page gift To confirm and keeps it out of the received total", async () => {
+    state.gifts = [
+      gift({ id: "a", giver_name: "Rose", amount_cents: 5000, source: "page", viewed_at: new Date().toISOString() }),
+      gift({ id: "b", giver_name: "Sam", amount_cents: 2500 }),
+      gift({ id: "c", giver_name: "Lee", amount_cents: 1000, source: "page", received: true, viewed_at: new Date().toISOString() }),
+    ];
+    renderSection();
+    expect(await screen.findByText(`$10 received in ${new Date().getFullYear()} · $50 to confirm`)).toBeInTheDocument();
+    const log = screen.getByRole("list", { name: "Gifts" });
+    expect(within(log).getByRole("button", { name: /Rose/ })).toHaveTextContent("To confirm");
+    expect(within(log).getByRole("button", { name: /Sam/ })).toHaveTextContent("Not received yet");
+    expect(within(log).getByRole("button", { name: /Lee/ })).toHaveTextContent("Received");
+  });
+
   it("shows one Flare+ card to a free family with nothing saved", async () => {
     state.hasPlus = false;
     renderSection();
