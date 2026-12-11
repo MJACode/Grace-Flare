@@ -37,6 +37,11 @@ Founder decisions (2026-12-10):
 - [ ] Supabase → Auth → Providers: enable Google and Apple, paste the IDs and secrets, and add the iOS client ID to the authorized client IDs.
 - [ ] Xcode: add the Sign in with Apple capability and the Google URL scheme in Info.plist.
 
-## Open questions
+## Decisions (founder, 2026-12-10)
+A. Approved: buttons on login AND signup; new account without consent stamp sees inline Terms checkbox before continuing.
+B. Approved: accept Supabase automatic identity linking.
+Founder said "approve and merge": merge after CI + QA pass (includes the migration).
+
+## Open questions (resolved above)
 A. **Login view.** A first-time user who taps Google on the *login* screen creates an account without consent. Recommended: show the buttons on login too. If the resulting profile has no consent stamp, show the Terms checkbox inline and record consent before continuing. Alternative: buttons on signup only, so returning users switch tabs.
 B. **Account linking.** An existing email+password user who taps Google with the same address: Supabase links it automatically when the email is verified. Recommended: accept this.
