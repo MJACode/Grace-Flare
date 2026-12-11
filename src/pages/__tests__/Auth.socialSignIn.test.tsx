@@ -271,6 +271,46 @@ describe("Auth consent after a social sign-in", () => {
     expect(h.rpc).not.toHaveBeenCalled();
   });
 
+  it("remembers consent on the device after Continue", async () => {
+    h.session = sessionFor("google");
+    renderAuth();
+
+    fireEvent.click(await screen.findByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+
+    expect(await screen.findByText("Dashboard")).toBeInTheDocument();
+    expect(localStorage.getItem("consent_ok:u-1")).toBe("1");
+  });
+
+  it("consent already seen on this device passes without a profile read (offline launch)", async () => {
+    localStorage.setItem("consent_ok:u-1", "1");
+    h.session = sessionFor("google");
+    renderAuth();
+
+    expect(await screen.findByText("Dashboard")).toBeInTheDocument();
+    expect(h.from).not.toHaveBeenCalled();
+    expect(h.rpc).not.toHaveBeenCalled();
+  });
+
+  it("returns to the destination the route gate stashed once consent is given", async () => {
+    localStorage.setItem("post_login_redirect", "/dashboard/sleep");
+    h.session = sessionFor("apple");
+    render(
+      <MemoryRouter initialEntries={["/auth"]}>
+        <Routes>
+          <Route path="/auth" element={<Auth />} />
+          <Route path="/dashboard/sleep" element={<div>Sleep</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+
+    expect(await screen.findByText("Sleep")).toBeInTheDocument();
+    expect(localStorage.getItem("post_login_redirect")).toBeNull();
+  });
+
   it("email/password sessions keep today's path: no profile query, no RPC", async () => {
     h.session = sessionFor("email");
     renderAuth();
