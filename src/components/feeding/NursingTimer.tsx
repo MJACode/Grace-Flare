@@ -1,6 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Play, Pause, RotateCcw, History, Pencil } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "@/hooks/use-toast";
@@ -24,6 +34,8 @@ const ADJUST_LABEL = "Adjust times";
 // Past this, a running session is far more likely to be a timer left going than
 // a feed still happening, so the face offers a way out.
 const RUNAWAY_AFTER_SEC = 60 * 60;
+// Under a minute, a reset is almost always a mis-tap on a side — no confirm.
+const CONFIRM_RESET_AFTER_SEC = 60;
 
 interface NursingTimerProps {
   childId: string | undefined;
@@ -320,6 +332,20 @@ export default function NursingTimer({
     }
   };
 
+  const [resetOpen, setResetOpen] = useState(false);
+  const resetDisabled = sidesLocked || cancel.isPending;
+
+  // Radix doesn't call onOpenChange when `open` is forced false; clear the flag
+  // so the next side tap doesn't re-open a stale confirm.
+  useEffect(() => {
+    if (totalSeconds === 0) setResetOpen(false);
+  }, [totalSeconds]);
+
+  const handleResetTap = () => {
+    if (totalSeconds >= CONFIRM_RESET_AFTER_SEC) setResetOpen(true);
+    else void handleReset();
+  };
+
   const openPastSheet = () => {
     setPastSide(suggestedSide ?? "left");
     setAdjustMode(false);
@@ -518,11 +544,11 @@ export default function NursingTimer({
               variant="ghost"
               size="sm"
               className="text-muted-foreground text-sm gap-1.5 touch-target"
-              onClick={handleReset}
+              onClick={handleResetTap}
               // Same race the sides now close: clearing the counters while a
               // start is in flight lets the landing insert re-stamp the parent's
               // start over the form the parent just blanked.
-              disabled={sidesLocked || cancel.isPending}
+              disabled={resetDisabled}
             >
               <RotateCcw className="w-4 h-4" /> Reset
             </Button>
@@ -541,6 +567,27 @@ export default function NursingTimer({
           )}
         </div>
       )}
+
+      <AlertDialog open={resetOpen && totalSeconds > 0} onOpenChange={setResetOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="font-display">Reset this feed?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This clears {formatDurationShort(Math.floor(totalSeconds / 60))} of nursing without saving.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="min-h-[48px]">Keep timing</AlertDialogCancel>
+            <AlertDialogAction
+              className={cn(buttonVariants({ variant: "destructive" }), "min-h-[48px]")}
+              onClick={() => void handleReset()}
+              disabled={resetDisabled}
+            >
+              Reset
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <PastSessionSheet
         open={pastOpen}

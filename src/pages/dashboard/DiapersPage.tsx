@@ -16,6 +16,7 @@ import { format, differenceInHours, startOfWeek, addDays, isWithinInterval } fro
 import { AddChildDialog } from "@/components/AddChildDialog";
 import { MobileDateTimePicker } from "@/components/MobileDateTimePicker";
 import { toast } from "@/hooks/use-toast";
+import { ToastAction } from "@/components/ui/toast";
 import { PageInstructions } from "@/components/PageInstructions";
 import { useDeleteWithUndo } from "@/hooks/useDeleteWithUndo";
 import { useLoggedByNames } from "@/hooks/useLoggedByNames";
@@ -171,12 +172,12 @@ export default function DiapersPage() {
   const quickLogMutation = useMutation({
     networkMode: "always",
     mutationFn: async (type: "wet" | "dirty" | "both") => {
-      // Wet-only logs skip color/consistency entirely; dirty and both default to a normal brown/soft entry.
-      const isWetOnly = type === "wet";
+      // One tap can't know the stool's color or consistency, so leave them
+      // empty rather than record a guess; "Add color" on the toast fills them in.
       const row = {
         id: newLogId(),
-        color: isWetOnly ? null : "brown",
-        consistency: isWetOnly ? null : "soft",
+        color: null,
+        consistency: null,
         notes: null,
         flag_for_attention: false,
         logged_at: new Date().toISOString(),
@@ -184,9 +185,13 @@ export default function DiapersPage() {
         parent_id: user!.id,
         diaper_type: type,
       };
-      return submitLog({ action: "insert", table: "diaper_logs", rowId: row.id, childId: row.child_id, row });
+      const result = await submitLog({ action: "insert", table: "diaper_logs", rowId: row.id, childId: row.child_id, row });
+      // Columns the insert leaves to their defaults are filled in so the row
+      // can go straight into openEdit / the undo delete.
+      const inserted: DiaperLogRow = { ...row, source: "manual", created_at: row.logged_at };
+      return { result, row: inserted };
     },
-    onSuccess: (result, type) => {
+    onSuccess: ({ result, row }, type) => {
       const labels: Record<typeof type, string> = {
         wet: "Wet diaper logged! 💧",
         dirty: "Dirty diaper logged! 💩",
@@ -195,6 +200,16 @@ export default function DiapersPage() {
       toast({
         title: labels[type],
         ...(result === "queued" ? { description: QUEUED_TOAST_DESCRIPTION } : {}),
+        action:
+          type === "wet" ? (
+            <ToastAction altText="Undo logging this wet diaper" className="touch-target" onClick={() => deleteLog.mutate(row)}>
+              Undo
+            </ToastAction>
+          ) : (
+            <ToastAction altText="Add color and consistency to this diaper" className="touch-target" onClick={() => openEdit(row)}>
+              Add color
+            </ToastAction>
+          ),
       });
     },
     onError: (err) => {

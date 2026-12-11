@@ -1,5 +1,15 @@
-import { useState } from "react";
-import { Button } from "@/components/ui/button";
+import { useEffect, useState } from "react";
+import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Play, Pause, Square, Sun, Moon, History, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "@/hooks/use-toast";
@@ -7,6 +17,12 @@ import { useActiveSleep, useElapsedSeconds, type SleepType } from "@/hooks/useAc
 import { getErrorMessage } from "@/lib/handleRlsError";
 import { PastSessionSheet, type PastSessionValue } from "@/components/logging/PastSessionSheet";
 import { SleepDurationHint } from "@/components/sleep/SleepDurationHint";
+import { useChildren } from "@/hooks/useChildren";
+import { useSleepPlan } from "@/hooks/useSleepPlan";
+import { useTrackingSchedule } from "@/hooks/useTrackingSchedule";
+import { sleepAgeMonths } from "@/hooks/useSleepCoach";
+import { defaultSleepTypeAt } from "@/lib/sleepTodo";
+import { formatDurationShort } from "@/lib/sessionAnchor";
 
 interface SleepTimerProps {
   childId: string | undefined;
@@ -20,11 +36,8 @@ interface SleepTimerProps {
   checkOverlap?: (start: Date, end: Date) => { start: Date; end: Date } | null;
 }
 
-// Evenings and the small hours are almost always a night sleep — defaulting to
-// "nap" at 9 PM makes the parent fix the toggle every single time.
-function sleepTypeForHour(hour: number): SleepType {
-  return hour >= 18 || hour < 5 ? "night" : "nap";
-}
+// Under a minute, a discard is almost always a mis-tap on Start — no confirm.
+const CONFIRM_DISCARD_AFTER_SEC = 60;
 
 const NAP_PRESETS = [20, 30, 45, 60, 90, 120];
 const NIGHT_PRESETS = [240, 360, 480, 600, 660, 720];
@@ -33,9 +46,30 @@ export default function SleepTimer({ childId, onManualSubmit, isSavingManual, ch
   const { active, start, pause, resume, stop, cancel, isStale } = useActiveSleep(childId);
   const elapsedSeconds = useElapsedSeconds(active);
 
-  const [pendingSleepType, setPendingSleepType] = useState<SleepType>(() =>
-    sleepTypeForHour(new Date().getHours()),
-  );
+  const { children } = useChildren();
+  const child = children.find((c) => c.id === childId);
+  const { data: plan } = useSleepPlan(childId ?? null);
+  const schedule = useTrackingSchedule(child);
+  const ageMonths = child ? sleepAgeMonths(child) : 0;
+
+  // Null until the parent taps Nap or Night. Until then the toggle follows the
+  // same night boundary the coach's Start button uses, re-read every minute and
+  // on return to the app so a screen left open past bedtime flips to Night.
+  const [pickedType, setPickedType] = useState<SleepType | null>(null);
+  const [clock, setClock] = useState(() => new Date());
+  const defaultTypeAt = (at: Date): SleepType =>
+    defaultSleepTypeAt(at, plan ?? null, ageMonths, schedule.nightStartMin);
+  const pendingSleepType: SleepType = pickedType ?? defaultTypeAt(clock);
+  const setPendingSleepType = (type: SleepType) => setPickedType(type);
+  // Read at the moment of the tap too, so both Start buttons agree even if a
+  // tick is late (a throttled background tab).
+  const sleepTypeToStart = (): SleepType => pickedType ?? defaultTypeAt(new Date());
+
+  useEffect(() => {
+    setPickedType(null);
+  }, [childId]);
+
+  const [discardOpen, setDiscardOpen] = useState(false);
   const [startOffsetMin, setStartOffsetMin] = useState(0);
   const [pastOpen, setPastOpen] = useState(false);
 
@@ -49,10 +83,41 @@ export default function SleepTimer({ childId, onManualSubmit, isSavingManual, ch
   const isRunning = !!active && !active.paused_at;
   const timerActive = !!active;
 
+  // Radix doesn't call onOpenChange when `open` is forced false, so a session
+  // ended elsewhere would leave the flag set and re-open the confirm on the next sleep.
+  useEffect(() => {
+    if (!timerActive) setDiscardOpen(false);
+  }, [timerActive]);
+
+  useEffect(() => {
+    // Frozen while the past-sleep sheet is open so its nap/night framing
+    // doesn't flip under the parent mid-entry.
+    if (timerActive || pickedType || pastOpen) return;
+    // Ticks land on the minute, where every night boundary sits, so the label
+    // never shows Nap while a tap would start a night.
+    let id: number | undefined;
+    const tick = () => {
+      const now = new Date();
+      setClock(now);
+      window.clearTimeout(id);
+      id = window.setTimeout(tick, 60_000 - (now.getTime() % 60_000));
+    };
+    tick();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") tick();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearTimeout(id);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [timerActive, pickedType, pastOpen]);
+
   const handleStart = async () => {
     try {
-      await start.mutateAsync({ sleep_type: pendingSleepType, startedMinutesAgo: startOffsetMin });
+      await start.mutateAsync({ sleep_type: sleepTypeToStart(), startedMinutesAgo: startOffsetMin });
       setStartOffsetMin(0);
+      setPickedType(null);
     } catch (err) {
       // Partial unique index rejects a concurrent start from another device.
       const msg = getErrorMessage(err);
@@ -88,6 +153,11 @@ export default function SleepTimer({ childId, onManualSubmit, isSavingManual, ch
     }
   };
 
+  const handleDiscardTap = () => {
+    if (elapsedSeconds >= CONFIRM_DISCARD_AFTER_SEC) setDiscardOpen(true);
+    else void handleCancel();
+  };
+
   const handlePastSave = async ({ startAt, endAt, notes }: PastSessionValue) => {
     await onManualSubmit(startAt, endAt, pendingSleepType, notes);
   };
@@ -106,6 +176,7 @@ export default function SleepTimer({ childId, onManualSubmit, isSavingManual, ch
       );
     }
     setStartOffsetMin(0);
+    setPickedType(null);
     toast({
       title: pendingSleepType === "nap" ? "Nap timer running ☀️" : "Sleep timer running 🌙",
       description: `Started ${startAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`,
@@ -288,13 +359,35 @@ export default function SleepTimer({ childId, onManualSubmit, isSavingManual, ch
             variant="ghost"
             size="sm"
             className="text-muted-foreground gap-1.5 touch-target"
-            onClick={handleCancel}
+            onClick={handleDiscardTap}
             disabled={cancel.isPending}
           >
             <X className="w-4 h-4" /> Discard
           </Button>
         </div>
       )}
+
+      <AlertDialog open={discardOpen && timerActive} onOpenChange={setDiscardOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="font-display">Discard this sleep?</AlertDialogTitle>
+            <AlertDialogDescription>
+              The timer has been running {formatDurationShort(Math.floor(elapsedSeconds / 60))}. Discarding
+              removes it without saving.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="min-h-[48px]">Keep timing</AlertDialogCancel>
+            <AlertDialogAction
+              className={cn(buttonVariants({ variant: "destructive" }), "min-h-[48px]")}
+              onClick={() => void handleCancel()}
+              disabled={cancel.isPending}
+            >
+              Discard
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <PastSessionSheet
         open={pastOpen}

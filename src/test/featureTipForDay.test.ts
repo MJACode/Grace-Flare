@@ -45,7 +45,9 @@ describe("featureTipForDay", () => {
     const seen = new Set<string>();
     for (let i = 0; i < TIPS.length; i++) seen.add(featureTipForDay(new Date(2026, 0, 1 + i, 12)));
     expect(seen).toEqual(new Set(TIPS));
-    expect(FEATURE_GUIDE["expert-library"].tip).toBeNull();
-    expect(FEATURE_GUIDE["unlimited-history"].tip).toBeNull();
+    for (const key of Object.keys(FEATURE_GUIDE) as PremiumFeature[]) {
+      const { tip, where } = FEATURE_GUIDE[key];
+      if (tip !== null) expect(where).not.toBeNull();
+    }
   });
 });

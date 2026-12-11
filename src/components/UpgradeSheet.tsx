@@ -1,8 +1,15 @@
 import { useNavigate } from "react-router-dom";
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 import { Button } from "@/components/ui/button";
-import { Sparkles, Activity, Users, BarChart3, Stethoscope } from "lucide-react";
-import { type PremiumFeature, PREMIUM_FEATURES, FLARE_PLUS_EARLY_ACCESS, FEATURE_HOOK } from "@/hooks/usePremium";
+import { Sparkles } from "lucide-react";
+import {
+  type PremiumFeature,
+  PREMIUM_FEATURES,
+  FLARE_PLUS_EARLY_ACCESS,
+  FEATURE_GUIDE,
+  FEATURE_HOOK,
+  FLARE_PLUS_HIGHLIGHTS,
+} from "@/hooks/usePremium";
 
 interface UpgradeSheetProps {
   open: boolean;
@@ -10,14 +17,6 @@ interface UpgradeSheetProps {
   /** Which feature triggered the sheet — used to lead with relevant copy. */
   feature?: PremiumFeature;
 }
-
-const PERKS = [
-  { i: Sparkles, t: "Nap & feed predictions" },
-  { i: Stethoscope, t: "AI visit prep for every checkup" },
-  { i: Activity, t: "Cry clues" },
-  { i: BarChart3, t: "Growth analytics + PDF exports" },
-  { i: Users, t: "Add 3 more caregivers, synced live" },
-];
 
 export function UpgradeSheet({ open, onOpenChange, feature = "predictions" }: UpgradeSheetProps) {
   const navigate = useNavigate();
@@ -40,14 +39,17 @@ export function UpgradeSheet({ open, onOpenChange, feature = "predictions" }: Up
           </p>
 
           <ul className="mt-5 space-y-2.5">
-            {PERKS.map(({ i: Icon, t }) => (
-              <li key={t} className="flex items-center gap-3">
-                <div className="w-7 h-7 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
-                  <Icon className="w-3.5 h-3.5 text-primary" />
-                </div>
-                <span className="text-sm">{t}</span>
-              </li>
-            ))}
+            {FLARE_PLUS_HIGHLIGHTS.map((key) => {
+              const Icon = FEATURE_GUIDE[key].icon;
+              return (
+                <li key={key} className="flex items-center gap-3">
+                  <div className="w-7 h-7 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
+                    <Icon className="w-3.5 h-3.5 text-primary" />
+                  </div>
+                  <span className="text-sm">{PREMIUM_FEATURES[key]}</span>
+                </li>
+              );
+            })}
           </ul>
 
           <Button
