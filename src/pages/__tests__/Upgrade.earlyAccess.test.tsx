@@ -49,7 +49,7 @@ describe("/upgrade during early access", () => {
     expect(screen.getByRole("button", { name: "Back to Grace Flare" })).toBeInTheDocument();
 
     const list = screen.getByRole("list");
-    expect(within(list).getAllByRole("listitem")).toHaveLength(11);
+    expect(within(list).getAllByRole("listitem")).toHaveLength(UPGRADE_FEATURES.length);
     for (const key of FEATURE_KEYS) {
       expect(within(list).getByText(PREMIUM_FEATURES[key])).toBeInTheDocument();
     }
@@ -66,6 +66,14 @@ describe("/upgrade during early access", () => {
 
     expect(container.textContent).toContain(PROMISE);
     expectNoPurchaseCopy(container);
+  });
+
+  it("links AI Assistant to its settings page", () => {
+    renderUpgrade();
+    expect(screen.getByRole("link", { name: /Connect your own AI assistant/ })).toHaveAttribute(
+      "href",
+      "/dashboard/ai-assistant",
+    );
   });
 
   it("links the Activity Library to the Activities tab", () => {
@@ -92,7 +100,7 @@ describe("/upgrade during early access", () => {
     const { container } = renderUpgrade();
     expect(screen.getByRole("heading", { name: "Flare+ is free during early access" })).toBeInTheDocument();
     expect(screen.getByText(/close and reopen Grace Flare/)).toBeInTheDocument();
-    expect(within(screen.getByRole("list")).getAllByRole("listitem")).toHaveLength(11);
+    expect(within(screen.getByRole("list")).getAllByRole("listitem")).toHaveLength(UPGRADE_FEATURES.length);
     expect(container.textContent).toContain(PROMISE);
     expectNoPurchaseCopy(container);
   });
@@ -103,7 +111,7 @@ describe("/upgrade during early access", () => {
     const { container } = renderUpgrade();
     expect(screen.getByRole("heading", { name: "Flare+ is free during early access" })).toBeInTheDocument();
     const list = screen.getByRole("list");
-    expect(within(list).getAllByRole("listitem")).toHaveLength(11);
+    expect(within(list).getAllByRole("listitem")).toHaveLength(UPGRADE_FEATURES.length);
     expect(within(list).queryAllByRole("link")).toHaveLength(0);
     for (const name of HIDDEN) expect(within(list).queryByText(name)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();

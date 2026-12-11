@@ -2,13 +2,12 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import {
-  BookOpen,
+  Bot,
   Carrot,
   Ear,
   FileText,
   Gift,
   Hand,
-  History,
   LineChart,
   MessageCircle,
   Sparkles,
@@ -109,17 +108,17 @@ export function useChildOwnerPremium(childId: string | undefined, { enabled = tr
 }
 
 /**
- * Premium feature flags. Centralizing these makes it trivial to add a feature
- * to the paywall (or remove it during a promo) without grepping the codebase.
+ * Display name of every Flare+ feature: /upgrade, the paywall, UpgradeSheet and
+ * PremiumGate all read it. Partner access, log edits and history are never
+ * paywalled, so no name or copy here may imply basic partner sync is paid.
  */
 export const PREMIUM_FEATURES = {
   "predictions": "Nap & feed predictions",
-  "cry-analysis": "Cry clues",
+  "cry-analysis": "Cry insights",
   "growth-analytics": "Detailed growth analytics",
   "multi-caregiver": "Up to four partner seats",
-  "expert-library": "Guides library",
-  "unlimited-history": "Unlimited log history",
   "exports": "PDF reports & exports",
+  "ai-assistant": "Connect your own AI assistant",
   "speech-class": "Speech Class — guided weekly practice",
   "visit-prep-ai": "Unlimited AI visit prep",
   "activity-library": "Activity Library & weekly play plans",
@@ -146,19 +145,15 @@ export const FEATURE_HOOK: Record<PremiumFeature, { headline: string; sub: strin
   },
   "multi-caregiver": {
     headline: "Bring your sitter in too.",
-    sub: "Your free plan includes one person beyond you. Flare+ makes room for four — co-parent, nanny, or grandparents — synced in real time.",
-  },
-  "expert-library": {
-    headline: "Guides for the questions you actually have.",
-    sub: "Sleep, feeding, and milestones — searchable, ad-free.",
-  },
-  "unlimited-history": {
-    headline: "Every entry, forever.",
-    sub: "Flare+ keeps your full log history in view.",
+    sub: "Your free plan includes one partner seat, synced live. Flare+ makes room for four: a co-parent, nanny, or grandparents.",
   },
   "exports": {
     headline: "Checkup-ready in one tap.",
     sub: "Generate PDF reports for pediatrician visits with all logs and notes.",
+  },
+  "ai-assistant": {
+    headline: "Ask your own AI about your baby's day.",
+    sub: "Connect Claude, ChatGPT or Grok so it can read your tracked logs over a secure, read-only connection.",
   },
   "speech-class": {
     headline: "A weekly speech practice plan, built for your baby.",
@@ -214,7 +209,7 @@ export const FEATURE_GUIDE: Record<PremiumFeature, FeatureGuideEntry> = {
     description: "Hints from the sound of your baby's cry: hunger, tiredness, or discomfort.",
     where: "More → Cry insights",
     route: "/dashboard/cry-analyzer",
-    tip: "Tip: Cry clues are under More → Cry insights",
+    tip: "Tip: Get a hint about a cry under More → Cry insights",
     showOnUpgrade: true,
   },
   "growth-analytics": {
@@ -227,27 +222,11 @@ export const FEATURE_GUIDE: Record<PremiumFeature, FeatureGuideEntry> = {
   },
   "multi-caregiver": {
     icon: Users,
-    description: "Room for four more people, like a co-parent, nanny, or grandparents, synced in real time.",
+    description: "Room for up to four people beyond you, like a co-parent, nanny, or grandparents. Your free plan includes one.",
     where: "Profile → Partner Access",
     route: "/dashboard/profile",
     tip: "Tip: Invite a co-parent or sitter under Profile → Partner Access",
     showOnUpgrade: true,
-  },
-  "expert-library": {
-    icon: BookOpen,
-    description: FEATURE_HOOK["expert-library"].sub,
-    where: null,
-    route: null,
-    tip: null,
-    showOnUpgrade: false,
-  },
-  "unlimited-history": {
-    icon: History,
-    description: "Every entry you log stays in view, with no cutoff.",
-    where: null,
-    route: null,
-    tip: null,
-    showOnUpgrade: false,
   },
   "exports": {
     icon: FileText,
@@ -255,6 +234,14 @@ export const FEATURE_GUIDE: Record<PremiumFeature, FeatureGuideEntry> = {
     where: "Profile → Custom Report",
     route: "/dashboard/profile",
     tip: "Tip: PDF reports for checkups are under Profile → Custom Report",
+    showOnUpgrade: true,
+  },
+  "ai-assistant": {
+    icon: Bot,
+    description: FEATURE_HOOK["ai-assistant"].sub,
+    where: "More → AI Assistant",
+    route: "/dashboard/ai-assistant",
+    tip: "Tip: Connect Claude, ChatGPT or Grok under More → AI Assistant",
     showOnUpgrade: true,
   },
   "speech-class": {
@@ -320,6 +307,16 @@ export const FEATURE_GUIDE: Record<PremiumFeature, FeatureGuideEntry> = {
 export const UPGRADE_FEATURES = (Object.keys(FEATURE_GUIDE) as PremiumFeature[]).filter(
   (key) => FEATURE_GUIDE[key].showOnUpgrade,
 );
+
+/** The short list UpgradeSheet and the paid paywall lead with, in this order. */
+export const FLARE_PLUS_HIGHLIGHTS: PremiumFeature[] = [
+  "predictions",
+  "visit-prep-ai",
+  "cry-analysis",
+  "growth-analytics",
+  "exports",
+  "multi-caregiver",
+];
 
 const FEATURE_TIPS = (Object.keys(FEATURE_GUIDE) as PremiumFeature[])
   .map((key) => FEATURE_GUIDE[key].tip)

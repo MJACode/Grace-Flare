@@ -35,6 +35,8 @@ const backTargets: Record<string, { to: string; label: string }> = {
   "/dashboard/profile": { to: "/dashboard", label: "Home" },
   "/dashboard/calendar": { to: "/dashboard", label: "Home" },
   "/dashboard/ai-assistant": { to: "/dashboard/profile", label: "Profile" },
+  "/dashboard/signs": { to: "/dashboard/milestones", label: "Milestones" },
+  "/dashboard/child-context": { to: "/dashboard/profile", label: "Profile" },
 };
 
 export default function DashboardLayout() {
@@ -150,7 +152,7 @@ export default function DashboardLayout() {
               </Button>
               {prefs.showNotifications && <NotificationBell />}
               <Button variant="ghost" size="icon" asChild className="touch-target text-muted-foreground">
-                <Link to="/dashboard/profile">
+                <Link to="/dashboard/profile" aria-label="Profile">
                   <UserCircle className="w-5 h-5" />
                 </Link>
               </Button>

@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { format } from "date-fns";
 import FeedingLog from "@/components/feeding/FeedingLog";
@@ -573,6 +573,7 @@ describe("FeedingLog end time", () => {
     // Reset hands back a blank feed, so the running session is this form's to
     // finish now, and the face's pushes for it must reach the form.
     fireEvent.click(await screen.findByRole("button", { name: /Reset/ }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Reset" }));
     await waitFor(() => summaryShowsStart(activeRow!.logged_at));
 
     fireEvent.click(screen.getByRole("button", { name: "Save Feed" }));

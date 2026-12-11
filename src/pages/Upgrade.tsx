@@ -1,22 +1,21 @@
 import { useNavigate, useLocation, Link } from "react-router-dom";
-import { Sparkles, Activity, Users, BarChart3, Check, ChevronRight, X, Crown, Stethoscope } from "lucide-react";
+import { Check, ChevronRight, X, Crown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
-import { FEATURE_GUIDE, FLARE_PLUS_EARLY_ACCESS, PREMIUM_FEATURES, UPGRADE_FEATURES, usePremium } from "@/hooks/usePremium";
+import {
+  FEATURE_GUIDE,
+  FLARE_PLUS_EARLY_ACCESS,
+  FLARE_PLUS_HIGHLIGHTS,
+  PREMIUM_FEATURES,
+  UPGRADE_FEATURES,
+  usePremium,
+} from "@/hooks/usePremium";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/hooks/useAuth";
 
 const EARLY_ACCESS_PROMISE =
   "If Flare+ ever costs money, we'll tell you at least 30 days ahead in the app and by email, and you'll decide then whether to keep it.";
-
-const PERKS = [
-  { i: Sparkles, t: "Nap & feed predictions", s: "Next nap and feed, learned from your own logs." },
-  { i: Stethoscope, t: "Checkup question prep", s: "Questions for your pediatrician, drafted from your baby's real sleep, feeding, and growth logs." },
-  { i: Activity, t: "Cry clues", s: "On-device hints: could be hunger, tiredness, or discomfort." },
-  { i: Users, t: "Multi-caregiver sync", s: "Real-time for parents, nannies, grandparents" },
-  { i: BarChart3, t: "Growth analytics + PDF reports", s: "WHO growth percentiles (birth–2 yrs), growth trends, PDFs to share at checkups." },
-];
 
 /**
  * Full route at /upgrade. While FLARE_PLUS_EARLY_ACCESS is on, shows the
@@ -179,18 +178,21 @@ function Paywall() {
         </div>
 
         <ul className="mt-8 divide-y divide-white/10">
-          {PERKS.map(({ i: Icon, t, s }) => (
-            <li key={t} className="flex items-start gap-3 py-3.5">
-              <div className="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center shrink-0">
-                <Icon className="w-4 h-4 text-warning" />
-              </div>
-              <div className="flex-1">
-                <div className="text-sm font-semibold">{t}</div>
-                <div className="text-xs opacity-60 mt-0.5">{s}</div>
-              </div>
-              <Check className="w-4 h-4 text-warning mt-2.5 shrink-0" />
-            </li>
-          ))}
+          {FLARE_PLUS_HIGHLIGHTS.map((key) => {
+            const { icon: Icon, description } = FEATURE_GUIDE[key];
+            return (
+              <li key={key} className="flex items-start gap-3 py-3.5">
+                <div className="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center shrink-0">
+                  <Icon className="w-4 h-4 text-warning" />
+                </div>
+                <div className="flex-1">
+                  <div className="text-sm font-semibold">{PREMIUM_FEATURES[key]}</div>
+                  <div className="text-xs opacity-60 mt-0.5">{description}</div>
+                </div>
+                <Check className="w-4 h-4 text-warning mt-2.5 shrink-0" />
+              </li>
+            );
+          })}
         </ul>
 
         <div className="grid grid-cols-2 gap-2.5 mt-7">

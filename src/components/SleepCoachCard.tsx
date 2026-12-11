@@ -3,7 +3,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Moon, Sparkles } from "lucide-react";
-import { useSleepCoach } from "@/hooks/useSleepCoach";
+import { sleepAgeMonths, useSleepCoach } from "@/hooks/useSleepCoach";
 import { useWakePrediction } from "@/hooks/useWakePrediction";
 import { useSleepPlan } from "@/hooks/useSleepPlan";
 import { useActiveSleep } from "@/hooks/useActiveSleep";
@@ -12,8 +12,7 @@ import { useTrackingSchedule } from "@/hooks/useTrackingSchedule";
 import { useToast } from "@/hooks/use-toast";
 import { usePremium, useChildOwnerPremium } from "@/hooks/usePremium";
 import { CONFIDENCE_DOT_CLASS } from "@/lib/sleepPatterns";
-import { getAgeBucket } from "@/lib/sleepTriage";
-import { clockMinutes, isNightClockMinutes, resolveNightStartMin } from "@/lib/sleepTodo";
+import { defaultSleepTypeAt } from "@/lib/sleepTodo";
 import {
   SLEEPY_CUES,
   deriveCoachState,
@@ -179,17 +178,13 @@ function SleepCoachCardInner({ activeChild, variant = "card" }: SleepCoachCardPr
   const handleStartNap = async () => {
     try {
       // Quick-starting inside the night window logs a night sleep, not a nap,
-      // so the day's rollups don't anchor a fresh day off it. Resolve against
-      // the saved plan — a family bedtime later than the bracket default must
-      // not classify as night.
-      const nightStartMin = resolveNightStartMin(
+      // so the day's rollups don't anchor a fresh day off it.
+      const sleepType = defaultSleepTypeAt(
+        new Date(),
         plan ?? null,
-        getAgeBucket(data?.ageMonths ?? 0),
+        data?.ageMonths ?? (activeChild ? sleepAgeMonths(activeChild) : 0),
         schedule.nightStartMin,
       );
-      const sleepType = isNightClockMinutes(clockMinutes(new Date()), nightStartMin)
-        ? "night"
-        : "nap";
       await start.mutateAsync({ sleep_type: sleepType });
     } catch (err) {
       const message = err instanceof Error ? err.message : "Please try again.";
