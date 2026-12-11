@@ -94,6 +94,17 @@ describe("generatePediatricianReport", () => {
     expect(textCalls.some((t) => typeof t === "string" && t === "FEEDING")).toBe(true);
   });
 
+  it("reports a restarted supplement as active, not its stopped earlier course", () => {
+    const feedings = [{ feeding_type: "bottle", amount_oz: 4, duration_minutes: null }];
+    const supplements = [
+      { name: "Vitamin D", is_active: false, frequency: null, form: null },
+      { name: "Vitamin D", is_active: true, frequency: "Daily", form: "Drops" },
+    ];
+    generatePediatricianReport({ ...baseData, feedings, supplements }, new Set(["feeding"]));
+    const flat = mockDoc.text.mock.calls.map((c) => c[0]).flat().join("\n");
+    expect(flat).toContain("Vitamin D: Yes  |  Frequency: Daily  |  Form: Drops");
+  });
+
   it("renders the milestones section when 'speech' is in sections", () => {
     generatePediatricianReport(baseData, new Set(["speech"]));
     const textCalls = mockDoc.text.mock.calls.map((c) => c[0]);
@@ -271,5 +282,51 @@ describe("generatePediatricianReport", () => {
     generatePediatricianReport(data, new Set());
     const textCalls = mockDoc.text.mock.calls.map((c) => String(c[0]));
     expect(textCalls.some((t) => t.includes("Premature"))).toBe(true);
+  });
+});
+
+describe("generatePediatricianReport — foods you're leaving out", () => {
+  const texts = () => mockDoc.text.mock.calls.map((c) => (Array.isArray(c[0]) ? c[0].join(" ") : String(c[0])));
+  const rows: ReportData["foodAvoidances"] = [
+    { food: "Grandma's lentil stew", isCustom: true, reason: "reaction", note: "Hives on cheeks", addedAt: "2026-11-10T10:00:00Z" },
+    { food: "Banana", isCustom: false, reason: "preference", note: null, addedAt: "2026-11-21T10:00:00Z" },
+  ];
+
+  it("prints each food with its reason, date and note under the allergens", () => {
+    generatePediatricianReport(
+      { ...baseData, allergens: [{ status: "completed", allergens: { name: "Egg" } }], foodAvoidances: rows },
+      new Set(["allergens"]),
+    );
+    const out = texts();
+    expect(out).toContain("ALLERGEN INTRODUCTIONS");
+    expect(out).toContain("Foods you're leaving out");
+    expect(out).toContain("Grandma's lentil stew (parent's description): Reaction noted by parent, added Nov 10, 2026 — Hives on cheeks");
+    expect(out).toContain("Banana: Not a fan yet, added Nov 21, 2026");
+  });
+
+  it("prints the list under its own heading when no allergen is tracked yet", () => {
+    generatePediatricianReport({ ...baseData, foodAvoidances: rows }, new Set(["allergens"]));
+    expect(texts()).toContain("FOODS YOU'RE LEAVING OUT");
+    expect(texts()).not.toContain("ALLERGEN INTRODUCTIONS");
+  });
+
+  it("is left out when the allergens section isn't picked", () => {
+    generatePediatricianReport({ ...baseData, foodAvoidances: rows }, new Set(["feeding"]));
+    expect(texts().some((t) => t.includes("Banana"))).toBe(false);
+  });
+});
+
+describe("generatePediatricianReport — avoid list that failed to load", () => {
+  const texts = () => mockDoc.text.mock.calls.map((c) => (Array.isArray(c[0]) ? c[0].join(" ") : String(c[0])));
+
+  it("says the list couldn't load rather than printing nothing", () => {
+    generatePediatricianReport({ ...baseData, foodAvoidances: [], foodAvoidancesError: true }, new Set(["allergens"]));
+    expect(texts()).toContain("FOODS YOU'RE LEAVING OUT");
+    expect(texts()).toContain("We couldn't load the foods you're leaving out. Try creating the report again.");
+  });
+
+  it("prints nothing for an empty list that loaded fine", () => {
+    generatePediatricianReport({ ...baseData, foodAvoidances: [], foodAvoidancesError: false }, new Set(["allergens"]));
+    expect(texts().some((t) => /leaving out/i.test(t))).toBe(false);
   });
 });

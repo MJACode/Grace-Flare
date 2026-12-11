@@ -6,38 +6,66 @@ import { Capacitor } from "@capacitor/core";
 import { Share } from "@capacitor/share";
 import { Clipboard } from "@capacitor/clipboard";
 import { supabase } from "@/integrations/supabase/client";
+import { APP_URL } from "@/lib/appUrl";
 
-// Match PartnerManagement.tsx — main uses window.location.origin for invite URLs.
-const APP_URL = typeof window !== "undefined" ? window.location.origin : "";
+export type PartnerRole = "coparent" | "caregiver";
 
-export type PartnerRole = "coparent" | "caregiver" | "viewer";
+export const PARTNER_ROLES: PartnerRole[] = ["coparent", "caregiver"];
 
 export const ROLE_COPY: Record<PartnerRole, { title: string; desc: string; sub: string }> = {
   coparent: {
     title: "Co-parent",
-    desc: "Full access. Logs, edits, manages everything.",
-    sub: "1 person · same as you",
+    desc: "Full access. Logs and edits everything.",
+    sub: "Same access as you",
   },
   caregiver: {
     title: "Caregiver",
     desc: "Logs feeds, sleep, diapers — but not finance or settings.",
-    sub: "Nanny · Grandparent · Daycare",
-  },
-  viewer: {
-    title: "View-only",
-    desc: "Sees the rhythm. Cannot log or change anything.",
-    sub: "Pediatrician · Family",
+    sub: "Nanny · Sitter · Grandparent",
   },
 };
 
+/** The two options a Flare+ owner picks between for a caregiver. */
+export const CAREGIVER_COACH_COPY = {
+  off: { title: "Log only", desc: "Logs feeds, sleep and diapers." },
+  on: { title: "Log + sleep & feed coach", desc: "Also sees when the next nap and feed are likely." },
+} as const;
+
+/**
+ * Defensive: the column is NOT NULL DEFAULT 'coparent' and new viewer rows are
+ * blocked by a CHECK. A legacy 'viewer' maps to caregiver, the remaining role
+ * with the least access, so the UI never overstates what someone can do.
+ */
+export function toPartnerRole(raw: string | null | undefined): PartnerRole {
+  return raw === "caregiver" || raw === "viewer" ? "caregiver" : "coparent";
+}
+
+/** "a@b.com is now a Caregiver." */
+export function roleChangedMessage(who: string, role: PartnerRole): string {
+  return `${who} is now a ${ROLE_COPY[role].title}.`;
+}
+
+/**
+ * Whether a caregiver should see the sleep & feed coach. The stored flag is
+ * kept when Flare+ lapses and applies again on renewal, so the owner's plan is
+ * checked separately at read time.
+ */
+export function caregiverSeesCoach(opts: {
+  role: string | null | undefined;
+  caregiverCoach: boolean;
+  isChildOwnerPremium: boolean;
+}): boolean {
+  return opts.role === "caregiver" && opts.caregiverCoach && opts.isChildOwnerPremium;
+}
+
 /**
  * Additional users beyond the account owner. Free: 1 (typically the co-parent).
- * Flare+: 2. When Flare+ lapses, the longest-standing partner keeps access and
+ * Flare+: 4 (a co-parent plus up to three caregivers). When Flare+ lapses, the longest-standing partner keeps access and
  * anyone beyond the free seat is on hold until renewal. Mirrors
- * `partner_seat_limit()` in migration 20260930100000 — change both together.
+ * `partner_seat_limit()` in migration 20261016000000 — change both together.
  */
 export const FREE_ADDITIONAL_USERS = 1;
-export const MAX_ADDITIONAL_USERS = 2;
+export const MAX_ADDITIONAL_USERS = 4;
 
 export type PartnerAccessStatus = "active" | "paused" | "revoked";
 
@@ -92,8 +120,11 @@ export function describePartnerError(
     // The server says which plan's limit was hit; the free-plan message
     // mentions "free plan".
     return message.includes("free plan")
-      ? `The free plan includes ${FREE_ADDITIONAL_USERS} additional person. Remove someone, or upgrade to Flare+ for ${MAX_ADDITIONAL_USERS}.`
+      ? `The free plan includes ${FREE_ADDITIONAL_USERS} additional person. Remove someone to free a seat, or see Flare+, which makes room for ${MAX_ADDITIONAL_USERS}.`
       : `Flare+ includes ${MAX_ADDITIONAL_USERS} additional people. Remove someone to free up a spot.`;
+  }
+  if (message.includes("CONSENT_REQUIRED")) {
+    return "Check the box to confirm you agree before joining.";
   }
   if (message.includes("Invalid or expired")) {
     return "This invite has expired or has already been used.";
@@ -154,9 +185,29 @@ export function clearPendingInvite(): void {
   }
 }
 
+/**
+ * Pulls the invite code out of whatever an invitee pastes: a full invite URL
+ * (web or the graceflare:// deep link, with or without a trailing slash or
+ * query), the whole share-sheet message that contains one, or a bare code.
+ * Deliberately loose about the code itself; AcceptInvite owns telling an
+ * invalid or expired code apart from a good one.
+ */
+const INVITE_PATH_CODE = /\/invite\/([A-Za-z0-9_-]+)/;
+const BARE_INVITE_CODE = /^[A-Za-z0-9_-]+$/;
+
+export function parseInviteCode(input: string): string | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  const fromPath = trimmed.match(INVITE_PATH_CODE);
+  if (fromPath) return fromPath[1];
+  return BARE_INVITE_CODE.test(trimmed) ? trimmed : null;
+}
+
 export interface CreateInviteArgs {
   ownerId: string;
   role: PartnerRole;
+  /** Only stored for a caregiver; callers pass true only when the owner has Flare+. */
+  caregiverCoach?: boolean;
   /** A friendly label like "Mom" or "Lucia (nanny)" — surfaces in the family list. */
   label?: string;
 }
@@ -169,6 +220,7 @@ export interface InviteResult {
 export async function createPartnerInvite({
   ownerId,
   role,
+  caregiverCoach = false,
   label,
 }: CreateInviteArgs): Promise<InviteResult> {
   const { data, error } = await supabase
@@ -176,6 +228,7 @@ export async function createPartnerInvite({
     .insert({
       owner_id: ownerId,
       role,
+      caregiver_coach: role === "caregiver" && caregiverCoach,
       invitee_label: label ?? null,
     })
     .select()
@@ -183,7 +236,7 @@ export async function createPartnerInvite({
   if (error) throw error;
   return {
     inviteCode: data.invite_code,
-    url: `${APP_URL}/invite/${data.invite_code}`,
+    url: inviteUrl(data.invite_code),
   };
 }
 
@@ -194,26 +247,28 @@ export function buildInviteMessage(opts: {
   role: PartnerRole;
   url: string;
 }) {
-  const r =
-    opts.role === "coparent"
-      ? "co-parent"
-      : opts.role === "caregiver"
-      ? "caregiver"
-      : "view-only access";
+  const r = opts.role === "coparent" ? "co-parent" : "caregiver";
   const inviter = opts.inviterName ?? "I";
   return `${inviter} just set up a profile for ${opts.babyName} on Grace Flare and added you as ${r}. Tap to join — takes about a minute. ${opts.url}`;
 }
 
+export function inviteUrl(inviteCode: string): string {
+  return `${APP_URL}/invite/${inviteCode}`;
+}
+
 /**
  * Open the native share sheet (or fallback) for an invite.
- * Returns true if the share completed.
+ * "copied" means no share sheet was available and the full message went to
+ * the clipboard instead, so the caller must tell the user to paste it.
  */
+export type ShareInviteResult = "shared" | "copied" | "dismissed";
+
 export async function shareInvite(opts: {
   url: string;
   babyName: string;
   inviterName?: string;
   role: PartnerRole;
-}): Promise<boolean> {
+}): Promise<ShareInviteResult> {
   const text = buildInviteMessage(opts);
 
   if (Capacitor.isNativePlatform()) {
@@ -224,9 +279,9 @@ export async function shareInvite(opts: {
         url: opts.url,
         dialogTitle: "Send invite",
       });
-      return true;
+      return "shared";
     } catch {
-      return false;
+      return "dismissed";
     }
   }
 
@@ -234,13 +289,15 @@ export async function shareInvite(opts: {
   if (navigator.share) {
     try {
       await navigator.share({ title: opts.babyName, text, url: opts.url });
-      return true;
-    } catch {
-      /* fall through to copy */
+      return "shared";
+    } catch (err) {
+      // The user closed the share sheet — don't copy behind their back.
+      if (err instanceof DOMException && err.name === "AbortError") return "dismissed";
+      /* any other failure: fall through to copy */
     }
   }
   await navigator.clipboard.writeText(text);
-  return true;
+  return "copied";
 }
 
 /** Copy just the URL — used by the QR / "show on screen" path. */

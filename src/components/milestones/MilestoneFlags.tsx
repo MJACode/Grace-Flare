@@ -198,7 +198,7 @@ export function MilestoneFlags({
                 aria-expanded={isExpanded}
                 className="w-full flex items-center gap-2 px-3 py-2.5 text-left active:scale-[0.99] transition-transform"
               >
-                <span className={`inline-block px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wide shrink-0 ${styles.badge}`}>
+                <span className={`inline-block px-1.5 py-0.5 rounded label-caps font-bold shrink-0 ${styles.badge}`}>
                   {styles.label}
                 </span>
                 <span className="font-semibold text-sm flex-1 min-w-0 truncate">{m.name}</span>

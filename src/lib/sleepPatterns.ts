@@ -125,12 +125,13 @@ export function ongoingSleepElapsedSeconds(
 ): number {
   const started = toDate(log.started_at);
   if (!started) return 0;
-  let elapsed = Math.max(0, Math.floor((now.getTime() - started.getTime()) / 1000));
-  elapsed -= log.paused_accumulated_seconds ?? 0;
+  // While paused, the clock stops at the pause. Measuring to the pause
+  // directly (rather than flooring now−start and now−pause separately and
+  // subtracting) keeps a paused face from flickering by a second depending on
+  // the millisecond a re-render lands on.
   const pausedAt = toDate(log.paused_at);
-  if (pausedAt) {
-    elapsed -= Math.max(0, Math.floor((now.getTime() - pausedAt.getTime()) / 1000));
-  }
+  const until = pausedAt && pausedAt < now ? pausedAt : now;
+  const elapsed = Math.floor((until.getTime() - started.getTime()) / 1000) - (log.paused_accumulated_seconds ?? 0);
   return Math.max(0, elapsed);
 }
 

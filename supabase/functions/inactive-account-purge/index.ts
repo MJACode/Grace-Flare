@@ -19,11 +19,13 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { bearerMatchesSecret } from "../_shared/serviceRoleAuth.ts";
+import { purgeUserStorage } from "../_shared/storagePurge.ts";
+import { inactiveWarningEmailHtml } from "../_shared/emailTemplates.ts";
 
 const INACTIVE_THRESHOLD_DAYS = 730; // 24 months
 const WARNING_GRACE_DAYS = 30;
 const BATCH_LIMIT = 200;
-const STORAGE_BUCKETS = ["feedback-screenshots", "milestone-photos"] as const;
 
 interface ProfileWithEmail {
   id: string;
@@ -39,32 +41,10 @@ function jsonResponse(body: unknown, status = 200) {
   });
 }
 
+// Branded HTML body (copy lives in _shared/emailTemplates.ts; keep it in
+// step with warningEmailText below).
 function warningEmailHtml(appUrl: string, deletionDate: string): string {
-  return `<!doctype html>
-<html><body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; color: #1a1a1a;">
-  <h1 style="font-size: 20px; margin: 0 0 16px;">Your Grace Flare account will be deleted in 30 days</h1>
-  <p style="font-size: 15px; line-height: 1.5; margin: 0 0 16px;">
-    You haven't signed in to Grace Flare in over 24 months. Per our Privacy
-    Policy, we delete inactive accounts to keep our data minimal.
-  </p>
-  <p style="font-size: 15px; line-height: 1.5; margin: 0 0 16px;">
-    <strong>Your account and all child records will be permanently deleted on ${deletionDate}.</strong>
-  </p>
-  <p style="font-size: 15px; line-height: 1.5; margin: 0 0 16px;">
-    To keep your account, just sign in any time before that date. No further
-    action is needed.
-  </p>
-  <p style="margin: 24px 0;">
-    <a href="${appUrl}/auth" style="display: inline-block; padding: 12px 20px; background: #2563eb; color: white; text-decoration: none; border-radius: 8px; font-weight: 600;">Sign in to keep my account</a>
-  </p>
-  <p style="font-size: 13px; color: #555; line-height: 1.5;">
-    Want to delete now or export your data first? Use the
-    <a href="${appUrl}/rights-request" style="color: #2563eb;">privacy request form</a>.
-  </p>
-  <p style="font-size: 12px; color: #888; margin-top: 32px;">
-    Grace Flare LLC — privacy questions: privacy@graceflare.com
-  </p>
-</body></html>`;
+  return inactiveWarningEmailHtml(appUrl, deletionDate);
 }
 
 function warningEmailText(appUrl: string, deletionDate: string): string {
@@ -82,31 +62,6 @@ function warningEmailText(appUrl: string, deletionDate: string): string {
   ].join("\n");
 }
 
-// Storage cleanup must use the Storage admin API (HTTP path) — direct
-// `DELETE FROM storage.objects` is blocked by `storage.protect_delete()`
-// even from SECURITY DEFINER PL/pgSQL. We do it here, before the SQL
-// purge, so the on-disk files are gone before the DB references are.
-async function purgeUserStorage(
-  admin: ReturnType<typeof createClient>,
-  uid: string,
-): Promise<void> {
-  for (const bucket of STORAGE_BUCKETS) {
-    const { data: objects, error: listErr } = await admin.storage
-      .from(bucket)
-      .list(uid, { limit: 1000 });
-    if (listErr) {
-      console.error(`storage.list ${bucket}/${uid}/* failed`, uid, listErr.message);
-      continue;
-    }
-    if (!objects || objects.length === 0) continue;
-    const paths = objects.map((o) => `${uid}/${o.name}`);
-    const { error: removeErr } = await admin.storage.from(bucket).remove(paths);
-    if (removeErr) {
-      console.error(`storage.remove ${bucket}/${uid}/* failed`, uid, removeErr.message);
-    }
-  }
-}
-
 async function sendWarningEmail(args: {
   resendKey: string;
   fromEmail: string;
@@ -115,6 +70,16 @@ async function sendWarningEmail(args: {
 }): Promise<boolean> {
   const deletionDate = new Date(Date.now() + WARNING_GRACE_DAYS * 24 * 60 * 60 * 1000)
     .toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
+
+  // The layout throws on a non-http(s) APP_URL. Treat that like a send
+  // failure so one bad config can't abort the Stage 2 purges in this run.
+  let html: string;
+  try {
+    html = warningEmailHtml(args.appUrl, deletionDate);
+  } catch (err) {
+    console.error("inactive-warning email build failed", err instanceof Error ? err.message : "unknown");
+    return false;
+  }
 
   const resp = await fetch("https://api.resend.com/emails", {
     method: "POST",
@@ -126,7 +91,7 @@ async function sendWarningEmail(args: {
       from: args.fromEmail,
       to: [args.toEmail],
       subject: "Your Grace Flare account will be deleted in 30 days",
-      html: warningEmailHtml(args.appUrl, deletionDate),
+      html,
       text: warningEmailText(args.appUrl, deletionDate),
     }),
   });
@@ -139,13 +104,19 @@ async function sendWarningEmail(args: {
   return true;
 }
 
-serve(async () => {
+serve(async (req) => {
   try {
     const supabaseUrl = Deno.env.get("SUPABASE_URL");
-    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
     const resendKey = Deno.env.get("RESEND_API_KEY");
     const fromEmail = Deno.env.get("VPC_FROM_EMAIL") ?? "Grace Flare <noreply@graceflare.com>";
     const appUrl = Deno.env.get("APP_URL") ?? "https://graceflare.com";
+
+    // verify_jwt is false, and this function deletes accounts. Reject every
+    // caller except the cron's service-role bearer before any read or write.
+    if (!bearerMatchesSecret(req.headers.get("Authorization"), serviceKey)) {
+      return jsonResponse({ error: "unauthorized" }, 401);
+    }
 
     if (!supabaseUrl || !serviceKey) return jsonResponse({ error: "supabase_misconfigured" }, 500);
     if (!resendKey) return jsonResponse({ error: "resend_misconfigured" }, 500);
@@ -160,44 +131,51 @@ serve(async () => {
     ).toISOString();
 
     // ── Pull candidate users ─────────────────────────────────────────
-    // We need both auth.users (for last_sign_in_at + email) and profiles
-    // (for inactive_purge_warned_at). The cleanest path is the admin Auth
-    // API for the listing; profile reads are batched.
-    const { data: usersResp, error: usersErr } = await admin.auth.admin.listUsers({
-      page: 1,
-      perPage: BATCH_LIMIT,
-    });
-    if (usersErr) return jsonResponse({ error: "list_users_failed", detail: usersErr.message }, 500);
-
+    // listUsers is paged. Stopping at page 1 would leave every account past
+    // the first 200 outside the 24-month purge (Privacy § 8).
     const candidates: ProfileWithEmail[] = [];
-    for (const u of usersResp.users) {
-      const lastSignIn = u.last_sign_in_at ?? u.created_at;
-      if (!lastSignIn) continue;
-      if (lastSignIn > inactiveCutoffIso) continue;
-      candidates.push({
-        id: u.id,
-        email: u.email ?? null,
-        last_sign_in_at: lastSignIn,
-        inactive_purge_warned_at: null, // filled below
+    let examined = 0;
+    const MAX_PAGES = 50;
+    for (let page = 1; page <= MAX_PAGES; page++) {
+      const { data: usersResp, error: usersErr } = await admin.auth.admin.listUsers({
+        page,
+        perPage: BATCH_LIMIT,
       });
+      if (usersErr) return jsonResponse({ error: "list_users_failed", detail: usersErr.message }, 500);
+      const users = usersResp.users ?? [];
+      examined += users.length;
+      for (const u of users) {
+        const lastSignIn = u.last_sign_in_at ?? u.created_at;
+        if (!lastSignIn) continue;
+        if (lastSignIn > inactiveCutoffIso) continue;
+        candidates.push({
+          id: u.id,
+          email: u.email ?? null,
+          last_sign_in_at: lastSignIn,
+          inactive_purge_warned_at: null, // filled below
+        });
+      }
+      if (users.length < BATCH_LIMIT) break;
     }
 
     if (candidates.length === 0) {
-      return jsonResponse({ ok: true, warned: 0, purged: 0, cancelled: 0, examined: usersResp.users.length });
+      return jsonResponse({ ok: true, warned: 0, purged: 0, cancelled: 0, examined });
     }
 
-    // Fetch warning timestamps for the candidate uids
-    const { data: profileRows, error: profErr } = await admin
-      .from("profiles")
-      .select("id, inactive_purge_warned_at")
-      .in("id", candidates.map((c) => c.id));
-
-    if (profErr) return jsonResponse({ error: "profile_read_failed", detail: profErr.message }, 500);
-
+    // Fetch warning timestamps for the candidate uids, in chunks so a long
+    // id list does not overflow the PostgREST URL.
     const warnedAtById = new Map<string, string | null>();
-    for (const row of profileRows ?? []) {
-      const r = row as { id: string; inactive_purge_warned_at: string | null };
-      warnedAtById.set(r.id, r.inactive_purge_warned_at);
+    for (let i = 0; i < candidates.length; i += 100) {
+      const ids = candidates.slice(i, i + 100).map((c) => c.id);
+      const { data: profileRows, error: profErr } = await admin
+        .from("profiles")
+        .select("id, inactive_purge_warned_at")
+        .in("id", ids);
+      if (profErr) return jsonResponse({ error: "profile_read_failed", detail: profErr.message }, 500);
+      for (const row of profileRows ?? []) {
+        const r = row as { id: string; inactive_purge_warned_at: string | null };
+        warnedAtById.set(r.id, r.inactive_purge_warned_at);
+      }
     }
 
     let warnedCount = 0;
@@ -218,9 +196,12 @@ serve(async () => {
         continue;
       }
 
-      // Stage 2 — purge eligible. Storage first, then DB.
+      // Stage 2 — purge eligible. Storage first, then DB. Storage goes
+      // through the Storage HTTP API (storage.protect_delete() blocks SQL
+      // deletes); see _shared/storagePurge.ts for the bucket list. A bucket
+      // failure is logged there and does not block the DB purge.
       if (warnedAt && warnedAt < purgeCutoffIso) {
-        await purgeUserStorage(admin, c.id);
+        await purgeUserStorage(admin.storage, c.id);
         const { error: purgeErr } = await admin.rpc("purge_inactive_account", {
           _target_uid: c.id,
         });
@@ -256,7 +237,7 @@ serve(async () => {
 
     return jsonResponse({
       ok: true,
-      examined: usersResp.users.length,
+      examined,
       candidates: candidates.length,
       warned: warnedCount,
       purged: purgedCount,

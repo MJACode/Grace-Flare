@@ -71,12 +71,12 @@ export default function ExportHistory() {
   return (
     <Collapsible>
       <Card className="border-0 bg-muted/50">
-        <CollapsibleTrigger className="w-full">
+        <CollapsibleTrigger className="group w-full">
           <CardHeader className="pb-2 flex flex-row items-center justify-between">
             <CardTitle className="text-sm flex items-center gap-2">
               <History className="w-4 h-4" /> Export History
             </CardTitle>
-            <ChevronDown className="w-4 h-4 text-muted-foreground transition-transform [[data-state=open]_&]:rotate-180" />
+            <ChevronDown className="w-4 h-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
           </CardHeader>
         </CollapsibleTrigger>
         <CollapsibleContent>

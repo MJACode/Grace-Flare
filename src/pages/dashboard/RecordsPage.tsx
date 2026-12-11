@@ -38,7 +38,7 @@ const RECORD_SECTIONS: Record<RecordSection, SectionMeta> = {
     emptyHint: "Add a child to start tracking visits, vaccines, and meds.",
   },
   financial: {
-    title: "Financial",
+    title: "Baby Future Fund",
     icon: DollarSign,
     iconClass: "text-finance",
     emptyHint: "Add a child to find the right accounts.",
@@ -118,9 +118,10 @@ export default function RecordsPage({ section }: { section: RecordSection }) {
 
 /**
  * Legacy `/dashboard/records?tab=…` entry point. Old deep links (push
- * notifications, Next Step cards saved before the split) still resolve to the
- * right surface; a bare `/dashboard/records` lands on More, where all four
- * sections are now listed.
+ * notifications, bookmarks saved before the split) still resolve to the
+ * right surface; a bare `/dashboard/records` lands on More, which lists all
+ * four sections under "Records" (Baby Future Fund is hidden there for
+ * caregivers and viewers).
  */
 export function RecordsRedirect() {
   const [searchParams] = useSearchParams();

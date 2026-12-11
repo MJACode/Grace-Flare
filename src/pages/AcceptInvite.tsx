@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,6 +15,7 @@ export default function AcceptInvite() {
   const { code } = useParams<{ code: string }>();
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [status, setStatus] = useState<"loading" | "ready" | "accepted" | "error" | "expired" | "self">("loading");
   const [invite, setInvite] = useState<any>(null);
   const [accepting, setAccepting] = useState(false);
@@ -72,16 +74,20 @@ export default function AcceptInvite() {
   };
 
   const acceptInvite = async () => {
-    if (!invite || !user) return;
+    if (!invite || !user || !consentAcknowledged) return;
     setAccepting(true);
 
     try {
-      // Use secure RPC to accept invitation atomically
       const { error } = await supabase.rpc("accept_partner_invitation", {
         _invite_code: code!,
+        _consent: true,
       });
 
       if (error) throw error;
+      // Drop the cached (possibly empty) children list — e.g. from the
+      // onboarding wizard's "Joining someone's family?" path — so /dashboard
+      // loads the shared child instead of re-showing the wizard.
+      queryClient.removeQueries({ queryKey: ["children"] });
 
       setStatus("accepted");
       toast({ title: "You're now connected as a partner! 🎉" });
@@ -134,20 +140,20 @@ export default function AcceptInvite() {
                   <ShieldCheck className="w-4 h-4 text-primary" />
                   <p className="text-xs font-medium">What you'll have access to</p>
                 </div>
-                <ul className="text-[11px] text-muted-foreground space-y-1 list-disc pl-4 leading-relaxed">
+                <ul className="text-xs text-muted-foreground space-y-1 list-disc pl-4 leading-relaxed">
                   <li>The child's name, date of birth, photo, and prematurity status.</li>
                   <li>All sleep, feeding, diaper, allergen, milestone, illness, medication, and supplement records the family logs.</li>
                   <li>AI-generated briefings, weekly insights, and suggestions that use the child's data.</li>
                 </ul>
                 <p className="text-xs text-muted-foreground leading-relaxed">
                   Your access depends on the inviting parent's plan: the free plan includes one
-                  additional person, Flare+ includes two. If their Flare+ ends, the earliest-joined
+                  additional person, Flare+ includes four. If their Flare+ ends, the earliest-joined
                   person keeps access and anyone else is put on hold until it restarts. Going on hold
                   doesn't delete anything. The inviting parent can pause or remove your access at any
                   time. If they delete the child's record or their account, that data is deleted and
                   your access ends.
                 </p>
-                <p className="text-[11px] text-muted-foreground leading-relaxed">
+                <p className="text-xs text-muted-foreground leading-relaxed">
                   By accepting, you'll be able to see (and, depending on your role, log) this child's data alongside the inviting parent.
                   We do not sell or share data for advertising. Full details:{" "}
                   <Link to="/privacy" target="_blank" className="text-primary underline">Privacy Policy</Link>

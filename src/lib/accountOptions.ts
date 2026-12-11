@@ -9,6 +9,9 @@ import { BookOpen, GraduationCap, Landmark, PiggyBank, TrendingUp, Wallet } from
 export const ACCOUNT_KEYS = ["trump", "529", "ugma_utma", "hysa", "esa", "custodial_roth"] as const;
 export type AccountKey = (typeof ACCOUNT_KEYS)[number];
 
+/** Accounts family can give straight into, so the "Want family to give to it?" follow-up is offered. */
+export const GIFTABLE_ACCOUNTS: readonly AccountKey[] = ["529", "esa", "ugma_utma"];
+
 export function isAccountKey(value: string): value is AccountKey {
   return (ACCOUNT_KEYS as readonly string[]).includes(value);
 }

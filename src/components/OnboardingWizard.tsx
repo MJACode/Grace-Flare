@@ -15,7 +15,9 @@ import { VpcGateMessage } from "@/components/VpcGateMessage";
 import { CoppaDirectNotice } from "@/components/CoppaDirectNotice";
 import { RetroactiveMilestoneCatchUp } from "@/components/onboarding/RetroactiveMilestoneCatchUp";
 import { getAgeInMonths } from "@/hooks/useChildren";
+import { setOnboardingInProgress } from "@/hooks/useOnboardingInProgress";
 import { CHILD_INTERESTS, MAX_INTERESTS, TEMPERAMENTS } from "@/lib/childInterests";
+import { parseInviteCode } from "@/lib/partnerInvite";
 import { UserPlus } from "lucide-react";
 
 type PrimaryInterest = "sleep_feeding" | "developmental" | "speech" | "financial";
@@ -106,7 +108,7 @@ const INTEREST_OPTIONS: { id: PrimaryInterest; label: string; preview: string }[
     preview: "Map every milestone by age, see what's coming next, and get expert guidance when you need it." },
   { id: "speech", label: "Speech and language",
     preview: "The Word Journal tracks language development from first words to sentences." },
-  { id: "financial", label: "Financial planning",
+  { id: "financial", label: "Baby Future Fund",
     preview: "Answer two quick questions and see which accounts to open for your baby — and how to open them." },
 ];
 
@@ -119,10 +121,12 @@ const INTEREST_CTA: Record<PrimaryInterest, { label: string; route: string }> = 
 
 const INTEREST_FEATURES: Record<PrimaryInterest, string[]> = {
   sleep_feeding: ["Feeding tracker with pattern analysis", "Sleep log with wake window guidance", "Diaper tracker"],
-  developmental: ["Milestone tracker by age", "Developmental advisor (AI)", "Upcoming milestone alerts"],
+  developmental: ["Milestone tracker by age", "Developmental leaps, week by week", "Upcoming milestone alerts"],
   speech: ["Word Journal", "Speech and language insights (AI)", "Language milestone tracking"],
   financial: ["Which accounts to open for your baby", "See if your baby qualifies for the $1,000 Trump Account deposit", "529 and custodial accounts, explained"],
 };
+
+const FINISH_REFETCH_TIMEOUT_MS = 8_000;
 
 function computeAge(dob: string): string | null {
   const parsed = dob.length === 10 ? parseISO(dob) : null;
@@ -155,6 +159,16 @@ export function OnboardingWizard() {
   // Captured after the child INSERT succeeds so the step-6 catch-up can write
   // child_speech rows + stamp retroactive_setup_completed_at against the right row.
   const [createdChildId, setCreatedChildId] = useState<string | null>(null);
+  const [finishing, setFinishing] = useState(false);
+
+  // The new child lands in the ["children"] cache as soon as anything refetches
+  // it (the catch-up's invalidation, a window-focus refetch), which would end
+  // onboarding mid step 6/7. Hold the screen until handleFinish releases it.
+  useEffect(() => {
+    if (!createdChildId) return;
+    setOnboardingInProgress(true);
+    return () => setOnboardingInProgress(false);
+  }, [createdChildId]);
 
   // Welcome-screen partner invite card (optional, post-setup).
   const [partnerCardOpen, setPartnerCardOpen] = useState(false);
@@ -162,6 +176,22 @@ export function OnboardingWizard() {
   const [partnerSheetOpen, setPartnerSheetOpen] = useState(false);
   const [partnerInviteSent, setPartnerInviteSent] = useState(false);
   const hasPartnerStampedRef = useRef(false);
+
+  // Step-1 escape hatch for an invited caregiver who opened the app instead
+  // of tapping their invite link. Invites don't store the invitee's email, so
+  // the link or code they were sent is the only way to find the family.
+  const [joinOpen, setJoinOpen] = useState(false);
+  const [joinInput, setJoinInput] = useState("");
+  const [joinError, setJoinError] = useState<string | null>(null);
+
+  const handleJoinFamily = () => {
+    const code = parseInviteCode(joinInput);
+    if (!code) {
+      setJoinError("That doesn't look like an invite link. Ask the person who invited you to send it again.");
+      return;
+    }
+    navigate(`/invite/${encodeURIComponent(code)}`);
+  };
 
   // Steps 1–5 are the pre-completion inputs (step 4 is optional child
   // interests; step 5 finishes setup). Step 6 is an optional milestone
@@ -172,8 +202,8 @@ export function OnboardingWizard() {
   useEffect(() => {
     if (!user) return;
     // Once the child has been created (step 6+), the wizard is no longer
-    // restartable from a draft — the dashboard banner handles re-entry to the
-    // catch-up, so stop persisting draft state here.
+    // restartable from a draft — MilestonesPage's "Catch me up" card handles
+    // re-entry to the catch-up, so stop persisting draft state here.
     if (step >= 6) return;
     saveDraft(user.id, { step, state });
   }, [user, step, state]);
@@ -242,6 +272,9 @@ export function OnboardingWizard() {
         .select("id")
         .single();
       if (childError) throw childError;
+      // Arms the in-progress hold before the profile round trips, so a
+      // children refetch in that window can't end onboarding.
+      setCreatedChildId(childRow.id);
 
       // A user re-entering onboarding (e.g. after deleting their only child)
       // may already have a live partner — don't clobber has_partner back to false.
@@ -272,7 +305,6 @@ export function OnboardingWizard() {
       }
 
       clearDraft(user.id);
-      setCreatedChildId(childRow.id);
       setStep(skipCatchUp ? 7 : 6);
     } catch (err) {
       console.error("Onboarding save failed", err);
@@ -305,8 +337,31 @@ export function OnboardingWizard() {
     }
   }
 
-  function handleFinish() {
-    queryClient.invalidateQueries({ queryKey: ["children"] });
+  async function handleFinish() {
+    // The new child must be in the cache before onboarding ends, or
+    // DashboardLayout still sees no children and redirects the CTA's route
+    // back to /dashboard.
+    const isCached = () =>
+      !!queryClient.getQueryData<{ id: string }[]>(["children"])?.some((c) => c.id === createdChildId);
+    if (!isCached()) {
+      setFinishing(true);
+      // Bounded: offlineFirst pauses query retries until the device reconnects,
+      // so an unbounded await could leave the button stuck with no feedback.
+      await Promise.race([
+        queryClient.refetchQueries({ queryKey: ["children"] }),
+        new Promise((resolve) => setTimeout(resolve, FINISH_REFETCH_TIMEOUT_MS)),
+      ]);
+      setFinishing(false);
+    }
+    if (!isCached()) {
+      toast({
+        title: `We couldn't load ${firstName}'s profile`,
+        description: "Check your connection and tap the button again.",
+        variant: "destructive",
+      });
+      return;
+    }
+    setOnboardingInProgress(false);
     const cta = state.interest ? INTEREST_CTA[state.interest] : null;
     navigate(cta?.route ?? "/dashboard");
   }
@@ -407,8 +462,8 @@ export function OnboardingWizard() {
           </button>
         )}
 
-        <Button className="w-full max-w-xs" onClick={handleFinish}>
-          {cta.label}
+        <Button className="w-full max-w-xs" onClick={() => { void handleFinish(); }} disabled={finishing}>
+          {finishing ? "Loading..." : cta.label}
         </Button>
 
         {partnerChoice?.kind === "invite" && user && (
@@ -458,6 +513,51 @@ export function OnboardingWizard() {
           />
           <div className="mt-auto pt-8">
             <Button className="w-full" disabled={!state.name.trim()} onClick={() => setStep(2)}>Continue</Button>
+            {!joinOpen ? (
+              <Button
+                variant="link"
+                className="w-full mt-2 touch-target text-sm font-semibold text-muted-foreground"
+                onClick={() => setJoinOpen(true)}
+              >
+                Joining someone's family?
+              </Button>
+            ) : (
+              <div id="join-family-panel" className="mt-6 rounded-xl border border-border bg-card p-4">
+                <label htmlFor="join-family-input" className="block text-sm font-semibold text-foreground">
+                  Paste your invite link
+                </label>
+                <p className="text-xs text-muted-foreground mt-0.5 mb-3">
+                  Or tap the link in the message or email you were sent. It opens your invite directly.
+                </p>
+                <form
+                  className="flex gap-2"
+                  onSubmit={(e) => { e.preventDefault(); handleJoinFamily(); }}
+                >
+                  <Input
+                    id="join-family-input"
+                    autoFocus
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    inputMode="url"
+                    placeholder="graceflare.com/invite/..."
+                    value={joinInput}
+                    onChange={(e) => { setJoinInput(e.target.value); setJoinError(null); }}
+                    aria-invalid={!!joinError}
+                    aria-describedby={joinError ? "join-family-error" : undefined}
+                    className="h-12 text-base flex-1 min-w-0"
+                  />
+                  <Button type="submit" variant="outline" className="touch-target" disabled={!joinInput.trim()}>
+                    Join
+                  </Button>
+                </form>
+                {joinError && (
+                  <p id="join-family-error" role="alert" className="text-sm text-destructive mt-2">
+                    {joinError}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -591,7 +691,6 @@ export function OnboardingWizard() {
           {needsDirectNotice && user && (
             <div className="mt-4 rounded-xl border border-border bg-card p-4">
               <CoppaDirectNotice
-                userId={user.id}
                 onAcknowledged={() => {
                   setNeedsDirectNotice(false);
                   saveAndAdvance();

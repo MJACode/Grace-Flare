@@ -630,15 +630,15 @@ export default function GrowthPage() {
           </CardHeader>
           <CardContent className="px-2 pb-3">
             <ResponsiveContainer width="100%" height={160}>
-              <LineChart data={chartData} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
+              <LineChart data={chartData} margin={{ top: 8, right: 34, left: -16, bottom: 0 }}>
                 <XAxis
                   dataKey="date"
-                  tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
+                  tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }}
                   axisLine={false}
                   tickLine={false}
                 />
                 <YAxis
-                  tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
+                  tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }}
                   axisLine={false}
                   tickLine={false}
                   tickFormatter={(v) => `${v.toFixed(1)}`}
@@ -665,7 +665,7 @@ export default function GrowthPage() {
                     label={{
                       value: "Birth",
                       position: "right",
-                      fontSize: 10,
+                      fontSize: 12,
                       fill: "hsl(var(--primary))",
                     }}
                   />
@@ -728,17 +728,17 @@ export default function GrowthPage() {
               </p>
             ) : (
               <ResponsiveContainer width="100%" height={160}>
-                <LineChart data={percentileSeries} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
+                <LineChart data={percentileSeries} margin={{ top: 8, right: 34, left: -16, bottom: 0 }}>
                   <XAxis
                     dataKey="date"
-                    tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
+                    tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }}
                     axisLine={false}
                     tickLine={false}
                   />
                   <YAxis
                     domain={[0, 100]}
                     ticks={[0, 25, 50, 75, 100]}
-                    tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
+                    tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }}
                     axisLine={false}
                     tickLine={false}
                   />
@@ -759,7 +759,7 @@ export default function GrowthPage() {
                     label={{
                       value: "50th",
                       position: "right",
-                      fontSize: 10,
+                      fontSize: 12,
                       fill: "hsl(var(--muted-foreground))",
                     }}
                   />
@@ -857,7 +857,7 @@ export default function GrowthPage() {
                         </span>
                       ))}
                       {log.is_pediatrician_visit && (
-                        <Badge variant="secondary" className="text-[10px] py-0 h-4">
+                        <Badge variant="secondary" className="py-0 h-5">
                           <Stethoscope className="w-2.5 h-2.5 mr-1" />
                           Peds
                         </Badge>

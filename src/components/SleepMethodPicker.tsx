@@ -74,7 +74,7 @@ export function SleepMethodPicker({
                     {m.name}
                   </p>
                   {!eligible && (
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-muted text-foreground/70 text-[10px] font-semibold uppercase tracking-wide">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-muted text-foreground/70 label-caps">
                       Available at {Math.round(m.minAgeWeeks / 4)}+ months
                     </span>
                   )}

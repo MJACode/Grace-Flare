@@ -1,7 +1,10 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 
-type TableName = keyof Database["public"]["Tables"];
+// push_devices isn't in the generated Supabase types until they're regenerated
+// after the 20261014130000_push_devices migration; drop it from here then.
+type PendingTable = "push_devices";
+type TableName = keyof Database["public"]["Tables"] | PendingTable;
 
 export interface ExportTable {
   /** Top-level key in the downloaded JSON. Existing keys must never be renamed. */
@@ -14,6 +17,12 @@ export interface ExportTable {
   userColumn?: string;
   /** Stable ordering for pagination. Defaults to `id`. */
   orderBy?: string[];
+  /**
+   * The select from before a migration added columns, used when `select`
+   * hits an undefined column (Postgres 42703): the frontend can deploy before
+   * the `migrate` job. Drop it once the migration is live.
+   */
+  legacySelect?: string;
 }
 
 /**
@@ -22,7 +31,10 @@ export interface ExportTable {
  *
  * Deliberately excluded:
  * - Credentials: mcp_access_tokens, mcp_authorization_grants, mcp_clients; the
- *   profiles.vpc_second_token* columns; partner_invitations.invite_code.
+ *   profiles.vpc_second_token* columns; partner_invitations.invite_code;
+ *   gift_pages.token (the public link).
+ * - Abuse controls: gifts.submitter_hash (a 7-day rate-limit hash, not data
+ *   about the parent or child).
  * - Reference/content: allergens, speech, speech_categories, financial_checklist_items,
  *   finance_account_sponsors.
  * - Audit/metering: rights_requests (the request log itself), voice_parse_events
@@ -39,15 +51,15 @@ export const EXPORT_TABLES: readonly ExportTable[] = [
   { key: "illnessLogs", table: "illness_logs", label: "illness logs" },
   { key: "medicationLogs", table: "medication_logs", label: "medication logs" },
   { key: "chatConversations", table: "chat_conversations", label: "insight conversations", select: "id, title, created_at", userColumn: "user_id" },
-  { key: "financeFinder", table: "child_finance_finder", label: "account finder answers", select: "child_id, goal, family_contributes, updated_at", orderBy: ["child_id"] },
-  { key: "accountStatus", table: "child_account_status", label: "account status", select: "child_id, account_key, opened_at", orderBy: ["child_id", "account_key"] },
+  { key: "financeFinder", table: "child_finance_finder", label: "account finder answers", select: "child_id, goal, family_contributes, control_ok, updated_at", legacySelect: "child_id, goal, family_contributes, updated_at", orderBy: ["child_id"] },
+  { key: "accountStatus", table: "child_account_status", label: "account status", select: "child_id, account_key, status, opened_at, plan_name, gift_code, contribution_url", legacySelect: "child_id, account_key, opened_at", orderBy: ["child_id", "account_key"] },
 
   {
     key: "profile",
     table: "profiles",
     label: "profile",
     select:
-      "id, email, full_name, avatar_url, primary_interest, has_partner, notification_prefs, onboarding_completed_at, data_consent_given_at, data_consent_version, coppa_direct_notice_acknowledged_at, coppa_attestation_signed_name, coppa_attestation_signed_at, coppa_attestation_ip, vpc_method, vpc_first_confirmation_at, vpc_second_confirmation_at, vpc_completed_at, inactive_purge_warned_at, created_at, updated_at",
+      "id, email, full_name, avatar_url, primary_interest, has_partner, notification_prefs, onboarding_completed_at, data_consent_given_at, data_consent_version, coppa_direct_notice_acknowledged_at, coppa_attestation_signed_name, coppa_attestation_signed_at, coppa_attestation_ip, coppa_direct_notice_version, vpc_method, vpc_first_confirmation_at, vpc_first_confirmation_source, vpc_second_confirmation_at, vpc_completed_at, inactive_purge_warned_at, created_at, updated_at",
     userColumn: "id",
   },
   { key: "chatMessages", table: "chat_messages", label: "insight messages" },
@@ -59,6 +71,8 @@ export const EXPORT_TABLES: readonly ExportTable[] = [
   { key: "childSigns", table: "child_signs", label: "sign language progress" },
   { key: "childSignPractice", table: "child_sign_practice", label: "sign language practice days" },
   { key: "signPlans", table: "sign_plans", label: "sign language plans" },
+  { key: "mealPlans", table: "meal_plans", label: "meal plans" },
+  { key: "foodAvoidances", table: "child_food_avoidances", label: "foods to avoid" },
   { key: "childLeaps", table: "child_leaps", label: "leaps" },
   { key: "customMilestones", table: "custom_milestones", label: "custom milestones" },
   { key: "milestoneFlags", table: "milestone_flags", label: "milestone flags" },
@@ -95,11 +109,40 @@ export const EXPORT_TABLES: readonly ExportTable[] = [
     key: "partnerInvitations",
     table: "partner_invitations",
     label: "partner invitations",
-    select: "id, owner_id, invitee_label, role, status, accepted_by, expires_at, created_at, updated_at",
+    select: "id, owner_id, invitee_label, role, caregiver_coach, status, accepted_by, expires_at, created_at, updated_at",
+  },
+  {
+    key: "giftPages",
+    table: "gift_pages",
+    label: "gift pages",
+    select: "id, child_id, display_name, note, ways_to_give, is_active, created_at, updated_at, rotated_at",
+  },
+  {
+    key: "gifts",
+    table: "gifts",
+    label: "gifts",
+    select:
+      "id, child_id, gift_page_id, event_id, source, giver_name, giver_email, amount_cents, occasion, message, video_path, video_status, viewed_at, received, thanked, moved, created_at, updated_at",
+    legacySelect:
+      "id, child_id, gift_page_id, source, giver_name, giver_email, amount_cents, occasion, message, video_path, video_status, viewed_at, received, thanked, moved, created_at, updated_at",
+  },
+  {
+    key: "giftEvents",
+    table: "gift_events",
+    label: "gift events",
+    select:
+      "id, child_id, occasion, name, event_date, goal_cents, show_progress, account_key, closes_on, closed_at, created_at, updated_at",
   },
   { key: "notifications", table: "notifications", label: "notifications", userColumn: "user_id" },
   { key: "feedback", table: "feedback", label: "feedback", userColumn: "user_id" },
   { key: "subscriptions", table: "subscriptions", label: "subscription", userColumn: "user_id" },
+  {
+    key: "pushDevices",
+    table: "push_devices",
+    label: "push notification devices",
+    userColumn: "user_id",
+    select: "platform, environment, created_at, last_seen_at, token",
+  },
 ];
 
 export class ExportReadError extends Error {
@@ -111,7 +154,7 @@ export class ExportReadError extends Error {
 
 const PAGE_SIZE = 1000;
 
-type PageResult = { data: unknown[] | null; error: { message: string } | null };
+type PageResult = { data: unknown[] | null; error: { message: string; code?: string } | null };
 interface PageQuery {
   eq(column: string, value: string): PageQuery;
   order(column: string, options: { ascending: boolean }): PageQuery;
@@ -123,10 +166,10 @@ const untypedClient = supabase as unknown as { from(table: string): { select(col
 
 // The PostgREST max-rows cap truncates a plain select without an error, so page
 // until an empty page comes back rather than trusting a single response.
-async function readAll(entry: ExportTable, userId: string): Promise<unknown[]> {
+async function readAll(entry: ExportTable, userId: string, select = entry.select): Promise<unknown[]> {
   const rows: unknown[] = [];
   for (;;) {
-    let query = untypedClient.from(entry.table).select(entry.select ?? "*");
+    let query = untypedClient.from(entry.table).select(select ?? "*");
     if (entry.userColumn) query = query.eq(entry.userColumn, userId);
     for (const col of entry.orderBy ?? ["id"]) query = query.order(col, { ascending: true });
     const { data, error } = await query.range(rows.length, rows.length + PAGE_SIZE - 1);
@@ -136,12 +179,33 @@ async function readAll(entry: ExportTable, userId: string): Promise<unknown[]> {
   }
 }
 
+/**
+ * PostgREST's answer when the table isn't in the live schema yet: PGRST205
+ * (not in the schema cache) or Postgres 42P01 (undefined_table). The frontend
+ * can deploy before the deploy-functions.yml `migrate` job creates a new
+ * table, and a missing table holds no data to export, so it exports as []
+ * instead of failing the whole export (lessons-qa 2026-10-05). Any other error
+ * (permission denied, network) still fails the export.
+ */
+export function isMissingTableError(err: unknown): boolean {
+  const code = (err as { code?: unknown } | null)?.code;
+  return code === "PGRST205" || code === "42P01";
+}
+
 export async function collectUserData(user: { id: string; email?: string | null }) {
   const results = await Promise.all(
     EXPORT_TABLES.map(async (entry) => {
       try {
-        return { entry, rows: await readAll(entry, user.id) };
+        try {
+          return { entry, rows: await readAll(entry, user.id) };
+        } catch (err) {
+          if (entry.legacySelect && (err as { code?: unknown } | null)?.code === "42703") {
+            return { entry, rows: await readAll(entry, user.id, entry.legacySelect) };
+          }
+          throw err;
+        }
       } catch (err) {
+        if (isMissingTableError(err)) return { entry, rows: [] as unknown[] };
         return { entry, error: (err as { message?: string } | null)?.message ?? String(err) };
       }
     }),

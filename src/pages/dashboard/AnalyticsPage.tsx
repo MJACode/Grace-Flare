@@ -213,7 +213,7 @@ export default function AnalyticsPage() {
         </CardContent>
       </Card>
 
-      <div className="flex items-center gap-3 px-1 text-[11px] text-muted-foreground">
+      <div className="flex items-center gap-3 px-1 text-xs text-muted-foreground">
         <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-sleep" /> Sleep</span>
         <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-feeding" /> Feeding</span>
         <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-diapers" /> Diapers</span>
@@ -221,7 +221,7 @@ export default function AnalyticsPage() {
 
       <div className="space-y-1 pt-2">
         <h2 className="font-display font-bold text-sm">7-Day Trends</h2>
-        <p className="text-[11px] text-muted-foreground">Last 7 days, regardless of calendar selection.</p>
+        <p className="text-xs text-muted-foreground">Last 7 days, regardless of calendar selection.</p>
       </div>
 
       <SleepNapNightChart sleep={data?.sleep ?? []} />
@@ -236,7 +236,7 @@ export default function AnalyticsPage() {
         <p className="text-center text-xs text-muted-foreground py-2">Loading…</p>
       )}
 
-      <p className="text-center text-[11px] text-muted-foreground pt-2">
+      <p className="text-center text-xs text-muted-foreground pt-2">
         Want a written summary?{" "}
         <Link to="/dashboard/weekly" className="underline underline-offset-2">
           Weekly Insights

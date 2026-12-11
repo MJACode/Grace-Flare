@@ -1,15 +1,19 @@
 import { Navigate, Outlet, Link, useLocation } from "react-router-dom";
+import { useIsRestoring } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
+import { AppLoadingScreen } from "@/components/AppLoadingScreen";
 import { BottomTabBar } from "@/components/BottomTabBar";
 import { ChildSwitcher } from "@/components/ChildSwitcher";
 import { useChildren } from "@/hooks/useChildren";
 import { useCurrentRole } from "@/hooks/useCurrentRole";
 import { usePreferences } from "@/hooks/usePreferences";
+import { useOnboardingInProgress } from "@/hooks/useOnboardingInProgress";
 import { UserCircle, Stethoscope, CalendarDays, ChevronLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { NotificationBell } from "@/components/NotificationBell";
 import CaregiverHome from "@/pages/CaregiverHome";
 import { ActiveSessionBanner } from "@/components/ActiveSessionBanner";
+import { OfflineSyncBanner } from "@/components/OfflineSyncBanner";
 import { VisitPrepCard } from "@/components/VisitPrepCard";
 import { openVisitPrep } from "@/lib/visitPrepOpener";
 import { caregiverBackTarget } from "@/lib/caregiverRoutes";
@@ -23,6 +27,7 @@ const backTargets: Record<string, { to: string; label: string }> = {
   "/dashboard/financial": { to: "/dashboard/more", label: "More" },
   "/dashboard/early-intervention": { to: "/dashboard/more", label: "More" },
   "/dashboard/growth": { to: "/dashboard/more", label: "More" },
+  "/dashboard/vitamins": { to: "/dashboard/more", label: "More" },
   "/dashboard/leaps": { to: "/dashboard/more", label: "More" },
   "/dashboard/cry-analyzer": { to: "/dashboard/more", label: "More" },
   "/dashboard/weekly": { to: "/dashboard/more", label: "More" },
@@ -30,28 +35,26 @@ const backTargets: Record<string, { to: string; label: string }> = {
   "/dashboard/sleep/history": { to: "/dashboard/sleep", label: "Sleep" },
   "/dashboard/profile": { to: "/dashboard", label: "Home" },
   "/dashboard/calendar": { to: "/dashboard", label: "Home" },
+  "/dashboard/ai-assistant": { to: "/dashboard/profile", label: "Profile" },
+  "/dashboard/signs": { to: "/dashboard/milestones", label: "Milestones" },
+  "/dashboard/child-context": { to: "/dashboard/profile", label: "Profile" },
 };
 
 export default function DashboardLayout() {
   const { session, loading } = useAuth();
   const { children, activeChild, isLoading: childrenLoading } = useChildren();
+  // While the device cache restores, queries don't fetch and report not-loading
+  // with no data, which would read as "no children" and open onboarding.
+  const isRestoring = useIsRestoring();
   const { prefs } = usePreferences();
   const location = useLocation();
   const role = useCurrentRole(activeChild?.id);
 
-  const isOnboarding = !childrenLoading && (!children || children.length === 0);
+  const onboardingInProgress = useOnboardingInProgress();
+  const isOnboarding = onboardingInProgress || (!childrenLoading && (!children || children.length === 0));
 
-  if (loading || childrenLoading) {
-    return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-3">
-        <img
-          src="/app-icon.png"
-          alt="Grace Flare"
-          className="w-12 h-12 rounded-xl animate-pulse"
-        />
-        <p className="text-muted-foreground font-medium">Loading...</p>
-      </div>
-    );
+  if (loading || childrenLoading || isRestoring) {
+    return <AppLoadingScreen />;
   }
 
   if (!session) {
@@ -69,12 +72,19 @@ export default function DashboardLayout() {
     return <Navigate to="/dashboard" replace />;
   }
 
-  // Caregiver-role partners get a purpose-built UI (no tabs, briefing, or
+  // Caregiver-role partners get a purpose-built UI (no tabs or
   // analytics). The only routes they reach are the logging surfaces, in a
   // minimal shell whose single exit is back to CaregiverHome.
   if (!isOnboarding && role === "caregiver") {
     const back = caregiverBackTarget(location.pathname);
-    if (!back) return <CaregiverHome />;
+    if (!back) {
+      return (
+        <>
+          <OfflineSyncBanner className="safe-area-top" />
+          <CaregiverHome />
+        </>
+      );
+    }
     const backLabel = back.label ?? activeChild?.name ?? "Home";
     return (
       <div className="fixed inset-0 flex flex-col bg-background">
@@ -90,6 +100,7 @@ export default function DashboardLayout() {
             </Link>
           </div>
         </header>
+        <OfflineSyncBanner />
         <ActiveSessionBanner />
         <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] max-w-lg mx-auto w-full">
           <Outlet />
@@ -109,7 +120,7 @@ export default function DashboardLayout() {
       {/* Top header — single row */}
       <header className="shrink-0 z-40 bg-card/90 backdrop-blur-lg border-b border-border safe-area-top">
         <div className="flex items-center justify-between h-14 px-4 max-w-lg mx-auto">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             <Link to="/dashboard" aria-label="Home" className="shrink-0">
               <img src="/app-icon.png" alt="Grace Flare" className="w-7 h-7 rounded-md" />
             </Link>
@@ -133,7 +144,7 @@ export default function DashboardLayout() {
               </Button>
               {prefs.showNotifications && <NotificationBell />}
               <Button variant="ghost" size="icon" asChild className="touch-target text-muted-foreground">
-                <Link to="/dashboard/profile">
+                <Link to="/dashboard/profile" aria-label="Profile">
                   <UserCircle className="w-5 h-5" />
                 </Link>
               </Button>
@@ -142,6 +153,7 @@ export default function DashboardLayout() {
         </div>
       </header>
 
+      <OfflineSyncBanner />
       {!isOnboarding && <ActiveSessionBanner />}
 
       {/* Main content — the single scroll container. min-h-0 lets it shrink

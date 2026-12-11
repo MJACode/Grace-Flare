@@ -57,7 +57,7 @@ function SleepStrip({
     >
       <Moon className="w-4 h-4 text-sleep shrink-0" />
       <span className="font-semibold text-sleep">{label} in progress</span>
-      <span className="font-mono tabular-nums text-foreground">{formatElapsed(elapsed)}</span>
+      <span className="font-sans tabular-nums text-foreground">{formatElapsed(elapsed)}</span>
       {subdued && <span className="text-xs text-muted-foreground">· paused</span>}
       <span className="ml-auto text-xs text-muted-foreground">Tap to view</span>
     </Link>
@@ -102,7 +102,7 @@ function FeedStrip({
     >
       <Milk className="w-4 h-4 text-feeding shrink-0" />
       <span className="font-semibold text-feeding">{label} in progress</span>
-      <span className="font-mono tabular-nums text-foreground">{formatElapsed(elapsedSec)}</span>
+      <span className="font-sans tabular-nums text-foreground">{formatElapsed(elapsedSec)}</span>
       {paused && <span className="text-xs text-muted-foreground">· paused</span>}
       <span className="ml-auto text-xs text-muted-foreground">Tap to view</span>
     </Link>

@@ -12,6 +12,18 @@ export interface WordJournalEntry {
   context: string | null;
 }
 
+/** One Solids avoid-list entry, resolved for display by fetchReportData. */
+export interface ReportFoodAvoidance {
+  /** Catalog food name, or the parent's own words for an "Other" food. */
+  food: string;
+  /** true when the food isn't from the catalog (custom_food). */
+  isCustom: boolean;
+  reason: "reaction" | "preference";
+  note: string | null;
+  /** created_at (ISO): when the food was added to the list. */
+  addedAt: string;
+}
+
 export interface ReportData {
   child: { name: string; date_of_birth: string; is_premature: boolean | null; due_date: string | null };
   dateFrom: Date;
@@ -27,6 +39,10 @@ export interface ReportData {
   diapers: any[];
   sleeps: any[];
   allergens: any[];
+  /** Solids avoid list, printed in the allergens section. */
+  foodAvoidances?: ReportFoodAvoidance[];
+  /** The avoid-list read failed: the report says so instead of printing an empty list. */
+  foodAvoidancesError?: boolean;
   illnesses: any[];
   medications: any[];
   temperatures: any[];
@@ -122,7 +138,7 @@ function renderTitleAndDisclaimer(h: PdfHelpers, data: ReportData) {
 function renderChildInfo(h: PdfHelpers, data: ReportData) {
   h.heading("Child Information");
   h.bodyText(`Name: ${data.child.name}`);
-  h.bodyText(`Date of Birth: ${format(new Date(data.child.date_of_birth), "MMMM d, yyyy")}`);
+  h.bodyText(`Date of Birth: ${format(parseISO(data.child.date_of_birth), "MMMM d, yyyy")}`);
   h.bodyText(`Age: ${getAge(data.child.date_of_birth, data.child.is_premature ?? false, data.child.due_date)}`);
   if (data.child.is_premature) h.bodyText(`Premature: Yes (Due date: ${data.child.due_date ?? "N/A"})`);
   h.spacer();
@@ -163,7 +179,7 @@ function renderMilestones(h: PdfHelpers, data: ReportData) {
     sortedDomains.forEach((domain) => {
       h.subheading(domain);
       groups[domain].forEach((m: any) => {
-        h.bodyText(`✓ ${m.speech?.name ?? "Unknown"}${m.achieved_at ? ` — ${format(new Date(m.achieved_at), "MMM d, yyyy")}` : ""}`, 4);
+        h.bodyText(`✓ ${m.speech?.name ?? "Unknown"}${m.achieved_at ? ` — ${format(parseISO(m.achieved_at), "MMM d, yyyy")}` : ""}`, 4);
       });
     });
   } else {
@@ -290,7 +306,12 @@ function renderFeeding(h: PdfHelpers, data: ReportData) {
 
     const renderSuppList = (names: string[]) => {
       names.forEach((name) => {
-        const supp = supplements.find((s: any) => s.name.toLowerCase() === name.toLowerCase());
+        // A supplement can have several courses (each restart adds one); report the active
+        // one, else the most recently started.
+        const courses: SupplementRow[] = supplements
+          .filter((s: SupplementRow) => s.name.toLowerCase() === name.toLowerCase())
+          .sort((a: SupplementRow, b: SupplementRow) => (b.started_at ?? "").localeCompare(a.started_at ?? ""));
+        const supp = courses.find((s) => s.is_active) ?? courses[0];
         const active = supp?.is_active ? "Yes" : "No";
         const freq = supp?.frequency ?? "—";
         const form = supp?.form ?? "—";
@@ -309,6 +330,8 @@ function renderFeeding(h: PdfHelpers, data: ReportData) {
   }
   h.spacer();
 }
+
+type SupplementRow = { name: string; is_active: boolean; started_at: string | null; frequency: string | null; form: string | null };
 
 // ── Diapers ──
 function renderDiapers(h: PdfHelpers, data: ReportData) {
@@ -458,8 +481,8 @@ function renderIllness(h: PdfHelpers, data: ReportData) {
 
   if (illnesses.length) {
     illnesses.forEach((ill: any) => {
-      const end = ill.end_date ? format(new Date(ill.end_date), "MMM d") : "Ongoing";
-      h.bodyText(`${ill.illness_name}: ${format(new Date(ill.start_date), "MMM d")} — ${end}${ill.notes ? ` (${ill.notes})` : ""}`);
+      const end = ill.end_date ? format(parseISO(ill.end_date), "MMM d") : "Ongoing";
+      h.bodyText(`${ill.illness_name}: ${format(parseISO(ill.start_date), "MMM d")} — ${end}${ill.notes ? ` (${ill.notes})` : ""}`);
       const relatedMeds = medications.filter((m: any) => m.illness_log_id === ill.id);
       relatedMeds.forEach((m: any) => {
         h.bodyText(`Rx: ${m.medication_name}${m.dose ? `, ${m.dose}` : ""}${m.frequency ? `, ${m.frequency}` : ""}`, 6);
@@ -472,8 +495,8 @@ function renderIllness(h: PdfHelpers, data: ReportData) {
   if (standaloneMeds.length) {
     h.subheading("Other Medications");
     standaloneMeds.forEach((m: any) => {
-      const end = m.end_date ? format(new Date(m.end_date), "MMM d") : "Ongoing";
-      h.bodyText(`${m.medication_name}: ${format(new Date(m.start_date), "MMM d")} — ${end}${m.dose ? ` (${m.dose})` : ""}${m.frequency ? `, ${m.frequency}` : ""}`, 4);
+      const end = m.end_date ? format(parseISO(m.end_date), "MMM d") : "Ongoing";
+      h.bodyText(`${m.medication_name}: ${format(parseISO(m.start_date), "MMM d")} — ${end}${m.dose ? ` (${m.dose})` : ""}${m.frequency ? `, ${m.frequency}` : ""}`, 4);
     });
   }
   h.spacer();
@@ -507,27 +530,62 @@ function renderTemperature(h: PdfHelpers, data: ReportData) {
 // ── Allergens ──
 function renderAllergens(h: PdfHelpers, data: ReportData) {
   const allergens = data.allergens ?? [];
-  if (!allergens.length) return;
+  if (allergens.length) renderAllergenIntroductions(h, allergens);
+  renderFoodAvoidances(h, data.foodAvoidances ?? [], allergens.length === 0, !!data.foodAvoidancesError);
+}
 
+// Legal pre-review wording (2026-11-22).
+export const FOOD_AVOIDANCES_LOAD_FAILED =
+  "We couldn't load the foods you're leaving out. Try creating the report again.";
+
+const MAX_FOOD_AVOIDANCES = 40;
+const AVOID_REASON_LABEL: Record<ReportFoodAvoidance["reason"], string> = {
+  reaction: "Reaction noted by parent",
+  preference: "Not a fan yet",
+};
+
+// fetchReportData orders reactions first, then newest, so a cap keeps every
+// reaction ahead of preferences.
+function renderFoodAvoidances(h: PdfHelpers, rows: ReportFoodAvoidance[], ownHeading: boolean, loadFailed: boolean) {
+  if (!rows.length && !loadFailed) return;
+  if (ownHeading) h.heading("Foods you're leaving out");
+  else h.subheading("Foods you're leaving out");
+  if (loadFailed) {
+    h.bodyText(FOOD_AVOIDANCES_LOAD_FAILED, 4);
+    h.spacer();
+    return;
+  }
+  const shown = rows.slice(0, MAX_FOOD_AVOIDANCES);
+  if (rows.length > shown.length) h.bodyText(`Showing ${shown.length} of ${rows.length}.`, 4);
+  for (const row of shown) {
+    const added = format(parseISO(row.addedAt), "MMM d, yyyy");
+    const source = row.isCustom ? " (parent's description)" : "";
+    h.bodyText(`${row.food}${source}: ${AVOID_REASON_LABEL[row.reason]}, added ${added}${row.note ? ` — ${row.note}` : ""}`, 4);
+  }
+  h.spacer();
+}
+
+function renderAllergenIntroductions(h: PdfHelpers, allergens: ReportData["allergens"]) {
   h.heading("Allergen Introductions");
 
   const statusLabel = (s: string) => {
     const map: Record<string, string> = {
       not_started: "Not Started",
       in_progress: "In Progress",
-      completed: "Completed / Safe",
-      safe: "Completed / Safe",
+      // Legacy "safe" rows print the same as a parent's sign-off; the word never reaches the report.
+      completed: "Introduced",
+      safe: "Introduced",
       active: "In Progress",
       reaction_observed: "Reaction Noted",
     };
     return map[s] ?? s;
   };
 
-  const safe = allergens.filter((a: any) => ["completed", "safe"].includes(a.status));
+  const introduced = allergens.filter((a: any) => ["completed", "safe"].includes(a.status));
   const reacted = allergens.filter((a: any) => a.status === "reaction_observed");
   const inProgress = allergens.filter((a: any) => ["in_progress", "active"].includes(a.status));
 
-  h.bodyText(`Total: ${allergens.length}  |  Completed: ${safe.length}  |  Reactions: ${reacted.length}  |  In Progress: ${inProgress.length}`);
+  h.bodyText(`Total: ${allergens.length}  |  Introduced: ${introduced.length}  |  Reactions: ${reacted.length}  |  In Progress: ${inProgress.length}`);
   h.spacer(2);
 
   allergens.forEach((a: any) => {

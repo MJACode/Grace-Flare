@@ -2,6 +2,7 @@ import { startOfDay } from "date-fns";
 
 import {
   buildSleepTodo,
+  defaultSleepTypeAt,
   isNightClockMinutes,
   resolveNightStartMin,
   type SleepTodoLog,
@@ -649,5 +650,36 @@ describe("resolveNightStartMin", () => {
 
   it("falls back to 20:00 when both plan and bracket are null", () => {
     expect(resolveNightStartMin(null, "0-3mo")).toBe(20 * 60);
+  });
+});
+
+describe("defaultSleepTypeAt", () => {
+  const at = (h: number, m: number) => new Date(2026, 11, 11, h, m);
+  const plan = { bedtime_earliest: "19:30" };
+
+  it("follows the plan's 19:30 bedtime", () => {
+    expect(defaultSleepTypeAt(at(18, 15), plan, 7)).toBe("nap");
+    expect(defaultSleepTypeAt(at(19, 15), plan, 7)).toBe("nap");
+    expect(defaultSleepTypeAt(at(19, 30), plan, 7)).toBe("night");
+    expect(defaultSleepTypeAt(at(20, 0), plan, 7)).toBe("night");
+  });
+
+  it("falls back to the age bracket without a plan", () => {
+    // 6-9mo bracket bedtime is 19:00.
+    expect(defaultSleepTypeAt(at(18, 59), null, 7)).toBe("nap");
+    expect(defaultSleepTypeAt(at(19, 0), null, 7)).toBe("night");
+    // 0-3mo has no bracket bedtime, so the 20:00 fallback applies.
+    expect(defaultSleepTypeAt(at(19, 30), null, 1)).toBe("nap");
+    expect(defaultSleepTypeAt(at(20, 0), null, 1)).toBe("night");
+  });
+
+  it("lets the family's night start beat the plan", () => {
+    expect(defaultSleepTypeAt(at(18, 45), plan, 7, 18 * 60 + 30)).toBe("night");
+  });
+
+  it("treats the small hours as night and the morning as a nap", () => {
+    expect(defaultSleepTypeAt(at(3, 0), plan, 7)).toBe("night");
+    expect(defaultSleepTypeAt(at(5, 59), plan, 7)).toBe("night");
+    expect(defaultSleepTypeAt(at(6, 0), plan, 7)).toBe("nap");
   });
 });

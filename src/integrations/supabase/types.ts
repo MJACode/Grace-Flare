@@ -542,20 +542,32 @@ export type Database = {
         Row: {
           account_key: string
           child_id: string
+          contribution_url: string | null
+          gift_code: string | null
           marked_by: string
           opened_at: string
+          plan_name: string | null
+          status: string
         }
         Insert: {
           account_key: string
           child_id: string
+          contribution_url?: string | null
+          gift_code?: string | null
           marked_by?: string
           opened_at?: string
+          plan_name?: string | null
+          status?: string
         }
         Update: {
           account_key?: string
           child_id?: string
+          contribution_url?: string | null
+          gift_code?: string | null
           marked_by?: string
           opened_at?: string
+          plan_name?: string | null
+          status?: string
         }
         Relationships: [
           {
@@ -662,6 +674,7 @@ export type Database = {
       child_finance_finder: {
         Row: {
           child_id: string
+          control_ok: boolean | null
           family_contributes: boolean
           goal: string
           updated_at: string
@@ -669,6 +682,7 @@ export type Database = {
         }
         Insert: {
           child_id: string
+          control_ok?: boolean | null
           family_contributes: boolean
           goal: string
           updated_at?: string
@@ -676,6 +690,7 @@ export type Database = {
         }
         Update: {
           child_id?: string
+          control_ok?: boolean | null
           family_contributes?: boolean
           goal?: string
           updated_at?: string
@@ -687,6 +702,63 @@ export type Database = {
             columns: ["child_id"]
             isOneToOne: true
             referencedRelation: "children"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      child_food_avoidances: {
+        Row: {
+          child_id: string
+          created_at: string
+          created_by: string | null
+          custom_food: string | null
+          food_slug: string | null
+          id: string
+          note: string | null
+          reason: string
+          retry_dismissed_at: string | null
+          source_feeding_log_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          child_id: string
+          created_at?: string
+          created_by?: string | null
+          custom_food?: string | null
+          food_slug?: string | null
+          id?: string
+          note?: string | null
+          reason: string
+          retry_dismissed_at?: string | null
+          source_feeding_log_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          child_id?: string
+          created_at?: string
+          created_by?: string | null
+          custom_food?: string | null
+          food_slug?: string | null
+          id?: string
+          note?: string | null
+          reason?: string
+          retry_dismissed_at?: string | null
+          source_feeding_log_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "child_food_avoidances_child_id_fkey"
+            columns: ["child_id"]
+            isOneToOne: false
+            referencedRelation: "children"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "child_food_avoidances_source_feeding_log_id_fkey"
+            columns: ["source_feeding_log_id"]
+            isOneToOne: false
+            referencedRelation: "feeding_logs"
             referencedColumns: ["id"]
           },
         ]
@@ -948,6 +1020,7 @@ export type Database = {
           parent_id: string
           photo_url: string | null
           retroactive_setup_completed_at: string | null
+          solids_method: string | null
           temperament: string | null
           updated_at: string
         }
@@ -970,6 +1043,7 @@ export type Database = {
           parent_id: string
           photo_url?: string | null
           retroactive_setup_completed_at?: string | null
+          solids_method?: string | null
           temperament?: string | null
           updated_at?: string
         }
@@ -992,6 +1066,7 @@ export type Database = {
           parent_id?: string
           photo_url?: string | null
           retroactive_setup_completed_at?: string | null
+          solids_method?: string | null
           temperament?: string | null
           updated_at?: string
         }
@@ -1430,18 +1505,21 @@ export type Database = {
           created_at: string
           id: string
           message: string
+          screenshot_path: string | null
           user_id: string
         }
         Insert: {
           created_at?: string
           id?: string
           message: string
+          screenshot_path?: string | null
           user_id: string
         }
         Update: {
           created_at?: string
           id?: string
           message?: string
+          screenshot_path?: string | null
           user_id?: string
         }
         Relationships: []
@@ -1462,6 +1540,7 @@ export type Database = {
           feeding_type: string
           food_category: string | null
           food_description: string | null
+          food_slug: string | null
           id: string
           logged_at: string
           notes: string | null
@@ -1487,6 +1566,7 @@ export type Database = {
           feeding_type: string
           food_category?: string | null
           food_description?: string | null
+          food_slug?: string | null
           id?: string
           logged_at?: string
           notes?: string | null
@@ -1512,6 +1592,7 @@ export type Database = {
           feeding_type?: string
           food_category?: string | null
           food_description?: string | null
+          food_slug?: string | null
           id?: string
           logged_at?: string
           notes?: string | null
@@ -1667,6 +1748,203 @@ export type Database = {
           why_it_matters?: string | null
         }
         Relationships: []
+      }
+      gift_events: {
+        Row: {
+          account_key: string | null
+          child_id: string
+          closed_at: string | null
+          closes_on: string | null
+          created_at: string
+          event_date: string | null
+          goal_cents: number | null
+          id: string
+          name: string
+          occasion: string
+          parent_id: string
+          show_progress: boolean
+          updated_at: string
+        }
+        Insert: {
+          account_key?: string | null
+          child_id: string
+          closed_at?: string | null
+          closes_on?: string | null
+          created_at?: string
+          event_date?: string | null
+          goal_cents?: number | null
+          id?: string
+          name: string
+          occasion: string
+          parent_id?: string
+          show_progress?: boolean
+          updated_at?: string
+        }
+        Update: {
+          account_key?: string | null
+          child_id?: string
+          closed_at?: string | null
+          closes_on?: string | null
+          created_at?: string
+          event_date?: string | null
+          goal_cents?: number | null
+          id?: string
+          name?: string
+          occasion?: string
+          parent_id?: string
+          show_progress?: boolean
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "gift_events_child_id_fkey"
+            columns: ["child_id"]
+            isOneToOne: false
+            referencedRelation: "children"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      gift_pages: {
+        Row: {
+          child_id: string
+          created_at: string
+          display_name: string
+          id: string
+          is_active: boolean
+          note: string | null
+          parent_id: string
+          rotated_at: string | null
+          token: string
+          updated_at: string
+          ways_to_give: Json
+        }
+        Insert: {
+          child_id: string
+          created_at?: string
+          display_name: string
+          id?: string
+          is_active?: boolean
+          note?: string | null
+          parent_id: string
+          rotated_at?: string | null
+          token: string
+          updated_at?: string
+          ways_to_give: Json
+        }
+        Update: {
+          child_id?: string
+          created_at?: string
+          display_name?: string
+          id?: string
+          is_active?: boolean
+          note?: string | null
+          parent_id?: string
+          rotated_at?: string | null
+          token?: string
+          updated_at?: string
+          ways_to_give?: Json
+        }
+        Relationships: [
+          {
+            foreignKeyName: "gift_pages_child_id_fkey"
+            columns: ["child_id"]
+            isOneToOne: true
+            referencedRelation: "children"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      gifts: {
+        Row: {
+          amount_cents: number | null
+          child_id: string
+          created_at: string
+          event_id: string | null
+          gift_page_id: string | null
+          giver_email: string | null
+          giver_name: string
+          id: string
+          message: string | null
+          moved: boolean
+          occasion: string | null
+          parent_id: string
+          received: boolean
+          source: string
+          submitter_hash: string | null
+          thanked: boolean
+          updated_at: string
+          video_path: string | null
+          video_status: string
+          viewed_at: string | null
+        }
+        Insert: {
+          amount_cents?: number | null
+          child_id: string
+          created_at?: string
+          event_id?: string | null
+          gift_page_id?: string | null
+          giver_email?: string | null
+          giver_name: string
+          id?: string
+          message?: string | null
+          moved?: boolean
+          occasion?: string | null
+          parent_id: string
+          received?: boolean
+          source: string
+          submitter_hash?: string | null
+          thanked?: boolean
+          updated_at?: string
+          video_path?: string | null
+          video_status?: string
+          viewed_at?: string | null
+        }
+        Update: {
+          amount_cents?: number | null
+          child_id?: string
+          created_at?: string
+          event_id?: string | null
+          gift_page_id?: string | null
+          giver_email?: string | null
+          giver_name?: string
+          id?: string
+          message?: string | null
+          moved?: boolean
+          occasion?: string | null
+          parent_id?: string
+          received?: boolean
+          source?: string
+          submitter_hash?: string | null
+          thanked?: boolean
+          updated_at?: string
+          video_path?: string | null
+          video_status?: string
+          viewed_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "gifts_child_id_fkey"
+            columns: ["child_id"]
+            isOneToOne: false
+            referencedRelation: "children"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "gifts_event_same_child_fkey"
+            columns: ["event_id", "child_id"]
+            isOneToOne: false
+            referencedRelation: "gift_events"
+            referencedColumns: ["id", "child_id"]
+          },
+          {
+            foreignKeyName: "gifts_gift_page_id_fkey"
+            columns: ["gift_page_id"]
+            isOneToOne: false
+            referencedRelation: "gift_pages"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       health_insurance: {
         Row: {
@@ -1854,9 +2132,12 @@ export type Database = {
           client_name: string | null
           created_at: string
           expires_at: string
+          grant_id: string | null
           id: string
           last_used_at: string | null
+          prev_refresh_hash: string | null
           refresh_hash: string | null
+          refresh_rotated_at: string | null
           resource: string
           revoked_at: string | null
           scope: string | null
@@ -1868,9 +2149,12 @@ export type Database = {
           client_name?: string | null
           created_at?: string
           expires_at: string
+          grant_id?: string | null
           id?: string
           last_used_at?: string | null
+          prev_refresh_hash?: string | null
           refresh_hash?: string | null
+          refresh_rotated_at?: string | null
           resource: string
           revoked_at?: string | null
           scope?: string | null
@@ -1882,16 +2166,27 @@ export type Database = {
           client_name?: string | null
           created_at?: string
           expires_at?: string
+          grant_id?: string | null
           id?: string
           last_used_at?: string | null
+          prev_refresh_hash?: string | null
           refresh_hash?: string | null
+          refresh_rotated_at?: string | null
           resource?: string
           revoked_at?: string | null
           scope?: string | null
           token_hash?: string
           user_id?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "mcp_access_tokens_grant_id_fkey"
+            columns: ["grant_id"]
+            isOneToOne: false
+            referencedRelation: "mcp_authorization_grants"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       mcp_authorization_grants: {
         Row: {
@@ -1964,6 +2259,44 @@ export type Database = {
           token_endpoint_auth_method?: string
         }
         Relationships: []
+      }
+      meal_plans: {
+        Row: {
+          child_id: string
+          created_at: string
+          id: string
+          parent_id: string
+          plan: Json
+          updated_at: string
+          week_start: string
+        }
+        Insert: {
+          child_id: string
+          created_at?: string
+          id?: string
+          parent_id: string
+          plan: Json
+          updated_at?: string
+          week_start: string
+        }
+        Update: {
+          child_id?: string
+          created_at?: string
+          id?: string
+          parent_id?: string
+          plan?: Json
+          updated_at?: string
+          week_start?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "meal_plans_child_id_fkey"
+            columns: ["child_id"]
+            isOneToOne: true
+            referencedRelation: "children"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       medication_logs: {
         Row: {
@@ -2098,6 +2431,8 @@ export type Database = {
       }
       notifications: {
         Row: {
+          caregiver_note_id: string | null
+          gift_id: string | null
           child_id: string | null
           created_at: string
           id: string
@@ -2107,6 +2442,8 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          caregiver_note_id?: string | null
+          gift_id?: string | null
           child_id?: string | null
           created_at?: string
           id?: string
@@ -2116,6 +2453,8 @@ export type Database = {
           user_id: string
         }
         Update: {
+          caregiver_note_id?: string | null
+          gift_id?: string | null
           child_id?: string | null
           created_at?: string
           id?: string
@@ -2125,6 +2464,20 @@ export type Database = {
           user_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "notifications_gift_id_fkey"
+            columns: ["gift_id"]
+            isOneToOne: false
+            referencedRelation: "gifts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "notifications_caregiver_note_id_fkey"
+            columns: ["caregiver_note_id"]
+            isOneToOne: false
+            referencedRelation: "caregiver_notes"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "notifications_child_id_fkey"
             columns: ["child_id"]
@@ -2194,6 +2547,7 @@ export type Database = {
       }
       partner_access: {
         Row: {
+          caregiver_coach: boolean
           consent_acknowledged_at: string | null
           created_at: string
           id: string
@@ -2206,6 +2560,7 @@ export type Database = {
           status: string
         }
         Insert: {
+          caregiver_coach?: boolean
           consent_acknowledged_at?: string | null
           created_at?: string
           id?: string
@@ -2218,6 +2573,7 @@ export type Database = {
           status?: string
         }
         Update: {
+          caregiver_coach?: boolean
           consent_acknowledged_at?: string | null
           created_at?: string
           id?: string
@@ -2234,6 +2590,7 @@ export type Database = {
       partner_invitations: {
         Row: {
           accepted_by: string | null
+          caregiver_coach: boolean
           created_at: string
           expires_at: string
           id: string
@@ -2246,6 +2603,7 @@ export type Database = {
         }
         Insert: {
           accepted_by?: string | null
+          caregiver_coach?: boolean
           created_at?: string
           expires_at?: string
           id?: string
@@ -2258,6 +2616,7 @@ export type Database = {
         }
         Update: {
           accepted_by?: string | null
+          caregiver_coach?: boolean
           created_at?: string
           expires_at?: string
           id?: string
@@ -2432,6 +2791,7 @@ export type Database = {
           coppa_attestation_signed_at: string | null
           coppa_attestation_signed_name: string | null
           coppa_direct_notice_acknowledged_at: string | null
+          coppa_direct_notice_version: string | null
           created_at: string
           data_consent_given_at: string | null
           data_consent_version: string | null
@@ -2446,6 +2806,7 @@ export type Database = {
           updated_at: string
           vpc_completed_at: string | null
           vpc_first_confirmation_at: string | null
+          vpc_first_confirmation_source: string | null
           vpc_method: string | null
           vpc_second_confirmation_at: string | null
           vpc_second_token: string | null
@@ -2457,6 +2818,7 @@ export type Database = {
           coppa_attestation_signed_at?: string | null
           coppa_attestation_signed_name?: string | null
           coppa_direct_notice_acknowledged_at?: string | null
+          coppa_direct_notice_version?: string | null
           created_at?: string
           data_consent_given_at?: string | null
           data_consent_version?: string | null
@@ -2471,6 +2833,7 @@ export type Database = {
           updated_at?: string
           vpc_completed_at?: string | null
           vpc_first_confirmation_at?: string | null
+          vpc_first_confirmation_source?: string | null
           vpc_method?: string | null
           vpc_second_confirmation_at?: string | null
           vpc_second_token?: string | null
@@ -2482,6 +2845,7 @@ export type Database = {
           coppa_attestation_signed_at?: string | null
           coppa_attestation_signed_name?: string | null
           coppa_direct_notice_acknowledged_at?: string | null
+          coppa_direct_notice_version?: string | null
           created_at?: string
           data_consent_given_at?: string | null
           data_consent_version?: string | null
@@ -2496,6 +2860,7 @@ export type Database = {
           updated_at?: string
           vpc_completed_at?: string | null
           vpc_first_confirmation_at?: string | null
+          vpc_first_confirmation_source?: string | null
           vpc_method?: string | null
           vpc_second_confirmation_at?: string | null
           vpc_second_token?: string | null
@@ -3398,7 +3763,7 @@ export type Database = {
     Functions: {
       _purge_user_data: { Args: { _uid: string }; Returns: undefined }
       accept_partner_invitation: {
-        Args: { _invite_code: string }
+        Args: { _consent: boolean; _invite_code: string }
         Returns: undefined
       }
       can_access_child: {
@@ -3420,25 +3785,14 @@ export type Database = {
       delete_user_account: { Args: never; Returns: undefined }
       get_allergens: { Args: { _child_id: string }; Returns: Json }
       get_child_profile: { Args: { _child_id: string }; Returns: Json }
+      get_family_display_names: {
+        Args: { _ids: string[] }
+        Returns: { display_name: string | null; id: string; role: string }[]
+      }
+      get_food_avoidances: { Args: { _child_id: string }; Returns: Json }
       get_growth: {
         Args: { _child_id: string }
-        Returns: {
-          child_id: string
-          created_at: string
-          head_circumference_cm: number | null
-          id: string
-          is_pediatrician_visit: boolean
-          length_cm: number | null
-          logged_at: string
-          notes: string | null
-          weight_oz: number | null
-        }[]
-        SetofOptions: {
-          from: "*"
-          to: "weight_logs"
-          isOneToOne: false
-          isSetofReturn: true
-        }
+        Returns: Json
       }
       get_illnesses: {
         Args: { _active_only?: boolean; _child_id: string }
@@ -3450,84 +3804,15 @@ export type Database = {
       }
       get_recent_diapers: {
         Args: { _child_id: string; _hours?: number }
-        Returns: {
-          child_id: string
-          color: string | null
-          consistency: string | null
-          created_at: string
-          diaper_type: string
-          flag_for_attention: boolean | null
-          id: string
-          logged_at: string
-          notes: string | null
-          parent_id: string
-          source: string
-        }[]
-        SetofOptions: {
-          from: "*"
-          to: "diaper_logs"
-          isOneToOne: false
-          isSetofReturn: true
-        }
+        Returns: Json
       }
       get_recent_feeds: {
         Args: { _child_id: string; _hours?: number }
-        Returns: {
-          active_side: string | null
-          amount_oz: number | null
-          amount_oz_left: number | null
-          amount_oz_right: number | null
-          child_id: string
-          created_at: string
-          duration_minutes: number | null
-          duration_minutes_left: number | null
-          duration_minutes_right: number | null
-          duration_seconds_left: number | null
-          duration_seconds_right: number | null
-          feeding_type: string
-          food_category: string | null
-          food_description: string | null
-          id: string
-          logged_at: string
-          notes: string | null
-          parent_id: string
-          reaction_description: string | null
-          reaction_noted: boolean | null
-          side: string | null
-          side_started_at: string | null
-          source: string
-        }[]
-        SetofOptions: {
-          from: "*"
-          to: "feeding_logs"
-          isOneToOne: false
-          isSetofReturn: true
-        }
+        Returns: Json
       }
       get_recent_sleep: {
         Args: { _child_id: string; _hours?: number }
-        Returns: {
-          child_id: string
-          created_at: string
-          duration_minutes: number | null
-          ended_at: string | null
-          id: string
-          notes: string | null
-          parent_id: string
-          paused_accumulated_seconds: number
-          paused_at: string | null
-          quality: string | null
-          sleep_type: string
-          source: string
-          started_at: string
-          updated_at: string
-        }[]
-        SetofOptions: {
-          from: "*"
-          to: "sleep_logs"
-          isOneToOne: false
-          isSetofReturn: true
-        }
+        Returns: Json
       }
       get_summary: {
         Args: { _child_id: string; _days?: number }
@@ -3535,59 +3820,13 @@ export type Database = {
       }
       get_vaccinations: {
         Args: { _child_id: string; _upcoming_only?: boolean }
-        Returns: {
-          child_id: string
-          created_at: string
-          date_administered: string | null
-          declined: boolean
-          id: string
-          lot_number: string | null
-          next_due_date: string | null
-          parent_id: string
-          provider_name: string | null
-          updated_at: string
-          vaccine_name: string
-        }[]
-        SetofOptions: {
-          from: "*"
-          to: "vaccinations"
-          isOneToOne: false
-          isSetofReturn: true
-        }
+        Returns: Json
       }
       has_partner_access: {
         Args: { _owner_id: string; _user_id: string }
         Returns: boolean
       }
-      list_accessible_children: {
-        Args: never
-        Returns: {
-          archived_at: string | null
-          birth_weight_oz: number | null
-          created_at: string
-          date_of_birth: string
-          discharge_weight_oz: number | null
-          due_date: string | null
-          gender: string | null
-          id: string
-          interests: string[]
-          is_expected: boolean
-          is_premature: boolean | null
-          name: string
-          next_appointment: string | null
-          parent_id: string
-          photo_url: string | null
-          retroactive_setup_completed_at: string | null
-          temperament: string | null
-          updated_at: string
-        }[]
-        SetofOptions: {
-          from: "*"
-          to: "children"
-          isOneToOne: false
-          isSetofReturn: true
-        }
-      }
+      list_accessible_children: { Args: never; Returns: Json }
       list_my_mcp_connections: {
         Args: never
         Returns: {
@@ -3603,10 +3842,56 @@ export type Database = {
         Args: { _invite_code: string }
         Returns: Json
       }
+      mcp_can_connect: { Args: never; Returns: boolean }
+      mcp_can_read_child: { Args: { _child_id: string }; Returns: boolean }
       owner_has_plus: { Args: { _owner_id: string }; Returns: boolean }
       partner_can_write: { Args: { _owner_id: string }; Returns: boolean }
       partner_seat_limit: { Args: { _owner_id: string }; Returns: number }
       partner_seats_used: { Args: { _owner_id: string }; Returns: number }
+      rotate_gift_page_token: {
+        Args: { p_child_id: string }
+        Returns: {
+          child_id: string
+          created_at: string
+          display_name: string
+          id: string
+          is_active: boolean
+          note: string | null
+          parent_id: string
+          rotated_at: string | null
+          token: string
+          updated_at: string
+          ways_to_give: Json
+        }
+        SetofOptions: {
+          from: "*"
+          to: "gift_pages"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      set_gift_page_active: {
+        Args: { p_active: boolean; p_child_id: string }
+        Returns: {
+          child_id: string
+          created_at: string
+          display_name: string
+          id: string
+          is_active: boolean
+          note: string | null
+          parent_id: string
+          rotated_at: string | null
+          token: string
+          updated_at: string
+          ways_to_give: Json
+        }
+        SetofOptions: {
+          from: "*"
+          to: "gift_pages"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       set_partner_access_paused: {
         Args: { _partner_id: string; _paused: boolean }
         Returns: undefined
@@ -3619,7 +3904,12 @@ export type Database = {
         Args: { _target_uid: string }
         Returns: undefined
       }
+      record_signup_consent: { Args: { p_version: string }; Returns: boolean }
       revoke_my_mcp_connection: { Args: { _id: string }; Returns: boolean }
+      sign_coppa_direct_notice: {
+        Args: { p_notice_version: string; p_signed_name: string }
+        Returns: Json
+      }
       set_sleep_todo_item_time: {
         Args: {
           p_child_id: string
@@ -3681,6 +3971,28 @@ export type Database = {
         SetofOptions: {
           from: "*"
           to: "sleep_day_todos"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      upsert_gift_page: {
+        Args: { p_child_id: string; p_display_name: string; p_note: string; p_ways_to_give: Json }
+        Returns: {
+          child_id: string
+          created_at: string
+          display_name: string
+          id: string
+          is_active: boolean
+          note: string | null
+          parent_id: string
+          rotated_at: string | null
+          token: string
+          updated_at: string
+          ways_to_give: Json
+        }
+        SetofOptions: {
+          from: "*"
+          to: "gift_pages"
           isOneToOne: true
           isSetofReturn: false
         }

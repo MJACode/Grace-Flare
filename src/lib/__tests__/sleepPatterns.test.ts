@@ -22,7 +22,8 @@ import {
   wakeWindowSamples,
   type SleepLogRow,
 } from "@/lib/sleepPatterns";
-import { predictNextNap } from "@/lib/sleepCoach";
+import { napBlockedBySleepInProgress, predictNextNap } from "@/lib/sleepCoach";
+import { ageWakeWindow, blendWakeWindow, firstWindowMin, loggedDayCount } from "@/lib/wakeWindow";
 import { detectTriageReasons } from "@/lib/sleepTriage";
 import type { TrackingSchedule } from "@/lib/trackingDay";
 
@@ -227,10 +228,12 @@ describe("wakeWindowSamples", () => {
 
   it("is the same calculation predictNextNap uses", () => {
     const prediction = predictNextNap({ ageMonths: 6, sleeps: logs, now: at(2026, 9, 3, 8, 0) });
-    // Last wake 06:00 on the 3rd; the two morning windows (120, 150) median to
-    // 150, so the coach centres on 08:30 with a +/- 15 minute band.
-    expect(prediction?.windowStart).toEqual(at(2026, 9, 3, 8, 15));
-    expect(prediction?.windowEnd).toEqual(at(2026, 9, 3, 8, 45));
+    // Last wake 06:00 on the 3rd, from a night: the first window of the day.
+    // Two logged days is under the engine's 7-day floor, so it is the 6-month
+    // typical (135) plus the FR-004 first offset (-20) = 115: centre 07:55,
+    // +/- 15 minutes.
+    expect(prediction?.windowStart).toEqual(at(2026, 9, 3, 7, 40));
+    expect(prediction?.windowEnd).toEqual(at(2026, 9, 3, 8, 10));
   });
 });
 
@@ -264,14 +267,17 @@ describe("predictNextNap reads the shared wake-window engine", () => {
     expected: { start: Date; end: Date; confidence: string } | null;
   }[] = [
     {
-      name: "medians the same-daypart windows when it has them",
+      name: "after a night wake, reads the first-window reference",
       sleeps: morningLogs,
       now: at(2026, 9, 3, 8, 0),
       lastWake: at(2026, 9, 3, 6, 0),
+      // A wake from a night reads the first-window reference: under 7 logged
+      // days that is the age typical plus the first offset (135 - 20 = 115
+      // at 6 mo), and the confidence is low, whatever the daypart count.
       expected: {
-        start: at(2026, 9, 3, 8, 15),
-        end: at(2026, 9, 3, 8, 45),
-        confidence: "medium",
+        start: at(2026, 9, 3, 7, 40),
+        end: at(2026, 9, 3, 8, 10),
+        confidence: "low",
       },
     },
     {
@@ -279,15 +285,17 @@ describe("predictNextNap reads the shared wake-window engine", () => {
       sleeps: eveningLogs,
       now: at(2026, 9, 2, 17, 30),
       lastWake: at(2026, 9, 2, 17, 0),
-      expected: { start: at(2026, 9, 2, 19, 45), end: at(2026, 9, 2, 20, 15), confidence: "low" },
+      expected: { start: at(2026, 9, 2, 19, 0), end: at(2026, 9, 2, 19, 30), confidence: "low" },
     },
     {
       name: "uses age-typical timing when nothing has finished yet",
-      sleeps: [sleep(at(2026, 9, 3, 7, 30), null)],
+      // A manual row can have a null end without a timer running. An open
+      // timer is a different case — it suppresses the nap entirely.
+      sleeps: [sleep(at(2026, 9, 3, 7, 30), null, "nap", { source: "manual" })],
       now: at(2026, 9, 3, 8, 0),
       lastWake: null,
-      // 6-9mo plan low end (120 min) from now, window opening 30 min early.
-      expected: { start: at(2026, 9, 3, 9, 30), end: at(2026, 9, 3, 10, 0), confidence: "low" },
+      // The engine's 6-month typical (135 min) from now, window opening 30 min early.
+      expected: { start: at(2026, 9, 3, 9, 45), end: at(2026, 9, 3, 10, 15), confidence: "low" },
     },
     {
       name: "suggests nothing when the window would open at night",
@@ -315,21 +323,109 @@ describe("predictNextNap reads the shared wake-window engine", () => {
       expect(prediction?.confidence).toBe(testCase.expected.confidence);
 
       if (!testCase.lastWake) return;
-      // The offset the coach applies is a median of `wakeWindowSamples` output,
-      // not a second engine: reproduce it from that function alone.
+      // The offset the coach applies is the wake-window engine's blend of a
+      // `wakeWindowSamples` median, not a second engine: reproduce it from
+      // those two functions alone.
       const windows = wakeWindowSamples(testCase.sleeps);
       const part = daypart(testCase.lastWake.getHours());
       const sameDaypart = windows
         .filter((w) => daypart(w.wokeAt.getHours()) === part)
         .map((w) => w.minutes);
+      const lastSleep = [...testCase.sleeps]
+        .filter((l) => l.ended_at)
+        .sort((x, y) => y.ended_at!.localeCompare(x.ended_at!))[0];
+      const engine = {
+        range: ageWakeWindow(6),
+        windowCount: windows.length,
+        loggedDays: loggedDayCount(testCase.sleeps),
+      };
+      // A wake from a night is the first window of the day, which has its own
+      // reference; later wakes blend the daypart median.
       const offset =
-        medianOf(sameDaypart) ?? medianOf(windows.map((w) => w.minutes)) ?? 180;
+        lastSleep.sleep_type === "night"
+          ? firstWindowMin({ ageMonths: 6, range: engine.range, windows, loggedDays: engine.loggedDays }).firstMin
+          : blendWakeWindow(medianOf(sameDaypart) ?? medianOf(windows.map((w) => w.minutes)), engine);
       const center = new Date(testCase.lastWake.getTime() + offset * 60_000);
 
       expect(prediction?.windowStart).toEqual(new Date(center.getTime() - 15 * 60_000));
       expect(prediction?.windowEnd).toEqual(new Date(center.getTime() + 15 * 60_000));
     });
   }
+});
+
+describe("predictNextNap while a sleep timer is running", () => {
+  // Seven logged days, and three evening wakes that are each followed by
+  // another nap the same evening (so they count as evening samples). The last
+  // wake is itself an evening nap with nothing after it — the shape behind
+  // "Based on a few evening naps" while the next window is already open.
+  const history: SleepLogRow[] = [];
+  for (let day = 1; day <= 7; day++) {
+    history.push(sleep(at(2026, 9, day, 9, 0), at(2026, 9, day, 10, 0)));
+  }
+  for (const day of [4, 5, 6]) {
+    history.push(
+      sleep(at(2026, 9, day, 16, 20), at(2026, 9, day, 17, 0)),
+      sleep(at(2026, 9, day, 19, 0), at(2026, 9, day, 19, 30)),
+    );
+  }
+  history.push(sleep(at(2026, 9, 7, 16, 50), at(2026, 9, 7, 17, 30)));
+  const now = at(2026, 9, 7, 19, 55);
+
+  it("quotes the evening window once the baby is awake", () => {
+    const pred = predictNextNap({ ageMonths: 5, sleeps: history, now });
+    expect(pred?.reason).toBe("Based on a few evening naps — improving with more data.");
+  });
+
+  it("returns nothing while the night timer is in progress", () => {
+    const asleep = [...history, sleep(at(2026, 9, 7, 19, 5), null, "night")];
+    expect(predictNextNap({ ageMonths: 5, sleeps: asleep, now })).toBeNull();
+  });
+
+  it("returns nothing while a nap timer is in progress", () => {
+    const asleep = [...history, sleep(at(2026, 9, 7, 19, 5), null, "nap")];
+    expect(predictNextNap({ ageMonths: 5, sleeps: asleep, now })).toBeNull();
+  });
+
+  it("returns nothing for a timer left running past 12 hours", () => {
+    // The banner still says "in progress". A nap prediction would contradict it.
+    const forgotten = [...history, sleep(at(2026, 9, 7, 6, 0), null, "nap")];
+    expect(predictNextNap({ ageMonths: 5, sleeps: forgotten, now })).toBeNull();
+  });
+
+  it("does not treat a voice or manual row with no end as a running timer", () => {
+    const voice = [
+      ...history,
+      sleep(at(2026, 9, 7, 19, 5), null, "night", { source: "voice" }),
+    ];
+    expect(predictNextNap({ ageMonths: 5, sleeps: voice, now })?.reason).toBe(
+      "Based on a few evening naps — improving with more data.",
+    );
+  });
+});
+
+describe("napBlockedBySleepInProgress", () => {
+  const open = sleep(at(2026, 9, 7, 19, 5), null, "night");
+  const done = sleep(at(2026, 9, 7, 17, 0), at(2026, 9, 7, 17, 35));
+
+  it("blocks when the banner timer is on, even if coach logs have not caught up", () => {
+    expect(napBlockedBySleepInProgress([done], true)).toBe(true);
+    expect(napBlockedBySleepInProgress(undefined, true)).toBe(true);
+  });
+
+  it("blocks when the logs still contain the open timer", () => {
+    expect(napBlockedBySleepInProgress([done, open], false)).toBe(true);
+  });
+
+  it("does not block for a finished day or a non-timer null end", () => {
+    expect(napBlockedBySleepInProgress([done], false)).toBe(false);
+    expect(
+      napBlockedBySleepInProgress(
+        [sleep(at(2026, 9, 7, 19, 5), null, "night", { source: "manual" })],
+        false,
+      ),
+    ).toBe(false);
+    expect(napBlockedBySleepInProgress(null, false)).toBe(false);
+  });
 });
 
 describe("nightlyBedtimes", () => {

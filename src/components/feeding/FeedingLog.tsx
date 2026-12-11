@@ -1,14 +1,6 @@
-import { useState, useMemo, useCallback, useEffect, useRef } from "react";
-
-export type SolidFeedDraft = {
-  foodDesc: string;
-  foodCategory: string;
-  reactionNoted: boolean;
-  reactionDescription: string;
-  notes: string;
-};
+import { forwardRef, useState, useMemo, useCallback, useEffect, useImperativeHandle, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { MobileDateTimePicker } from "@/components/MobileDateTimePicker";
+import { TimeRangeField } from "@/components/logging/TimeRangeField";
 import { getErrorMessage } from "@/lib/handleRlsError";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -21,12 +13,14 @@ import { badgeVariants } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { UtensilsCrossed, Plus, Pencil, ShieldAlert, AlertTriangle, Trash2 } from "lucide-react";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Switch } from "@/components/ui/switch";
+import { UtensilsCrossed, Plus, Pencil, AlertTriangle, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { format, subDays, startOfDay } from "date-fns";
 import { AddChildDialog } from "@/components/AddChildDialog";
 import { toast } from "@/hooks/use-toast";
+import { ToastAction } from "@/components/ui/toast";
 import { SevenDayChart } from "@/components/charts/SevenDayChart";
 import NursingTimer from "@/components/feeding/NursingTimer";
 import { FeedCoachCard } from "@/components/feeding/FeedCoachCard";
@@ -35,14 +29,60 @@ import { useDeleteWithUndo } from "@/hooks/useDeleteWithUndo";
 import { cancelSessionNotification } from "@/lib/sessionNotifications";
 import { useLoggedByNames } from "@/hooks/useLoggedByNames";
 import { LoggedByChip } from "@/components/LoggedByChip";
-import { invalidateAfterLogWrite } from "@/lib/logInvalidation";
+import { QUEUED_TOAST_DESCRIPTION, newLogId, type SubmitResult } from "@/lib/offlineLogs";
+import { useIsOnline, usePendingLogIds, useSubmitOfflineLog } from "@/hooks/useOfflineSync";
+import { PendingSyncBadge } from "@/components/PendingSyncBadge";
 import { GroupedLogList } from "@/components/logging/GroupedLogList";
 import { useLogHistory } from "@/hooks/useLogHistory";
 import { summarizeFeedingDay } from "@/lib/logDaySummary";
 import { deriveEnd, formatOverlapRange } from "@/lib/sessionAnchor";
 import type { Tables } from "@/integrations/supabase/types";
+import { useAllergens, useAllergenIntroductions } from "@/hooks/useAllergenData";
+import { useCurrentRoleQuery } from "@/hooks/useCurrentRole";
+import {
+  allergenEmoji, getAllergenStatus, nextExposureSlot,
+  FEED_ALLERGEN_CHIPS_LABEL, FEED_ALLERGEN_CHIPS_HELPER, FEED_ALLERGEN_CHIPS_REACTION_NOTE, FEED_ALLERGEN_CHIPS_OFFLINE_NOTE,
+  feedServingsLoggedText, feedServingsFailedText,
+} from "@/services/allergenService";
+import { insertAllergenExposure } from "@/services/allergenExposureWrite";
+import { usePreferences } from "@/hooks/usePreferences";
+import { CALL_911, REACTION_SAVED_TOAST, exposureLoggedToast, joinNames, spokenAllergenName, startIntroToast } from "@/services/allergenService";
+import { GuidanceBlock } from "@/components/feeding/GuidanceBlock";
+import { FoodSearchField } from "@/components/feeding/FoodSearchField";
+import { FoodAllergenSuggestion, ReactionFoodStep, type ReactionFood, type ReactionPlan } from "@/components/feeding/SolidsFoodAssist";
+import { writeSolidsAllergenPlan, type SolidsAllergenResult } from "@/services/solidsAllergenWrites";
+import { AVOID_NOTE_MAX, allergensInFood } from "@/lib/foodAvoidances";
+import { foodAvoidancesQueryKey, useFoodAvoidances, writeFoodAvoidance } from "@/hooks/useFoodAvoidances";
+import { mealPlanQueryKey } from "@/hooks/useMealPlan";
+import { FOOD_BY_SLUG, type CatalogFood } from "@/lib/foodCatalog";
+import { AVOID_OTHER_SAVED_NOTE, allergenTrackerFailedText, reactionFoodFailedText } from "@/lib/solidsAvoidCopy";
+import { unsavedReactionFoods, type ReactionFoodToSave } from "@/lib/unsavedReactionFoods";
+import { isMilkFeedType, orderFeedTypes, type MilkFeedType } from "@/lib/feedTypeOrder";
+import { lastBottleOz as findLastBottleOz } from "@/lib/feedPrefill";
 
 type FeedingLogRow = Tables<"feeding_logs">;
+
+export type FeedingLogMode = "milk" | "solids";
+
+/** Values for a new solids entry, e.g. from a meal-plan idea's "Log this". */
+export interface SolidsPrefill {
+  foodDesc: string;
+  /** fruit | vegetable | grain_cereal | protein | dairy | other; anything else leaves it blank. */
+  foodCategory?: string;
+  /** Allergen slugs to pre-tick. Only signed-off allergens render as chips. */
+  allergenSlugs?: string[];
+  /** The catalog food this entry is, when it is exactly one. */
+  foodSlug?: string;
+}
+
+export interface FeedingLogHandle {
+  /** Opens a fresh entry. In solids mode, `prefill` fills the solid form. */
+  open: (prefill?: SolidsPrefill) => void;
+}
+
+type FeedType = MilkFeedType | "solid";
+
+const SOLID_FOOD_CATEGORIES = ["fruit", "vegetable", "grain_cereal", "protein", "dairy", "other"] as const;
 
 const foodCategories = [
   { value: "fruit", label: "🍎 Fruit" },
@@ -53,21 +93,31 @@ const foodCategories = [
   { value: "other", label: "🍽️ Other" },
 ];
 
-function FeedingTrendsChart({ childId }: { childId: string }) {
-  const { data: trendLogs } = useQuery({
-    queryKey: ["feeding-trends-7d", childId],
-    queryFn: async () => {
+type WeekFeedRow = Pick<FeedingLogRow, "logged_at" | "feeding_type">;
+
+// One fetch feeds both the chart and the Log a Feed type order.
+function useFeedingWeek(childId: string | undefined, enabled: boolean) {
+  return useQuery({
+    // "typed": rows gained feeding_type; the persisted cache still holds the
+    // old shape under the bare key.
+    queryKey: ["feeding-trends-7d", childId, "typed"],
+    queryFn: async (): Promise<WeekFeedRow[]> => {
       const sevenAgo = subDays(startOfDay(new Date()), 6).toISOString();
       const { data, error } = await supabase
         .from("feeding_logs")
-        .select("logged_at")
-        .eq("child_id", childId)
+        .select("logged_at, feeding_type")
+        .eq("child_id", childId!)
         .gte("logged_at", sevenAgo)
         .order("logged_at");
       if (error) throw error;
-      return data;
+      return data ?? [];
     },
+    enabled: !!childId && enabled,
   });
+}
+
+function FeedingTrendsChart({ rows }: { rows: WeekFeedRow[] | undefined }) {
+  const trendLogs = useMemo(() => rows?.filter((r) => r.feeding_type !== "solid"), [rows]);
 
   const chartData = useMemo(() => {
     const days = Array.from({ length: 7 }, (_, i) => {
@@ -92,29 +142,32 @@ function FeedingTrendsChart({ childId }: { childId: string }) {
   );
 }
 
-const feedingTypes = [
-  { value: "breast", label: "🤱 Breast" },
-  { value: "bottle", label: "🍼 Bottle" },
-  { value: "pump", label: "🧴 Pump" },
-  { value: "solid", label: "🥣 Solid" },
-];
+const feedTypeLabels: Record<MilkFeedType, { button: string; name: string }> = {
+  breast: { button: "🤱 Breast", name: "Breast" },
+  bottle: { button: "🍼 Bottle", name: "Bottle" },
+  pump: { button: "🧴 Pump", name: "Pump" },
+};
 
 interface FeedingLogProps {
-  onNavigateToAllergens?: (draft?: SolidFeedDraft) => void;
-  pendingResume?: SolidFeedDraft | null;
-  onConsumeResume?: () => void;
+  /** "milk": breast / bottle / pump. "solids": the solid form only. */
+  mode?: FeedingLogMode;
 }
 
-export default function FeedingLog({ onNavigateToAllergens, pendingResume, onConsumeResume }: FeedingLogProps) {
+const FeedingLog = forwardRef<FeedingLogHandle, FeedingLogProps>(function FeedingLog({ mode = "milk" }, ref) {
+  const isSolids = mode === "solids";
+  const defaultFeedType: FeedType = isSolids ? "solid" : "breast";
   const { user } = useAuth();
   const { activeChild } = useChildren();
   const queryClient = useQueryClient();
+  const submitLog = useSubmitOfflineLog();
+  const pendingIds = usePendingLogIds();
+  const online = useIsOnline();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   // History reaches further back than the page query's 50 rows, so the delete
   // path can't look the row back up by id — hold onto the row itself.
   const [editingRow, setEditingRow] = useState<FeedingLogRow | null>(null);
-  const [feedType, setFeedType] = useState("breast");
+  const [feedType, setFeedType] = useState<FeedType>(defaultFeedType);
   const [side, setSide] = useState<string>("");
   const [durationMin, setDurationMin] = useState("");
   const [amountOz, setAmountOz] = useState("");
@@ -122,9 +175,26 @@ export default function FeedingLog({ onNavigateToAllergens, pendingResume, onCon
   const [amountOzRight, setAmountOzRight] = useState("");
   const [foodDesc, setFoodDesc] = useState("");
   const [foodCategory, setFoodCategory] = useState("");
+  // The catalog food picked from the Food Description suggestions; null for free text.
+  const [foodSlug, setFoodSlug] = useState<string | null>(null);
+  const [reactionFood, setReactionFood] = useState<ReactionFood>(null);
+  const [customReactionFood, setCustomReactionFood] = useState("");
+  // Allergen-tracker choices the parent confirmed in this entry. Nothing is
+  // written until Save, which logs them at the final "Started" time.
+  const [exposurePlan, setExposurePlan] = useState<string[]>([]);
+  const [reactionPlan, setReactionPlan] = useState<ReactionPlan | null>(null);
+  // Tracker writes that already landed for this entry, so a retried Save skips them.
+  const allergenWritesDone = useRef<Set<string>>(new Set());
+  // Once the parent answers "Which food?" themselves, a later Food Description
+  // pick no longer moves it.
+  const reactionFoodTouched = useRef(false);
+  // Serving chips the pick ticked (not the parent), so un-picking the food
+  // can untick them again.
+  const autoChipIds = useRef<string[]>([]);
   const [reactionNoted, setReactionNoted] = useState(false);
   const [reactionDescription, setReactionDescription] = useState("");
   const [notes, setNotes] = useState("");
+  const [allergenIds, setAllergenIds] = useState<string[]>([]);
   const [loggedAt, setLoggedAt] = useState<Date>(new Date());
 
   const handleTimerDuration = useCallback((minutes: number) => {
@@ -135,6 +205,8 @@ export default function FeedingLog({ onNavigateToAllergens, pendingResume, onCon
   // active feeding_logs row from the timer. Save then UPDATEs that row instead
   // of INSERTing a new one.
   const [activeRow, setActiveRow] = useState<ActiveFeedRow | null>(null);
+  // NursingTimer's face is on a running session (or one is starting), bound or not.
+  const [timerLive, setTimerLive] = useState(false);
   // What's bound right now, readable synchronously. The bottle effect and
   // NursingTimer can both push within one tick, so a state read would answer
   // for the previous render. bindActiveRow is the only writer of either.
@@ -167,36 +239,19 @@ export default function FeedingLog({ onNavigateToAllergens, pendingResume, onCon
   // different session is a different feed: it keeps its own start, and it stays
   // running rather than becoming the row Save overwrites, so the entry the
   // parent was typing is still inserted as its own feed.
-  const handleActiveRowChange = useCallback((row: ActiveFeedRow | null) => {
+  // Answers whether the row was taken, so the timer can stop showing one that
+  // wasn't instead of pushing its minutes and side into this entry.
+  const handleActiveRowChange = useCallback((row: ActiveFeedRow | null): boolean => {
     if (!row) {
       bindActiveRow(null);
-      return;
+      return true;
     }
     const authored = authoredStart.current;
-    if (authored && authored.forRowId !== row.id) return;
+    if (authored && authored.forRowId !== row.id) return false;
     bindActiveRow(row);
     if (!authored) setDerivedStart(new Date(row.logged_at));
+    return true;
   }, [bindActiveRow, setDerivedStart]);
-
-  // Resume the in-progress solid feed when the user comes back from the
-  // Allergen Tracker via the "← Back to your feed log" banner.
-  // Note: `dialogOpen` is intentionally NOT in the dep array. Reading it via
-  // closure is sufficient for the guard; including it would let the effect
-  // re-fire each time the dialog closes and re-open it (the regression
-  // captured in tasks/lessons-frontend.md).
-  useEffect(() => {
-    if (pendingResume && !dialogOpen) {
-      setFeedType("solid");
-      setFoodDesc(pendingResume.foodDesc);
-      setFoodCategory(pendingResume.foodCategory);
-      setReactionNoted(pendingResume.reactionNoted);
-      setReactionDescription(pendingResume.reactionDescription);
-      setNotes(pendingResume.notes);
-      setDialogOpen(true);
-      onConsumeResume?.();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingResume, onConsumeResume]);
 
   // When the user arrives on the Feeding page with an active timer running
   // (e.g. tapped the "Nursing in progress" banner), the live timer UI lives
@@ -207,15 +262,20 @@ export default function FeedingLog({ onNavigateToAllergens, pendingResume, onCon
   const { active: pageActiveFeed } = useActiveFeed(activeChild?.id);
   const autoOpenedFor = useRef<string | null>(null);
   useEffect(() => {
-    if (!pageActiveFeed) return;
+    // Live timers are milk feeds; the solids sheet never binds one.
+    if (isSolids || !pageActiveFeed || !isMilkFeedType(pageActiveFeed.feeding_type)) return;
     if (autoOpenedFor.current === pageActiveFeed.id) return;
     autoOpenedFor.current = pageActiveFeed.id;
+    // Already open: the parent is mid-entry, and the session's type and side
+    // aren't theirs. Binding (or declining) it is the timer's and bottle
+    // effect's call.
+    if (dialogOpen) return;
     setEditingId(null);
     setEditingRow(null);
     setFeedType(pageActiveFeed.feeding_type);
     setSide(pageActiveFeed.side ?? "");
     setDialogOpen(true);
-  }, [pageActiveFeed?.id, pageActiveFeed?.feeding_type, pageActiveFeed?.side]);
+  }, [isSolids, dialogOpen, pageActiveFeed?.id, pageActiveFeed?.feeding_type, pageActiveFeed?.side]);
 
   // Bottle no longer has an in-app timer (you just log the oz), but the Apple
   // Watch can still start a bottle timer — an active row with source='timer'
@@ -231,7 +291,13 @@ export default function FeedingLog({ onNavigateToAllergens, pendingResume, onCon
     if (editingId || feedType === "breast") return;
     const row = feedType === "bottle" && pageActiveFeed?.feeding_type === "bottle" ? pageActiveFeed : null;
     handleActiveRowChange(row);
-    if (!row && !authoredStart.current) setDerivedStart(new Date());
+    // A start the app chose came with the timer's minutes, and those aren't the
+    // parent's either: kept against a fresh start they'd put the end in the
+    // future (a 30-minute live nursing session becoming a bottle ending at now + 30).
+    if (!row && !authoredStart.current) {
+      setDerivedStart(new Date());
+      setDurationMin("");
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [feedType, editingId, pageActiveFeed?.id, pageActiveFeed?.feeding_type]);
 
@@ -250,21 +316,63 @@ export default function FeedingLog({ onNavigateToAllergens, pendingResume, onCon
     enabled: !!activeChild,
   });
 
+  const lastBottleOz = useMemo(() => findLastBottleOz(logs), [logs]);
+  // Functional so it sees an amount cleared by a reset queued in the same tick.
+  const prefillBottleAmount = () => {
+    if (lastBottleOz === null) return;
+    setAmountOz((prev) => (prev === "" ? String(lastBottleOz) : prev));
+  };
+
+  // The oz field is hidden off Bottle but still saved, so an untouched prefill
+  // would otherwise land on a breast feed.
+  const clearBottlePrefill = () => {
+    if (lastBottleOz === null) return;
+    setAmountOz((prev) => (prev === String(lastBottleOz) ? "" : prev));
+  };
+
   const history = useLogHistory<FeedingLogRow>({
     table: "feeding_logs",
     childId: activeChild?.id,
     dateColumn: "logged_at",
+    where: { column: "feeding_type", op: isSolids ? "eq" : "neq", value: "solid" },
   });
+
+  const { data: weekRows } = useFeedingWeek(activeChild?.id, !isSolids);
+  const { prefs, setPrefs } = usePreferences();
+  const feedOrder = useMemo(
+    () => orderFeedTypes(weekRows ?? [], prefs.pinnedFeedType),
+    [weekRows, prefs.pinnedFeedType],
+  );
+
+  // Each mode's history is fetched filtered, but the offline layer writes an
+  // insert into every feeding-logs cache for the child, so filter again here.
+  const shownLogs = useMemo(
+    () => history.logs.filter((l) => (l.feeding_type === "solid") === isSolids),
+    [history.logs, isSolids],
+  );
+
+  // Frozen while the dialog is open so toggling "Keep first" doesn't move the
+  // button under the parent's finger; the new order shows on the next open.
+  const [dialogFeedOrder, setDialogFeedOrder] = useState<MilkFeedType[] | null>(null);
+  if (dialogOpen && !dialogFeedOrder) setDialogFeedOrder(feedOrder);
+  if (!dialogOpen && dialogFeedOrder) setDialogFeedOrder(null);
+  const shownFeedOrder = dialogFeedOrder ?? feedOrder;
 
   const loggedByNames = useLoggedByNames([
     ...(logs?.map((l) => l.parent_id) ?? []),
-    ...history.logs.map((l) => l.parent_id),
+    ...shownLogs.map((l) => l.parent_id),
   ]);
 
   const resetForm = () => {
     setEditingId(null);
     setEditingRow(null);
-    setFeedType("breast"); setSide(""); setDurationMin(""); setAmountOz(""); setAmountOzLeft(""); setAmountOzRight(""); setFoodDesc(""); setFoodCategory(""); setReactionNoted(false); setReactionDescription(""); setNotes(""); setDerivedStart(new Date());
+    pendingAllergenSlugs.current = null;
+    setFoodSlug(null); setReactionFood(null); setCustomReactionFood("");
+    setExposurePlan([]); setReactionPlan(null);
+    allergenWritesDone.current = new Set();
+    reactionFoodTouched.current = false;
+    autoChipIds.current = [];
+    setFeedType(defaultFeedType); setSide(""); setDurationMin(""); setAmountOz(""); setAmountOzLeft(""); setAmountOzRight(""); setFoodDesc(""); setFoodCategory(""); setReactionNoted(false); setReactionDescription(""); setNotes(""); setAllergenIds([]); setDerivedStart(new Date());
   };
 
   // Every close goes through here. Radix only calls onOpenChange for closes it
@@ -295,10 +403,26 @@ export default function FeedingLog({ onNavigateToAllergens, pendingResume, onCon
     });
   };
 
+  // A bound live timer decides the type; otherwise the most-used (or pinned)
+  // type comes first and is pre-selected.
+  const openNew = () => {
+    // The last reset ran when the dialog closed, possibly hours ago. A bound
+    // session keeps its own start.
+    if (!authoredStart.current && !boundRowId.current) setDerivedStart(new Date());
+    if (!isSolids) {
+      const live = pageActiveFeed?.feeding_type;
+      const type = isMilkFeedType(live) ? live : feedOrder[0];
+      setFeedType(type);
+      if (type === "bottle" && !editingId) prefillBottleAmount();
+    }
+    setDialogOpen(true);
+  };
+
   const openEdit = (log: FeedingLogRow) => {
+    if ((log.feeding_type === "solid") !== isSolids) return;
     setEditingId(log.id);
     setEditingRow(log);
-    setFeedType(log.feeding_type);
+    setFeedType(log.feeding_type as FeedType);
     setSide(log.side || "");
     setDurationMin(log.duration_minutes ? String(log.duration_minutes) : "");
     setAmountOz(log.amount_oz ? String(log.amount_oz) : "");
@@ -306,6 +430,20 @@ export default function FeedingLog({ onNavigateToAllergens, pendingResume, onCon
     setAmountOzRight(log.amount_oz_right ? String(log.amount_oz_right) : "");
     setFoodDesc(log.food_description || "");
     setFoodCategory(log.food_category || "");
+    setFoodSlug(log.food_slug && FOOD_BY_SLUG.has(log.food_slug) ? log.food_slug : null);
+    // The reaction food can differ from the Food Description pick, so food_slug
+    // never stands in for it: offer the parent's own unsaved answer, or nothing.
+    const unsaved = unsavedReactionFoods.get(log.id);
+    if (unsaved && "foodSlug" in unsaved && FOOD_BY_SLUG.has(unsaved.foodSlug)) {
+      setReactionFood({ kind: "catalog", slug: unsaved.foodSlug });
+      reactionFoodTouched.current = true;
+    } else if (unsaved && "customFood" in unsaved) {
+      setReactionFood({ kind: "custom" });
+      setCustomReactionFood(unsaved.customFood);
+      reactionFoodTouched.current = true;
+    } else {
+      setReactionFood(null);
+    }
     setReactionNoted(log.reaction_noted || false);
     setReactionDescription(log.reaction_description || "");
     setNotes(log.notes || "");
@@ -317,6 +455,16 @@ export default function FeedingLog({ onNavigateToAllergens, pendingResume, onCon
     setDialogOpen(true);
   };
 
+  // The length a feed starting at loggedAt can have had by now. Both the
+  // displayed end and the saved duration read this, so neither can land in the
+  // future however Started, Ended and the timer were combined. A bound live
+  // session can't exceed it: its counters only ran between its start and now.
+  const effectiveDurationMin = (): number => {
+    const typed = Number(durationMin) || 0;
+    const elapsed = Math.max(0, Math.round((Date.now() - loggedAt.getTime()) / 60_000));
+    return Math.min(typed, elapsed);
+  };
+
   const getPayload = () => ({
     feeding_type: feedType,
     side: feedType === "breast"
@@ -324,7 +472,7 @@ export default function FeedingLog({ onNavigateToAllergens, pendingResume, onCon
       : feedType === "pump"
         ? (amountOzLeft && amountOzRight ? "both" : amountOzLeft ? "left" : amountOzRight ? "right" : null)
         : null,
-    duration_minutes: feedType === "pump" ? null : durationMin ? Number(durationMin) : null,
+    duration_minutes: feedType === "pump" ? null : effectiveDurationMin() || null,
     amount_oz: feedType === "pump"
       ? ((Number(amountOzLeft) || 0) + (Number(amountOzRight) || 0)) || null
       : amountOz ? Number(amountOz) : null,
@@ -332,63 +480,323 @@ export default function FeedingLog({ onNavigateToAllergens, pendingResume, onCon
     amount_oz_right: feedType === "pump" && amountOzRight ? Number(amountOzRight) : null,
     food_description: feedType === "solid" ? foodDesc || null : null,
     food_category: feedType === "solid" ? foodCategory || null : null,
+    // Sent only when there is something to say, so a client deployed ahead of
+    // the column's migration still saves. An edit that drops its pick clears it.
+    ...(feedType === "solid" && foodSlug
+      ? { food_slug: foodSlug }
+      : editingRow?.food_slug ? { food_slug: null } : {}),
     reaction_noted: feedType === "solid" ? reactionNoted : false,
     reaction_description: feedType === "solid" && reactionNoted ? reactionDescription || null : null,
     notes: notes || null,
     logged_at: loggedAt.toISOString(),
   });
 
-  const saveMutation = useMutation({
-    mutationFn: async () => {
-      if (editingId) {
-        // Editing an existing completed log.
-        const { error } = await supabase.from("feeding_logs").update(getPayload()).eq("id", editingId);
-        if (error) throw error;
-        return;
+  // Allergen chips: only introduced (signed-off) allergens, only on a new
+  // solid feed. Each chip is one maintenance serving, written through the same
+  // helper as the tracker's "Had it today".
+  const { role, isResolved: roleResolved } = useCurrentRoleQuery(activeChild?.id);
+  const canLogServings = roleResolved && role !== "viewer";
+  const { data: allergens } = useAllergens(feedType === "solid");
+  const { data: introductions } = useAllergenIntroductions(feedType === "solid" ? activeChild?.id : undefined);
+  // A prefill can land before the allergen catalog has loaded.
+  const pendingAllergenSlugs = useRef<string[] | null>(null);
+  useEffect(() => {
+    const slugs = pendingAllergenSlugs.current;
+    if (!allergens || !slugs) return;
+    pendingAllergenSlugs.current = null;
+    setAllergenIds(allergenIdsForSlugs(allergens, slugs));
+  }, [allergens]);
+
+  useImperativeHandle(ref, () => ({
+    open: (prefill) => {
+      resetForm();
+      bindActiveRow(null);
+      if (isSolids && prefill) {
+        setFoodDesc(prefill.foodDesc);
+        const category = prefill.foodCategory ?? "";
+        setFoodCategory((SOLID_FOOD_CATEGORIES as readonly string[]).includes(category) ? category : "");
+        if (prefill.foodSlug && FOOD_BY_SLUG.has(prefill.foodSlug)) {
+          setFoodSlug(prefill.foodSlug);
+          setReactionFood({ kind: "catalog", slug: prefill.foodSlug });
+        }
+        const slugs = prefill.allergenSlugs ?? [];
+        if (allergens) setAllergenIds(allergenIdsForSlugs(allergens, slugs));
+        else pendingAllergenSlugs.current = slugs;
       }
-      if (activeRow && activeRow.feeding_type === feedType) {
-        // Finalize the active (timer-started) row. We must clear the in-progress
-        // markers so the row leaves the "active" set (duration_minutes IS NULL).
-        // The feeding_type guard prevents finalizing (and silently overwriting)
-        // an active row of a different type — e.g. a watch-started bottle row
-        // bound to activeRow while the user has switched the form to Solid; in
-        // that case we fall through to a fresh INSERT and leave the row intact.
-        const payload = getPayload();
-        const { error } = await supabase
-          .from("feeding_logs")
-          .update({
-            ...payload,
-            // Use max(1, x) to guarantee the row leaves the active set even
-            // if the timer hadn't ticked a full minute yet.
-            duration_minutes: payload.duration_minutes ?? 1,
-            active_side: null,
-            side_started_at: null,
-            // Mid-session precision carriers — see useActiveFeed's stop(). The
-            // recorded minutes are the record once the row is finished.
-            duration_seconds_left: null,
-            duration_seconds_right: null,
-          })
-          .eq("id", activeRow.id);
-        if (error) throw error;
-        return;
-      }
-      // Pure manual entry — no active session was running.
-      const { error } = await supabase.from("feeding_logs").insert({
-        ...getPayload(),
-        child_id: activeChild!.id,
-        parent_id: user!.id,
-      });
-      if (error) throw error;
+      openNew();
     },
-    onSuccess: () => {
-      invalidateAfterLogWrite(queryClient);
-      queryClient.invalidateQueries({ queryKey: ["feeding-logs", "active", activeChild?.id] });
+  }));
+
+  const introducedAllergens = (allergens ?? []).filter(
+    (a) => getAllergenStatus(introductions?.find((i) => i.allergen_id === a.id)) === "introduced",
+  );
+  const showAllergenChips = feedType === "solid" && !editingId && canLogServings && introducedAllergens.length > 0;
+  const pickedFood = foodSlug ? FOOD_BY_SLUG.get(foodSlug) : undefined;
+
+  const untickAutoChips = () => {
+    const auto = autoChipIds.current;
+    autoChipIds.current = [];
+    if (auto.length) setAllergenIds((prev) => prev.filter((id) => !auto.includes(id)));
+  };
+
+  // A pick fills the group and ticks the signed-off allergens it contains; all
+  // of it stays editable. Allergens not signed off get a suggestion instead.
+  const pickFood = (food: CatalogFood) => {
+    untickAutoChips();
+    setFoodDesc(food.name);
+    setFoodSlug(food.slug);
+    if ((SOLID_FOOD_CATEGORIES as readonly string[]).includes(food.category)) setFoodCategory(food.category);
+    const toTick = allergensInFood(food, introducedAllergens)
+      .map((a) => a.id)
+      .filter((id) => !allergenIds.includes(id));
+    autoChipIds.current = toTick;
+    if (toTick.length) setAllergenIds((prev) => [...prev, ...toTick]);
+    setExposurePlan([]);
+    if (!reactionFoodTouched.current) chooseReactionFood({ kind: "catalog", slug: food.slug });
+  };
+
+  const changeFoodDesc = (text: string) => {
+    setFoodDesc(text);
+    if (pickedFood && text !== pickedFood.name) {
+      setFoodSlug(null);
+      untickAutoChips();
+      setExposurePlan([]);
+      if (!reactionFoodTouched.current) chooseReactionFood(null);
+    }
+  };
+
+  // A kept tracker reaction is about one food: changing the food drops it.
+  function chooseReactionFood(next: ReactionFood) {
+    setReactionFood(next);
+    setReactionPlan(null);
+  }
+
+  // A reaction food is offered once per log: a new entry, or an edit whose log
+  // has no avoid row yet (so re-saving an edit can't stack free-text rows).
+  // On an edit that check needs the avoid list itself, so the step waits for it.
+  const avoidQuery = useFoodAvoidances(isSolids ? activeChild?.id : undefined);
+  const avoidances = avoidQuery.data;
+  const logHasAvoid = !!editingId && !!avoidances?.some((r) => r.source_feeding_log_id === editingId);
+  const showReactionFood = feedType === "solid" && reactionNoted && canLogServings && online
+    && (!editingId || avoidQuery.isSuccess) && !logHasAvoid;
+  const reactionFoodToSave: ReactionFoodToSave | null =
+    !showReactionFood ? null
+      : reactionFood?.kind === "catalog" ? { foodSlug: reactionFood.slug, name: FOOD_BY_SLUG.get(reactionFood.slug)?.name ?? reactionFood.slug }
+        : reactionFood?.kind === "custom" && customReactionFood.trim() ? { customFood: customReactionFood.trim(), name: customReactionFood.trim() }
+          : null;
+  // A reaction belongs on the allergen itself (reaction row, status, triage),
+  // so a feed with "Reaction noted" logs no clean servings.
+  const servingAllergenIds = showAllergenChips && online && !reactionNoted
+    ? allergenIds.filter((id) => introducedAllergens.some((a) => a.id === id))
+    : [];
+
+  const logFeedServings = async (): Promise<{ logged: string[]; failed: string[] }> => {
+    const logged: string[] = [];
+    const failed: string[] = [];
+    for (const allergenId of servingAllergenIds) {
+      const allergen = introducedAllergens.find((a) => a.id === allergenId);
+      const intro = introductions?.find((i) => i.allergen_id === allergenId);
+      if (!allergen || !intro) continue;
+      // Read this intro's logs fresh: the cached list can be stale if another
+      // device logged a serving, and there's no unique constraint on the number.
+      const { data: freshLogs } = await supabase
+        .from("allergen_exposure_logs")
+        .select("exposure_number, logged_at")
+        .eq("allergen_introduction_id", intro.id);
+      const slot = nextExposureSlot(freshLogs ?? intro.allergen_exposure_logs ?? []);
+      try {
+        await insertAllergenExposure({
+          childId: activeChild!.id,
+          parentId: user!.id,
+          allergenId,
+          introId: intro.id,
+          exposureNumber: slot.exposureNumber,
+          at: loggedAt,
+          notBefore: slot.notBefore,
+          reacted: false,
+        });
+        logged.push(allergen.name);
+      } catch (err) {
+        // The feed is already saved, so this is reported, not thrown: a
+        // retry would insert the feed twice.
+        console.error("allergen serving insert failed", (err as { code?: string })?.code ?? null);
+        failed.push(allergen.name);
+      }
+    }
+    return { logged, failed };
+  };
+
+  const saveFeedRow = async (): Promise<{ result: SubmitResult; logId: string; inserted?: FeedingLogRow }> => {
+    if (editingId) {
+      // Editing an existing completed log.
+      return { logId: editingId, result: await submitLog({
+        action: "update",
+        table: "feeding_logs",
+        rowId: editingId,
+        childId: editingRow?.child_id ?? activeChild!.id,
+        patch: getPayload(),
+      }) };
+    }
+    if (activeRow && activeRow.feeding_type === feedType) {
+      // Finalize the active (timer-started) row. We must clear the in-progress
+      // markers so the row leaves the "active" set (duration_minutes IS NULL).
+      // The feeding_type guard prevents finalizing (and silently overwriting)
+      // an active row of a different type — e.g. a watch-started bottle row
+      // bound to activeRow while the user has switched the form to Solid; in
+      // that case we fall through to a fresh INSERT and leave the row intact.
+      const payload = getPayload();
+      return { logId: activeRow.id, result: await submitLog({
+        action: "update",
+        table: "feeding_logs",
+        rowId: activeRow.id,
+        childId: activeRow.child_id,
+        patch: {
+          ...payload,
+          // Use max(1, x) to guarantee the row leaves the active set even
+          // if the timer hadn't ticked a full minute yet.
+          duration_minutes: payload.duration_minutes ?? 1,
+          active_side: null,
+          side_started_at: null,
+          // Mid-session precision carriers — see useActiveFeed's stop(). The
+          // recorded minutes are the record once the row is finished.
+          duration_seconds_left: null,
+          duration_seconds_right: null,
+        },
+      }) };
+    }
+    // Pure manual entry — no active session was running.
+    const row = { ...getPayload(), id: newLogId(), child_id: activeChild!.id, parent_id: user!.id };
+    return {
+      logId: row.id,
+      result: await submitLog({ action: "insert", table: "feeding_logs", rowId: row.id, childId: row.child_id, row }),
+      inserted: row as FeedingLogRow,
+    };
+  };
+
+  // The reaction food goes on the avoid list, linked to the log it was noted
+  // on. That link needs the log on the server, so a queued (offline) log skips
+  // it. The feed is already saved: a failure is reported, never thrown.
+  const saveReactionFood = async (logId: string, result: SubmitResult): Promise<"saved" | "failed" | null> => {
+    const food = reactionFoodToSave;
+    if (!food) return null;
+    if (result === "queued") return "failed";
+    try {
+      await writeFoodAvoidance({
+        childId: activeChild!.id,
+        reason: "reaction",
+        note: reactionDescription,
+        sourceFeedingLogId: logId,
+        notedAt: loggedAt,
+        ...("foodSlug" in food ? { foodSlug: food.foodSlug } : { customFood: food.customFood }),
+      });
+      return "saved";
+    } catch (err) {
+      console.error("food avoidance insert failed", (err as { code?: string })?.code ?? null);
+      return "failed";
+    }
+  };
+
+  // The allergen-tracker choices this entry kept, limited to what still applies
+  // to the food on the form: exposures for the picked food on a new entry, a
+  // reaction for the reaction food while "Reaction noted" is on.
+  const allergenPlanToSave = () => {
+    const contained = pickedFood ? allergensInFood(pickedFood, allergens ?? []).map((a) => a.id) : [];
+    const exposures = !editingId && canLogServings ? exposurePlan.filter((id) => contained.includes(id)) : [];
+    const reactionFoodItem = reactionFood?.kind === "catalog" ? FOOD_BY_SLUG.get(reactionFood.slug) : undefined;
+    const reactionContained = reactionFoodItem ? allergensInFood(reactionFoodItem, allergens ?? []).map((a) => a.id) : [];
+    const reactionIds = showReactionFood && reactionPlan ? reactionPlan.allergenIds.filter((id) => reactionContained.includes(id)) : [];
+    return {
+      exposures,
+      reaction: reactionPlan && reactionIds.length ? { allergenIds: reactionIds, severity: reactionPlan.severity } : null,
+    };
+  };
+
+  const saveAllergenPlan = async (): Promise<SolidsAllergenResult | null> => {
+    const plan = allergenPlanToSave();
+    if (plan.exposures.length === 0 && !plan.reaction) return null;
+    return writeSolidsAllergenPlan({
+      childId: activeChild!.id,
+      parentId: user!.id,
+      at: loggedAt,
+      notes: reactionDescription,
+      plan,
+      done: allergenWritesDone.current,
+    });
+  };
+
+  const saveMutation = useMutation({
+    // The feed itself queues offline; this wrapper must not pause with it.
+    networkMode: "always",
+    mutationFn: async () => {
+      // Each tab writes only its own kind of feed.
+      if (isSolids !== (feedType === "solid")) {
+        throw new Error("This entry doesn't match this tab. Close it and log it again.");
+      }
+      const { result, logId, inserted } = await saveFeedRow();
+      const servings = await logFeedServings();
+      const tracker = await saveAllergenPlan();
+      const avoid = await saveReactionFood(logId, result);
+      if (avoid === "failed" && reactionFoodToSave) unsavedReactionFoods.set(logId, reactionFoodToSave);
+      else if (avoid === "saved") unsavedReactionFoods.delete(logId);
+      // Undo is offered only for a fresh milk feed: a solid can carry allergen,
+      // reaction and avoid-list writes that removing the feed row would orphan.
+      const undoRow = inserted && inserted.feeding_type !== "solid" ? inserted : null;
+      return { result, ...servings, tracker, avoid, avoidFood: reactionFoodToSave, undoRow };
+    },
+    onSuccess: ({ result, logged, failed, tracker, avoid, avoidFood, undoRow }) => {
+      if (logged.length > 0 || failed.length > 0 || tracker) {
+        queryClient.invalidateQueries({ queryKey: ["allergen-introductions"] });
+        queryClient.invalidateQueries({ queryKey: ["allergen-reactions"] });
+      }
+      if (avoid === "saved") {
+        queryClient.invalidateQueries({ queryKey: foodAvoidancesQueryKey(activeChild?.id) });
+        queryClient.invalidateQueries({ queryKey: mealPlanQueryKey(activeChild?.id) });
+      }
       closeDialog();
-      toast({ title: editingId ? "Feed updated! ✏️" : "Feed logged! 🍼" });
+      const trackerFailedNames = (tracker?.failed ?? [])
+        .map((id) => allergens?.find((a) => a.id === id)?.name)
+        .filter((n): n is string => !!n);
+      // The 2-hour watch line for an exposure this entry logged.
+      const watchLine = tracker?.started.length
+        ? startIntroToast(tracker.started[0]).description
+        : tracker?.logged.length ? exposureLoggedToast(tracker.logged[tracker.logged.length - 1]).description : "";
+      const triage = tracker?.reactionLevel && tracker.reactionLevel !== "none" ? REACTION_SAVED_TOAST[tracker.reactionLevel] : null;
+      const description = [
+        // Triage copy leads and is never replaced (TOAST_LIMIT is 1).
+        triage ? triage.description : "",
+        ...(tracker?.warnings ?? []),
+        result === "queued" ? QUEUED_TOAST_DESCRIPTION : "",
+        logged.length > 0 ? feedServingsLoggedText(logged) : "",
+        failed.length > 0 ? feedServingsFailedText(failed) : "",
+        watchLine,
+        trackerFailedNames.length
+          ? allergenTrackerFailedText(joinNames(trackerFailedNames.map(spokenAllergenName)), trackerFailedNames.length)
+          : "",
+        avoid === "saved" && avoidFood && "customFood" in avoidFood ? AVOID_OTHER_SAVED_NOTE : "",
+        avoid === "failed" && avoidFood ? reactionFoodFailedText(avoidFood.name) : "",
+      ].filter(Boolean).join(" ");
+      const title = triage
+        ? triage.title
+        : isSolids
+          ? editingId ? "Solids updated! ✏️" : "Solids logged! 🥣"
+          : editingId ? "Feed updated! ✏️" : "Feed logged! 🍼";
+      toast({
+        title,
+        ...(description ? { description } : {}),
+        ...(undoRow
+          ? {
+              action: (
+                <ToastAction altText="Undo saving this feed" className="touch-target" onClick={() => deleteLog.mutate(undoRow)}>
+                  Undo
+                </ToastAction>
+              ),
+            }
+          : {}),
+      });
     },
     onError: (err) => {
       toast({
-        title: "Couldn't save feed",
+        title: isSolids ? "Couldn't save solids" : "Couldn't save feed",
         description: getErrorMessage(err, "Please try again."),
         variant: "destructive",
       });
@@ -396,6 +804,8 @@ export default function FeedingLog({ onNavigateToAllergens, pendingResume, onCon
   });
 
   if (!activeChild) {
+    // The Solids tab's allergen tracker already carries the add-a-child prompt.
+    if (isSolids) return null;
     return (
       <div className="space-y-6">
         <div>
@@ -415,213 +825,362 @@ export default function FeedingLog({ onNavigateToAllergens, pendingResume, onCon
   // row (source='timer' with duration still NULL) means baby is feeding right
   // now — skip it so "it's been Xh" measures from the last finished feed.
   const lastCompletedFeed = logs?.find(
-    (l) => !(l.duration_minutes === null && l.source === "timer"),
+    (l) => l.feeding_type !== "solid" && !(l.duration_minutes === null && l.source === "timer"),
   );
   const lastFeedAt = lastCompletedFeed ? new Date(lastCompletedFeed.logged_at) : null;
 
+  const dialogTitle = isSolids
+    ? editingId ? "Edit solids" : "Log solids"
+    : editingId ? "Edit Feed" : "Log a Feed";
+  const saveLabel = isSolids
+    ? editingId ? "Update solids" : "Save solids"
+    : editingId ? "Update Feed" : "Save Feed";
+  const selectedMilkType = isMilkFeedType(feedType) ? feedType : null;
+  // A live session's end isn't known yet — "Adjust times" corrects a running
+  // feed. That includes one the timer is showing or starting but the form
+  // didn't bind: its next minute push would overwrite a typed end.
+  const showEnded = (feedType === "breast" || feedType === "bottle") && !activeRow
+    && !(feedType === "breast" && timerLive);
+  // The timer face owns a live nursing session's length, so a Started moved
+  // here would finalize a length the face never showed.
+  const breastStartLocked = feedType === "breast" && (!!activeRow || timerLive);
+  // The end is derived from Started + duration, so setting it sets the duration
+  // and moving Started carries the end along. Capped at now: the wheels aren't
+  // bound by maxDate, and a feed can't have ended in the future.
+  const setEndedAt = (end: Date) => {
+    const endMs = Math.min(end.getTime(), Date.now());
+    const minutes = Math.max(0, Math.round((endMs - loggedAt.getTime()) / 60_000));
+    setDurationMin(minutes > 0 ? String(minutes) : "");
+    // An end the parent chose makes this their feed: a session arriving later
+    // is someone else's and must not be bound and overwritten by Save.
+    authoredStart.current ??= { forRowId: boundRowId.current };
+  };
+  const shownDurationMin = effectiveDurationMin();
+  const showSameAsLastBottle = !editingId && lastBottleOz !== null && amountOz !== "" && Number(amountOz) === lastBottleOz;
+
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="font-display text-xl font-bold flex items-center gap-2">
-            <UtensilsCrossed className="w-6 h-6 text-feeding" /> Feeding
-          </h2>
-          <p className="text-muted-foreground text-sm mt-1">{activeChild.name}'s feeding log</p>
+      {!isSolids && (
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="font-display text-xl font-bold flex items-center gap-2">
+              <UtensilsCrossed className="w-6 h-6 text-feeding" /> Feeding
+            </h2>
+            <p className="text-muted-foreground text-sm mt-1">{activeChild.name}'s feeding log</p>
+          </div>
+          <Button
+            size="icon"
+            aria-label="Add a feed"
+            onClick={openNew}
+            className="rounded-full bg-feeding hover:bg-feeding/90 text-white touch-target w-12 h-12"
+          >
+            <Plus className="w-6 h-6" />
+          </Button>
         </div>
-        <Dialog
-          open={dialogOpen}
-          onOpenChange={(open) => {
-            if (open) setDialogOpen(true);
-            else closeDialog();
-          }}
-        >
-          <DialogTrigger asChild>
-            <Button size="icon" className="rounded-full bg-feeding hover:bg-feeding/90 text-white touch-target w-12 h-12">
-              <Plus className="w-6 h-6" />
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="max-w-sm">
-            <DialogHeader>
-              <DialogTitle className="font-display">{editingId ? "Edit Feed" : "Log a Feed"}</DialogTitle>
-            </DialogHeader>
-            <div className="space-y-4">
-              <div className="grid grid-cols-4 gap-2">
-                {feedingTypes.map((ft) => (
-                  <Button key={ft.value} type="button" variant={feedType === ft.value ? "default" : "outline"} onClick={() => setFeedType(ft.value)} className="touch-target text-xs px-2">
-                    {ft.label}
-                  </Button>
-                ))}
-              </div>
-
-              {feedType === "breast" && (
-                <NursingTimer
-                  childId={activeChild.id}
-                  side={side}
-                  onSideChange={setSide}
-                  onDurationChange={handleTimerDuration}
-                  onTimerStartAt={setDerivedStart}
-                  onPastStartApplied={setAuthoredStart}
-                  onActiveRowChange={handleActiveRowChange}
-                  initialMinutes={durationMin ? Number(durationMin) : undefined}
-                  editMode={!!editingId}
-                />
-              )}
-
-              {feedType === "pump" && (
-                <div className="space-y-3">
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <Label>Left Breast (oz)</Label>
-                      <Input type="number" step="0.5" value={amountOzLeft} onChange={(e) => setAmountOzLeft(e.target.value)} placeholder="0" />
-                    </div>
-                    <div className="space-y-1">
-                      <Label>Right Breast (oz)</Label>
-                      <Input type="number" step="0.5" value={amountOzRight} onChange={(e) => setAmountOzRight(e.target.value)} placeholder="0" />
-                    </div>
-                  </div>
-                  {(amountOzLeft || amountOzRight) && (
-                    <p className="text-xs text-muted-foreground text-center">
-                      Total: {((Number(amountOzLeft) || 0) + (Number(amountOzRight) || 0)).toFixed(1)} oz
-                    </p>
-                  )}
+      )}
+      <Dialog
+        open={dialogOpen}
+        onOpenChange={(open) => {
+          if (open) openNew();
+          else closeDialog();
+        }}
+      >
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="font-display">{dialogTitle}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            {!isSolids && (
+              <div className="space-y-1">
+                <div className="grid grid-cols-3 gap-2">
+                  {shownFeedOrder.map((type) => (
+                    <Button
+                      key={type}
+                      type="button"
+                      variant={feedType === type ? "default" : "outline"}
+                      aria-pressed={feedType === type}
+                      onClick={() => {
+                        if (!editingId) {
+                          if (type === "bottle") prefillBottleAmount();
+                          else if (feedType === "bottle") clearBottlePrefill();
+                        }
+                        setFeedType(type);
+                      }}
+                      className="touch-target text-sm px-2"
+                    >
+                      {feedTypeLabels[type].button}
+                    </Button>
+                  ))}
                 </div>
-              )}
-
-              {feedType === "bottle" && (
-                <div className="space-y-1">
-                  <Label>Amount (oz)</Label>
-                  <Input type="number" step="0.5" value={amountOz} onChange={(e) => setAmountOz(e.target.value)} placeholder="4" />
-                </div>
-              )}
-
-              {feedType === "solid" && (
-                <div className="space-y-3">
-                  <div className="space-y-1">
-                    <Label>Food Description</Label>
-                    <Input value={foodDesc} onChange={(e) => setFoodDesc(e.target.value)} placeholder="e.g. pureed sweet potato" />
-                  </div>
-
-                  <div className="space-y-1">
-                    <Label>Food Group</Label>
-                    <Select value={foodCategory} onValueChange={setFoodCategory}>
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select a category" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {foodCategories.map((cat) => (
-                          <SelectItem key={cat.value} value={cat.value}>{cat.label}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <Checkbox
-                      id="reaction-noted"
-                      checked={reactionNoted}
-                      onCheckedChange={(checked) => setReactionNoted(checked === true)}
-                    />
-                    <Label htmlFor="reaction-noted" className="text-sm cursor-pointer flex items-center gap-1.5">
-                      <AlertTriangle className="w-3.5 h-3.5 text-[hsl(var(--warning))]" />
-                      Reaction noted
+                {selectedMilkType && !editingId && (
+                  <div className="flex items-center justify-end gap-3">
+                    <Label
+                      htmlFor="keep-feed-type-first"
+                      className="touch-target flex items-center justify-end flex-1 text-sm font-semibold text-muted-foreground cursor-pointer"
+                    >
+                      Keep {feedTypeLabels[selectedMilkType].name} first
                     </Label>
+                    <Switch
+                      id="keep-feed-type-first"
+                      checked={prefs.pinnedFeedType === selectedMilkType}
+                      onCheckedChange={(on) => setPrefs({ pinnedFeedType: on ? selectedMilkType : null })}
+                    />
                   </div>
+                )}
+              </div>
+            )}
 
-                  {reactionNoted && (
+            {feedType === "breast" && (
+              <NursingTimer
+                childId={activeChild.id}
+                side={side}
+                onSideChange={setSide}
+                onDurationChange={handleTimerDuration}
+                onTimerStartAt={setDerivedStart}
+                onPastStartApplied={setAuthoredStart}
+                onActiveRowChange={handleActiveRowChange}
+                onLiveChange={setTimerLive}
+                initialMinutes={durationMin ? Number(durationMin) : undefined}
+                editMode={!!editingId}
+              />
+            )}
+
+            {feedType === "pump" && (
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <Label>Left Breast (oz)</Label>
+                    <Input type="number" inputMode="decimal" step="0.5" value={amountOzLeft} onChange={(e) => setAmountOzLeft(e.target.value)} placeholder="0" />
+                  </div>
+                  <div className="space-y-1">
+                    <Label>Right Breast (oz)</Label>
+                    <Input type="number" inputMode="decimal" step="0.5" value={amountOzRight} onChange={(e) => setAmountOzRight(e.target.value)} placeholder="0" />
+                  </div>
+                </div>
+                {(amountOzLeft || amountOzRight) && (
+                  <p className="text-xs text-muted-foreground text-center">
+                    Total: {((Number(amountOzLeft) || 0) + (Number(amountOzRight) || 0)).toFixed(1)} oz
+                  </p>
+                )}
+              </div>
+            )}
+
+            {feedType === "bottle" && (
+              <div className="space-y-1">
+                <Label htmlFor="bottle-amount-oz">Amount (oz)</Label>
+                <Input
+                  id="bottle-amount-oz"
+                  type="number"
+                  inputMode="decimal"
+                  step="0.5"
+                  value={amountOz}
+                  onChange={(e) => setAmountOz(e.target.value)}
+                  placeholder="4"
+                  aria-describedby={showSameAsLastBottle ? "bottle-amount-prefill" : undefined}
+                />
+                {showSameAsLastBottle && (
+                  <p id="bottle-amount-prefill" className="text-xs text-muted-foreground">Same as last bottle</p>
+                )}
+              </div>
+            )}
+
+            {feedType === "solid" && (
+              <div className="space-y-3">
+                <div className="space-y-1">
+                  <Label htmlFor="solid-food-desc">Food Description</Label>
+                  <FoodSearchField
+                    id="solid-food-desc"
+                    value={foodDesc}
+                    onValueChange={changeFoodDesc}
+                    onPick={pickFood}
+                    placeholder="e.g. pureed sweet potato"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <Label>Food Group</Label>
+                  <Select value={foodCategory} onValueChange={setFoodCategory}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select a category" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {foodCategories.map((cat) => (
+                        <SelectItem key={cat.value} value={cat.value}>{cat.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                {pickedFood && allergens && introductions && (
+                  <FoodAllergenSuggestion
+                    key={pickedFood.slug}
+                    food={pickedFood}
+                    allergens={allergens}
+                    introductions={introductions}
+                    at={loggedAt}
+                    canWrite={canLogServings && online && !editingId}
+                    offerNew={!reactionNoted}
+                    pending={exposurePlan}
+                    onConfirm={(ids) => setExposurePlan((prev) => [...prev, ...ids.filter((id) => !prev.includes(id))])}
+                    onUndo={(id) => setExposurePlan((prev) => prev.filter((x) => x !== id))}
+                  />
+                )}
+
+                {showAllergenChips && (
+                  <div className="space-y-2">
+                    <Label>{FEED_ALLERGEN_CHIPS_LABEL}</Label>
+                    {!online ? (
+                      <p className="text-xs text-muted-foreground">{FEED_ALLERGEN_CHIPS_OFFLINE_NOTE}</p>
+                    ) : reactionNoted ? (
+                      <p className="text-xs text-muted-foreground">{FEED_ALLERGEN_CHIPS_REACTION_NOTE}</p>
+                    ) : (
+                      <>
+                        <div className="flex flex-wrap gap-2">
+                          {introducedAllergens.map((a) => {
+                            const selected = allergenIds.includes(a.id);
+                            return (
+                              <Button
+                                key={a.id}
+                                type="button"
+                                size="sm"
+                                variant={selected ? "default" : "outline"}
+                                aria-pressed={selected}
+                                className={cn(
+                                  "touch-target h-auto min-h-[48px] text-sm gap-1.5",
+                                  selected && "bg-feeding hover:bg-feeding/90",
+                                )}
+                                onClick={() => {
+                                  autoChipIds.current = autoChipIds.current.filter((id) => id !== a.id);
+                                  setAllergenIds((prev) =>
+                                    selected ? prev.filter((id) => id !== a.id) : [...prev, a.id],
+                                  );
+                                }}
+                              >
+                                <span aria-hidden="true">{allergenEmoji[a.slug] ?? "🍽️"}</span>
+                                {a.name}
+                              </Button>
+                            );
+                          })}
+                        </div>
+                        <p className="text-xs text-muted-foreground">{FEED_ALLERGEN_CHIPS_HELPER}</p>
+                      </>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2">
+                  <Checkbox
+                    id="reaction-noted"
+                    checked={reactionNoted}
+                    onCheckedChange={(checked) => setReactionNoted(checked === true)}
+                  />
+                  <Label htmlFor="reaction-noted" className="text-sm cursor-pointer flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 text-[hsl(var(--warning))]" />
+                    Reaction noted
+                  </Label>
+                </div>
+
+                {reactionNoted && (
+                  <div className="space-y-3">
                     <div className="space-y-1 ml-6">
                       <Label className="text-xs">Describe the reaction</Label>
                       <Textarea
                         value={reactionDescription}
                         onChange={(e) => setReactionDescription(e.target.value)}
+                        maxLength={AVOID_NOTE_MAX}
                         placeholder="e.g. mild rash on cheeks, fussiness after eating"
                         rows={2}
                       />
                     </div>
-                  )}
-
-                  {onNavigateToAllergens && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="gap-1.5 text-xs text-feeding hover:text-feeding/80 px-0"
-                      onClick={() => {
-                        // The draft above is what crosses the tab switch, and
-                        // pendingResume puts it back on the way in.
-                        onNavigateToAllergens({ foodDesc, foodCategory, reactionNoted, reactionDescription, notes });
-                        closeDialog();
-                      }}
-                    >
-                      <ShieldAlert className="w-3.5 h-3.5" />
-                      View Allergen Tracker →
-                    </Button>
-                  )}
-                </div>
-              )}
-
-              <div className="space-y-1">
-                <MobileDateTimePicker value={loggedAt} onChange={setAuthoredStart} maxDate={new Date()} label="Started" />
+                    <GuidanceBlock section={CALL_911} tone="destructive" />
+                    {showReactionFood && (
+                      <ReactionFoodStep
+                        value={reactionFood}
+                        onChange={(next) => {
+                          reactionFoodTouched.current = true;
+                          chooseReactionFood(next);
+                        }}
+                        customFood={customReactionFood}
+                        onCustomFoodChange={setCustomReactionFood}
+                        allergens={allergens ?? []}
+                        reactionPlan={reactionPlan}
+                        onReactionPlanChange={setReactionPlan}
+                        canWriteAllergens={!!allergens && !!introductions}
+                      />
+                    )}
+                  </div>
+                )}
               </div>
+            )}
 
-              <div className="space-y-1">
-                <Label>Notes (optional)</Label>
-                <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Any observations..." rows={2} />
-              </div>
+            <TimeRangeField
+              startAt={loggedAt}
+              onStartChange={setAuthoredStart}
+              endAt={showEnded ? deriveEnd(loggedAt, shownDurationMin) : null}
+              onEndChange={showEnded ? setEndedAt : undefined}
+              readOnlyHint={breastStartLocked ? "Use Adjust times to change it" : undefined}
+            />
 
-              <div className="flex gap-2 pt-1">
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="flex-1 touch-target"
-                  onClick={closeDialog}
-                  disabled={saveMutation.isPending}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="button"
-                  onClick={() => saveMutation.mutate()}
-                  className="flex-1 touch-target bg-feeding hover:bg-feeding/90"
-                  disabled={saveMutation.isPending}
-                >
-                  {saveMutation.isPending ? "Saving..." : editingId ? "Update Feed" : "Save Feed"}
-                </Button>
-              </div>
-              {editingId && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  className="w-full touch-target gap-2 text-destructive hover:text-destructive hover:bg-destructive/10"
-                  onClick={handleDelete}
-                  disabled={saveMutation.isPending || deleteLog.isPending}
-                >
-                  <Trash2 className="w-4 h-4" /> Delete entry
-                </Button>
-              )}
+            <div className="space-y-1">
+              <Label>Notes (optional)</Label>
+              <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Any observations..." rows={2} />
             </div>
-          </DialogContent>
-        </Dialog>
-      </div>
 
+            <div className="flex gap-2 pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                className="flex-1 touch-target"
+                onClick={closeDialog}
+                disabled={saveMutation.isPending}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                onClick={() => saveMutation.mutate()}
+                className="flex-1 touch-target bg-feeding hover:bg-feeding/90"
+                disabled={saveMutation.isPending}
+              >
+                {saveMutation.isPending ? "Saving..." : saveLabel}
+              </Button>
+            </div>
+            {editingId && (
+              <Button
+                type="button"
+                variant="ghost"
+                className="w-full touch-target gap-2 text-destructive hover:text-destructive hover:bg-destructive/10"
+                onClick={handleDelete}
+                disabled={saveMutation.isPending || deleteLog.isPending}
+              >
+                <Trash2 className="w-4 h-4" /> Delete entry
+              </Button>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
 
-      {/* Feed Coach — the predicted hunger window over the hunger-cue reminder,
-          which escalates to "consider a feed" once it's been longer than the
-          age-typical interval. First thing under the header, the same place the
-          Sleep tab puts its coach strip. */}
-      <FeedCoachCard
-        activeChild={activeChild}
-        lastFeedAt={lastFeedAt}
-        feedInProgress={!!pageActiveFeed}
-        variant="strip"
-      />
+      {!isSolids && (
+        <>
+          {/* Feed Coach — the predicted hunger window over the hunger-cue reminder,
+              which escalates to "consider a feed" once it's been longer than the
+              age-typical interval. First thing under the header, the same place the
+              Sleep tab puts its coach strip. */}
+          <FeedCoachCard
+            activeChild={activeChild}
+            lastFeedAt={lastFeedAt}
+            feedInProgress={!!pageActiveFeed}
+            variant="strip"
+          />
 
-      {/* 7-Day Trends Chart */}
-      {activeChild && <FeedingTrendsChart childId={activeChild.id} />}
+          <FeedingTrendsChart rows={weekRows} />
+        </>
+      )}
 
       <div className="space-y-2">
-        <h2 className="font-display font-bold text-sm">History</h2>
+        <h2 className="font-display font-bold text-sm">{isSolids ? "Solids history" : "History"}</h2>
         <GroupedLogList<FeedingLogRow>
-          logs={history.logs}
+          logs={shownLogs}
           isLoading={history.isLoading}
           isError={history.isError}
           hasEarlier={history.hasEarlier}
@@ -631,7 +1190,7 @@ export default function FeedingLog({ onNavigateToAllergens, pendingResume, onCon
           getDate={(log) => log.logged_at}
           schedule={history.schedule}
           summarize={summarizeFeedingDay}
-          labels={{ unit: "feed", unitPlural: "feeds" }}
+          labels={isSolids ? { unit: "solid", unitPlural: "solids" } : { unit: "feed", unitPlural: "feeds" }}
           renderRow={(log) => {
             const detail = [
               log.feeding_type === "pump" && (log.amount_oz_left || log.amount_oz_right)
@@ -676,6 +1235,7 @@ export default function FeedingLog({ onNavigateToAllergens, pendingResume, onCon
                         </span>
                       )}
                       <LoggedByChip name={loggedByNames[log.parent_id]} className="mt-0.5" />
+                      <PendingSyncBadge pending={pendingIds.has(log.id)} className="mt-0.5" />
                     </span>
                   </span>
                   <span className="flex items-center gap-2 shrink-0">
@@ -693,13 +1253,15 @@ export default function FeedingLog({ onNavigateToAllergens, pendingResume, onCon
               <CardContent className="p-6 flex flex-col items-center justify-center gap-3">
                 <UtensilsCrossed className="w-10 h-10 text-feeding/40" />
                 <p className="text-sm text-muted-foreground text-center">
-                  Log {activeChild.name}'s first feed to start spotting patterns
+                  {isSolids
+                    ? `Log ${activeChild.name}'s first solids to see them here`
+                    : `Log ${activeChild.name}'s first feed to start spotting patterns`}
                 </p>
                 <Button
-                  onClick={() => setDialogOpen(true)}
+                  onClick={openNew}
                   className="gap-1.5 touch-target bg-feeding hover:bg-feeding/90 text-white"
                 >
-                  <Plus className="w-4 h-4" /> Log a feed
+                  <Plus className="w-4 h-4" /> {isSolids ? "Log solids" : "Log a feed"}
                 </Button>
               </CardContent>
             </Card>
@@ -708,4 +1270,10 @@ export default function FeedingLog({ onNavigateToAllergens, pendingResume, onCon
       </div>
     </div>
   );
+});
+
+function allergenIdsForSlugs(allergens: ReadonlyArray<{ id: string; slug: string }>, slugs: readonly string[]): string[] {
+  return allergens.filter((a) => slugs.includes(a.slug)).map((a) => a.id);
 }
+
+export default FeedingLog;

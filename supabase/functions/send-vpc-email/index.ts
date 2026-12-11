@@ -1,14 +1,16 @@
 // Sends the second confirmation email for COPPA Verifiable Parental Consent
-// under the email-plus methodology (16 CFR § 312.5(b)(2)(ii)).
+// under the email-plus methodology (16 CFR § 312.5(b)(2)(viii)).
 //
 // Flow:
 //   1. Client (the Add Child gate) calls this function with the user's JWT.
 //   2. We verify the user, look up their profile, and require:
 //        - vpc_first_confirmation_at IS NOT NULL
 //        - vpc_completed_at IS NULL
+//        - for a Google / Apple account: data_consent_given_at IS NOT NULL
+//          (see the consent_required check below)
 //      No minimum dwell is enforced — the regulation does not specify one.
-//   3. We mint a token, write it to profiles.vpc_second_token + expiry,
-//      and email a link to {APP_URL}/vpc-confirm?token=...
+//   3. We mint a token, store only its sha256 hash on profiles.vpc_second_token,
+//      and email the raw token to {APP_URL}/vpc-confirm?token=...
 //   4. The user clicks the link. The /vpc-confirm route calls the
 //      complete_vpc_second_confirmation() RPC, which validates the token and
 //      stamps vpc_completed_at — unlocking child INSERTs.
@@ -18,6 +20,7 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { VPC_WITHDRAW_CONSENT, vpcConsentEmailHtml } from "../_shared/emailTemplates.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -27,10 +30,24 @@ const corsHeaders = {
 
 const TOKEN_TTL_HOURS = 72;
 
+// Accounts that must have recorded signup consent before email #2 goes out.
+const SOCIAL_PROVIDERS = new Set(["google", "apple"]);
+const SOCIAL_VPC_SOURCES = new Set(["google_oidc", "apple_oidc"]);
+
 function generateToken(): string {
   const bytes = new Uint8Array(32);
   crypto.getRandomValues(bytes);
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// Stored form of the token. The email still carries the raw token; the
+// profile row stores only this hash, so a session that can read profiles
+// cannot complete VPC without the inbox. Must match
+// complete_vpc_second_confirmation (sha256: + hex).
+async function hashToken(token: string): Promise<string> {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  const hex = Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
+  return `sha256:${hex}`;
 }
 
 function jsonResponse(body: unknown, status = 200) {
@@ -40,27 +57,10 @@ function jsonResponse(body: unknown, status = 200) {
   });
 }
 
+// Branded HTML body (copy lives in _shared/emailTemplates.ts; keep it in
+// step with emailText below).
 function emailHtml(confirmUrl: string): string {
-  return `<!doctype html>
-<html><body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; color: #1a1a1a;">
-  <h1 style="font-size: 20px; margin: 0 0 16px;">Confirm parental consent</h1>
-  <p style="font-size: 15px; line-height: 1.5; margin: 0 0 16px;">
-    Before you can add a child profile to Grace Flare, U.S. children's-privacy
-    law (COPPA) asks us to confirm a second time, on a separate click, that you
-    are the parent or legal guardian.
-  </p>
-  <p style="margin: 24px 0;">
-    <a href="${confirmUrl}" style="display: inline-block; padding: 12px 20px; background: #2563eb; color: white; text-decoration: none; border-radius: 8px; font-weight: 600;">Confirm parental consent</a>
-  </p>
-  <p style="font-size: 13px; color: #555; line-height: 1.5;">
-    This link expires in ${TOKEN_TTL_HOURS} hours. If you didn't sign up for
-    Grace Flare or didn't request this, ignore this email and we'll delete
-    the pending account after 30 days.
-  </p>
-  <p style="font-size: 12px; color: #888; margin-top: 32px;">
-    Grace Flare LLC — children's-privacy questions: coppa@graceflare.com
-  </p>
-</body></html>`;
+  return vpcConsentEmailHtml(confirmUrl, TOKEN_TTL_HOURS);
 }
 
 function emailText(confirmUrl: string): string {
@@ -70,6 +70,8 @@ function emailText(confirmUrl: string): string {
     "Before you can add a child profile to Grace Flare, U.S. children's-privacy law (COPPA) asks us to confirm a second time, on a separate click, that you are the parent or legal guardian.",
     "",
     `Confirm here: ${confirmUrl}`,
+    "",
+    VPC_WITHDRAW_CONSENT,
     "",
     `This link expires in ${TOKEN_TTL_HOURS} hours. If you didn't sign up for Grace Flare or didn't request this, ignore this email and we'll delete the pending account after 30 days.`,
     "",
@@ -108,7 +110,7 @@ serve(async (req) => {
 
     const { data: profile, error: profileErr } = await admin
       .from("profiles")
-      .select("vpc_first_confirmation_at, vpc_completed_at")
+      .select("vpc_first_confirmation_at, vpc_first_confirmation_source, vpc_completed_at, data_consent_given_at")
       .eq("id", userId)
       .single();
 
@@ -121,11 +123,33 @@ serve(async (req) => {
       return jsonResponse({ error: "first_confirmation_required" }, 409);
     }
 
-    // No dwell check: 16 CFR § 312.5(b)(2)(ii) does not specify a minimum
-    // delay between the two email confirmations. The "plus" step is the
-    // separately-actionable second click, plus the typed-name attestation
-    // captured in the Add Child direct-notice modal before this function is
-    // invoked.
+    // Google / Apple sign-ups can't carry the Terms/Privacy consent in signup
+    // metadata; the client records it with record_signup_consent once signed
+    // in. Don't send consent email #2 until that stamp exists.
+    // Social = the account was CREATED with Google/Apple (app_metadata.provider
+    // is the first provider and stays "email" after an email account links
+    // Google), or step 1 came from a provider. Email accounts are never gated
+    // here: pre-2026-10-13 profiles have NULL consent and must not be locked
+    // out.
+    const provider = String(userData.user.app_metadata?.provider ?? "");
+    const isSocial =
+      SOCIAL_PROVIDERS.has(provider) ||
+      SOCIAL_VPC_SOURCES.has(String(profile.vpc_first_confirmation_source ?? ""));
+    if (isSocial && !profile.data_consent_given_at) {
+      return jsonResponse(
+        {
+          error: "consent_required",
+          message: "Accept the Terms and Privacy Policy first, then try adding your child again.",
+        },
+        409,
+      );
+    }
+
+    // No dwell check: 16 CFR § 312.5(b)(2)(viii) does not specify a minimum
+    // delay between the two email confirmations. The regulatory "plus" step
+    // is this confirmatory email (#2), sent after consent and separately
+    // actionable. The typed-name attestation captured in the Add Child
+    // direct-notice modal is extra assurance on top of that.
 
     const token = generateToken();
     const expiresAt = new Date(Date.now() + TOKEN_TTL_HOURS * 60 * 60 * 1000).toISOString();
@@ -133,7 +157,7 @@ serve(async (req) => {
     const { error: updateErr } = await admin
       .from("profiles")
       .update({
-        vpc_second_token: token,
+        vpc_second_token: await hashToken(token),
         vpc_second_token_expires_at: expiresAt,
       })
       .eq("id", userId);

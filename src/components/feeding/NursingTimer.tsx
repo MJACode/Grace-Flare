@@ -1,6 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Play, Pause, RotateCcw, History, Pencil } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "@/hooks/use-toast";
@@ -24,6 +34,8 @@ const ADJUST_LABEL = "Adjust times";
 // Past this, a running session is far more likely to be a timer left going than
 // a feed still happening, so the face offers a way out.
 const RUNAWAY_AFTER_SEC = 60 * 60;
+// Under a minute, a reset is almost always a mis-tap on a side — no confirm.
+const CONFIRM_RESET_AFTER_SEC = 60;
 
 interface NursingTimerProps {
   childId: string | undefined;
@@ -37,7 +49,13 @@ interface NursingTimerProps {
   // dialog's form rather than writing a row — Save still owns the insert — and
   // this value is theirs, so nothing the form re-binds may overwrite it.
   onPastStartApplied?: (startAt: Date) => void;
-  onActiveRowChange?: (row: ActiveFeedRow | null) => void;
+  // Return false to decline a row: this form describes a different feed, so
+  // the timer treats it like a session started elsewhere after past times.
+  onActiveRowChange?: (row: ActiveFeedRow | null) => boolean | void;
+  // True while the face shows a running session or a start is in flight —
+  // including a session the form declined to bind. The timer's minute pushes
+  // own the length then, so the form must not offer its own end time.
+  onLiveChange?: (live: boolean) => void;
   // When editing an existing completed log, the parent passes the existing
   // duration in minutes. The timer ignores the active-session flow in that case.
   initialMinutes?: number;
@@ -71,6 +89,7 @@ export default function NursingTimer({
   onTimerStartAt,
   onPastStartApplied,
   onActiveRowChange,
+  onLiveChange,
   initialMinutes,
   editMode,
 }: NursingTimerProps) {
@@ -115,9 +134,19 @@ export default function NursingTimer({
   // Dep on the id (not the whole row object) — react-query returns a new object
   // reference on every refetch, which would fire this effect on every
   // focus/poll and cause an unnecessary parent re-render cascade.
+  // A declined row still drives this one render's face. The push effects below
+  // run after this one in the same commit and must not hand its minutes and
+  // side to the form, or the form's echo and the face chase each other.
+  const declinedRowId = useRef<string | null>(null);
   useEffect(() => {
     if (editMode) return;
-    onActiveRowChange?.(liveRow);
+    if (onActiveRowChange?.(liveRow) === false && liveRow) {
+      declinedRowId.current = liveRow.id;
+      setPastApplied(true);
+    } else {
+      // Accepted (e.g. after Reset handed back a blank feed): its pushes are the form's again.
+      declinedRowId.current = null;
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [liveRow?.id, onActiveRowChange, editMode]);
 
@@ -134,8 +163,30 @@ export default function NursingTimer({
   // Push total minutes + derived side back to the parent form so the existing
   // save path still gets the values it needs to render the dialog.
   useEffect(() => {
+    if (liveRow && liveRow.id === declinedRowId.current) return;
     onDurationChange(Math.round(totalSeconds / 60));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [totalSeconds, onDurationChange]);
+
+  // The parent set an end time ("Ended" in the form), so the face takes that
+  // length. Keyed on the value alone, and the equality check is what tells the
+  // timer's own pushes coming back apart from a parent edit — without it every
+  // minute the ticker crosses would re-split the counters and stop it.
+  const parentMinutes = initialMinutes ?? 0;
+  useEffect(() => {
+    if (liveRow) return;
+    if (parentMinutes === Math.round(totalSeconds / 60)) return;
+    const { left, right } = sideSeconds(parentMinutes, side || "left");
+    setEditActive(null);
+    setEditLeft(left);
+    setEditRight(right);
+    // Same as an applied past feed: these times describe one that finished.
+    if (!editMode) {
+      setPastApplied(true);
+      onActiveRowChange?.(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [parentMinutes]);
 
   const derivedSide: "left" | "right" | "both" | null =
     leftSeconds > 0 && rightSeconds > 0
@@ -147,7 +198,9 @@ export default function NursingTimer({
           : null;
 
   useEffect(() => {
+    if (liveRow && liveRow.id === declinedRowId.current) return;
     if (derivedSide && derivedSide !== side) onSideChange(derivedSide);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [derivedSide, side, onSideChange]);
 
   const [pastOpen, setPastOpen] = useState(false);
@@ -202,6 +255,12 @@ export default function NursingTimer({
   // the toggle is purely in-memory, so nothing is in flight to wait on.
   const writeInFlight = !editMode && (start.isPending || setSide.isPending);
   const sidesLocked = !editMode && (!childId || start.isPending || setSide.isPending);
+
+  const live = !editMode && (!!liveRow || start.isPending);
+  useEffect(() => {
+    onLiveChange?.(live);
+  }, [live, onLiveChange]);
+  useEffect(() => () => onLiveChange?.(false), [onLiveChange]);
 
   const toggleSide = async (next: "left" | "right") => {
     if (editMode) {
@@ -271,6 +330,20 @@ export default function NursingTimer({
     } catch (err) {
       toast({ title: "Couldn't reset", description: getErrorMessage(err), variant: "destructive" });
     }
+  };
+
+  const [resetOpen, setResetOpen] = useState(false);
+  const resetDisabled = sidesLocked || cancel.isPending;
+
+  // Radix doesn't call onOpenChange when `open` is forced false; clear the flag
+  // so the next side tap doesn't re-open a stale confirm.
+  useEffect(() => {
+    if (totalSeconds === 0) setResetOpen(false);
+  }, [totalSeconds]);
+
+  const handleResetTap = () => {
+    if (totalSeconds >= CONFIRM_RESET_AFTER_SEC) setResetOpen(true);
+    else void handleReset();
   };
 
   const openPastSheet = () => {
@@ -378,19 +451,21 @@ export default function NursingTimer({
     });
   }, [editMode, adjustMode, liveRow, breastRowExists, pastOpen]);
 
+  const showPastButton = editMode ? !activeSide : !breastRowExists || !!liveRow;
+
   return (
-    <div className="space-y-3">
+    <div className="space-y-2">
       {/* Total elapsed */}
-      <div className="flex flex-col items-center gap-1 py-3">
+      <div className="flex flex-col items-center gap-1 py-1">
         <div
           className={cn(
-            "relative flex select-none items-center justify-center w-56 h-56 rounded-full mx-auto bg-feeding-bg/60 ring-1 ring-inset ring-feeding/15",
+            "relative flex select-none items-center justify-center w-36 h-36 rounded-full mx-auto bg-feeding-bg/60 ring-1 ring-inset ring-feeding/15",
             activeSide && "before:pointer-events-none before:absolute before:inset-0 before:rounded-full before:bg-feeding/10 motion-safe:before:animate-ping",
           )}
         >
           <div
             className={cn(
-              "relative font-display text-6xl font-bold tabular-nums transition-colors",
+              "relative font-display text-4xl font-bold tabular-nums transition-colors",
               activeSide ? "text-feeding" : "text-foreground",
             )}
           >
@@ -457,39 +532,62 @@ export default function NursingTimer({
         />
       </div>
 
-      {/* Reset */}
-      {totalSeconds > 0 && (
-        <div className="flex justify-center">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="text-muted-foreground gap-1.5 touch-target"
-            onClick={handleReset}
-            // Same race the sides now close: clearing the counters while a
-            // start is in flight lets the landing insert re-stamp the parent's
-            // start over the form the parent just blanked.
-            disabled={sidesLocked || cancel.isPending}
-          >
-            <RotateCcw className="w-4 h-4" /> Reset
-          </Button>
+      {/* Reset, and past entry or — once this form owns the running row — a
+          correction to it. The past/adjust button stays hidden while a breast
+          row this form doesn't own is live: the parent form binds that row and
+          would save over it. */}
+      {(totalSeconds > 0 || showPastButton) && (
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          {totalSeconds > 0 && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="text-muted-foreground text-sm gap-1.5 touch-target"
+              onClick={handleResetTap}
+              // Same race the sides now close: clearing the counters while a
+              // start is in flight lets the landing insert re-stamp the parent's
+              // start over the form the parent just blanked.
+              disabled={resetDisabled}
+            >
+              <RotateCcw className="w-4 h-4" /> Reset
+            </Button>
+          )}
+          {showPastButton && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="touch-target gap-1.5 text-sm font-semibold text-feeding hover:bg-feeding-bg hover:text-feeding"
+              onClick={liveRow ? openAdjustSheet : openPastSheet}
+            >
+              {liveRow ? <Pencil className="w-4 h-4" /> : <History className="w-4 h-4" />}
+              {liveRow ? ADJUST_LABEL : PAST_FEED_TITLE}
+            </Button>
+          )}
         </div>
       )}
 
-      {/* Past entry, or — once this form owns the running row — a correction to
-          it. Still hidden while a breast row this form doesn't own is live: the
-          parent form binds that row and would save over it. */}
-      {(editMode ? !activeSide : !breastRowExists || !!liveRow) && (
-        <Button
-          type="button"
-          variant="outline"
-          className="touch-target w-full h-14 gap-2 font-bold text-base border-feeding/40 text-feeding hover:bg-feeding-bg"
-          onClick={liveRow ? openAdjustSheet : openPastSheet}
-        >
-          {liveRow ? <Pencil className="w-5 h-5" /> : <History className="w-5 h-5" />}
-          {liveRow ? ADJUST_LABEL : PAST_FEED_TITLE}
-        </Button>
-      )}
+      <AlertDialog open={resetOpen && totalSeconds > 0} onOpenChange={setResetOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="font-display">Reset this feed?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This clears {formatDurationShort(Math.floor(totalSeconds / 60))} of nursing without saving.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="min-h-[48px]">Keep timing</AlertDialogCancel>
+            <AlertDialogAction
+              className={cn(buttonVariants({ variant: "destructive" }), "min-h-[48px]")}
+              onClick={() => void handleReset()}
+              disabled={resetDisabled}
+            >
+              Reset
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <PastSessionSheet
         open={pastOpen}
@@ -553,7 +651,7 @@ function SideButton({ label, icon, accent, isActive, seconds, onClick, disabled,
       variant={isActive ? "default" : "outline"}
       size="lg"
       className={cn(
-        "touch-target h-auto py-3 flex flex-col items-center gap-1 font-bold",
+        "touch-target h-auto py-2 flex flex-col items-center gap-1 font-bold",
         isActive && "bg-feeding hover:bg-feeding/90 ring-2 ring-feeding/40",
         busy && "opacity-100 motion-safe:animate-pulse",
       )}
@@ -567,7 +665,7 @@ function SideButton({ label, icon, accent, isActive, seconds, onClick, disabled,
         {label}
         {accent === "right" ? "▶" : null}
       </span>
-      <span className="font-mono text-xs tabular-nums opacity-90">{formatTime(seconds)}</span>
+      <span className="font-sans text-xs tabular-nums opacity-90">{formatTime(seconds)}</span>
     </Button>
   );
 }

@@ -1,15 +1,28 @@
-// Shared child-data tool registry.
+// Child-data tool registry + dispatcher for the external MCP server
+// (`mcp/index.ts`). It is the only caller today; the in-app `chat` function no
+// longer uses tools.
 //
-// Single source of truth used by:
-//   - `chat/index.ts` (in-app Anthropic tool-use, Stage 1)
-//   - `mcp/index.ts`  (external MCP server, Stage 2 — not built yet)
+// Access model (founder decision, 2026-12-10): only a child's owner or an
+// active, seat-entitled CO-PARENT may read a child through MCP. Caregivers and
+// viewers may not, even though in-app RLS lets them read. The dispatcher
+// enforces that with `mcp_can_read_child` (SECURITY DEFINER, pinned to
+// auth.uid()) before every child-scoped RPC, and `list_accessible_children`
+// applies the same helper in SQL. A child the caller may not read through MCP
+// gets exactly the same "not found" result as a child id that doesn't exist.
 //
-// Both surfaces share one tool surface and one dispatcher so the schemas
-// Claude sees can't drift between in-app and MCP. The dispatcher trusts
-// whatever Supabase client it's handed — callers are responsible for passing
-// a user-authenticated client so RLS via SECURITY INVOKER does the work.
+// The Supabase client passed in MUST be user-scoped (a minted user JWT), so the
+// SECURITY INVOKER RPCs run under RLS as well.
+//
+// Error discipline: tool errors are fixed strings from TOOL_ERRORS. Postgres
+// messages, RPC names and the caller's input are logged with console.error and
+// never returned to the assistant.
 
-import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+// Structural subset of SupabaseClient this module uses. Declared locally (not
+// imported from esm.sh) so vitest can import the module; a supabase-js client
+// satisfies it.
+export interface RpcCapableClient {
+  rpc(fn: string, args?: unknown): PromiseLike<{ data: unknown; error: unknown }>;
+}
 
 export type ToolName =
   | "list_accessible_children"
@@ -22,6 +35,7 @@ export type ToolName =
   | "get_illnesses"
   | "get_vaccinations"
   | "get_allergens"
+  | "get_food_avoidances"
   | "get_summary";
 
 export interface AnthropicTool {
@@ -36,32 +50,47 @@ export interface AnthropicTool {
 
 export interface ToolDispatchResult {
   ok: boolean;
-  content: string; // JSON-stringified payload OR a short error message
+  content: string; // JSON-stringified payload OR a fixed error message
   is_error?: boolean;
 }
 
+export const TOOL_ERRORS = {
+  unknownTool: "Unknown tool.",
+  invalidArguments:
+    "Invalid arguments. Check the tool's input schema and try again.",
+  notFound:
+    "Child not found. Call list_accessible_children to see the children you can read.",
+  failed: "Could not read that data right now. Try again shortly.",
+} as const;
+
 // ---------------------------------------------------------------------------
-// Tool schemas. Descriptions are tuned for Claude — they tell it WHEN to call
-// each tool. Keep them precise; bad descriptions cause Claude to over- or
-// under-call.
+// Tool schemas. Descriptions list only the fields each RPC returns.
 // ---------------------------------------------------------------------------
 
 const CHILD_ID_PROP = {
   type: "string",
-  description: "UUID of the child. Get this from list_accessible_children if you don't have it.",
+  format: "uuid",
+  description: "The child's id, from list_accessible_children.",
+} as const;
+
+const HOURS_PROP = {
+  type: "integer",
+  description: "How many hours back to look (1 to 720). Defaults to 48.",
+  minimum: 1,
+  maximum: 720,
 } as const;
 
 export const CHILD_DATA_TOOLS: AnthropicTool[] = [
   {
     name: "list_accessible_children",
     description:
-      "Lists every child the current parent (or partner caregiver) can see. Returns id, name, gender, date_of_birth, is_premature, photo_url, next_appointment, and other profile fields. Call this first when you don't know which child the parent is asking about, or when they mention a name you haven't mapped to an id yet.",
+      "Lists the children you can read: your own and any you co-parent. Each has id, name, gender, date_of_birth, age_in_days, is_premature, is_expected, due_date and next_appointment. Call this first to find a child's id.",
     input_schema: { type: "object", properties: {}, required: [] },
   },
   {
     name: "get_child_profile",
     description:
-      "Returns a single child's profile: name, gender, date_of_birth, age_in_days (computed), is_premature, birth_weight_oz, discharge_weight_oz, next_appointment, photo_url, interests (parent-selected activity interests like music or water_play), and temperament (easygoing/sensitive/spirited/slow_to_warm, may be null). Use this when you need the child's exact age in days, premature status, birth weight, or their interests/temperament for tailoring activity suggestions.",
+      "One child's profile: name, gender, date_of_birth, age_in_days, is_premature, is_expected, birth_weight_oz, discharge_weight_oz, next_appointment, photo_url, interests, temperament, day_start_time and night_start_time.",
     input_schema: {
       type: "object",
       properties: { child_id: CHILD_ID_PROP },
@@ -71,61 +100,37 @@ export const CHILD_DATA_TOOLS: AnthropicTool[] = [
   {
     name: "get_recent_sleep",
     description:
-      "Returns the child's sleep log entries from the last N hours (default 48). Use this when the parent asks about recent naps, last night's sleep, sleep patterns, or how long the baby has been awake. Each entry has started_at, ended_at, duration_minutes, sleep_type ('nap' or 'night'), quality, notes.",
+      "Sleep entries from the last N hours, newest first. Each has started_at, ended_at (null while sleeping), duration_minutes, sleep_type ('nap' or 'night'), quality and notes.",
     input_schema: {
       type: "object",
-      properties: {
-        child_id: CHILD_ID_PROP,
-        hours: {
-          type: "integer",
-          description: "How many hours back to look. Defaults to 48.",
-          minimum: 1,
-          maximum: 720,
-        },
-      },
+      properties: { child_id: CHILD_ID_PROP, hours: HOURS_PROP },
       required: ["child_id"],
     },
   },
   {
     name: "get_recent_feeds",
     description:
-      "Returns the child's feeding log entries from the last N hours (default 48). Each entry has feeding_type (one of: 'breast' = direct nursing, 'bottle_breast_milk' = bottle of pumped breast milk, 'bottle_formula' = formula bottle, 'pump' = pumping session with no infant intake, 'solid'), amount_oz, duration_minutes, food_description, logged_at, notes. Use this for questions about recent feeds, intake volume, feeding frequency, or solids progress.",
+      "Feeding entries from the last N hours, newest first. Each has logged_at, feeding_type ('breast' = nursing, 'bottle_breast_milk', 'bottle_formula', 'pump' = pumping with no infant intake, 'solid'), side, duration_minutes (plus _left/_right), amount_oz (plus _left/_right), food_description, food_category, food_slug, reaction_noted, reaction_description and notes.",
     input_schema: {
       type: "object",
-      properties: {
-        child_id: CHILD_ID_PROP,
-        hours: {
-          type: "integer",
-          description: "How many hours back to look. Defaults to 48.",
-          minimum: 1,
-          maximum: 720,
-        },
-      },
+      properties: { child_id: CHILD_ID_PROP, hours: HOURS_PROP },
       required: ["child_id"],
     },
   },
   {
     name: "get_recent_diapers",
     description:
-      "Returns the child's diaper log entries from the last N hours (default 48). Each entry has diaper_type (one of: 'wet', 'dirty', 'both' — 'both' means pee and poop in one diaper), color, consistency, flag_for_attention, logged_at, notes. Use this for hydration questions, output-tracking, or when the parent asks about recent diaper patterns.",
+      "Diaper entries from the last N hours, newest first. Each has logged_at, diaper_type ('wet', 'dirty', or 'both'), color, consistency, flag_for_attention and notes.",
     input_schema: {
       type: "object",
-      properties: {
-        child_id: CHILD_ID_PROP,
-        hours: {
-          type: "integer",
-          description: "How many hours back to look. Defaults to 48.",
-          minimum: 1,
-          maximum: 720,
-        },
-      },
+      properties: { child_id: CHILD_ID_PROP, hours: HOURS_PROP },
       required: ["child_id"],
     },
   },
   {
     name: "get_growth",
     description:
-      "Returns every growth measurement on file for the child (weight_oz, length_cm, head_circumference_cm), oldest first. Use this for percentile/growth-curve questions, comparing measurements over time, or when the parent asks about weight gain since birth or since a recent pediatrician visit.",
+      "Every growth measurement, oldest first. Each has logged_at, weight_oz, length_cm, head_circumference_cm, is_pediatrician_visit and notes.",
     input_schema: {
       type: "object",
       properties: { child_id: CHILD_ID_PROP },
@@ -135,14 +140,14 @@ export const CHILD_DATA_TOOLS: AnthropicTool[] = [
   {
     name: "get_milestones",
     description:
-      "Returns developmental milestones in three buckets: achieved (canonical speech/language milestones the parent has marked complete), custom (parent-created milestones), and flagged (canonical milestones the system has raised concern about). Pass status='achieved' to return only achieved+custom, status='flagged' to return only flags, or omit status for everything. Use this for milestone questions, progress check-ins, or concerns about delays.",
+      "Milestones in three groups: achieved (speech and language milestones marked complete), custom (milestones the parent added), and flagged (milestones the app has raised for a closer look). status='achieved' returns achieved and custom; status='flagged' returns flagged; omit status for all three.",
     input_schema: {
       type: "object",
       properties: {
         child_id: CHILD_ID_PROP,
         status: {
           type: "string",
-          description: "Optional filter: 'achieved' or 'flagged'. Omit for all three buckets.",
+          description: "Optional: 'achieved' or 'flagged'.",
           enum: ["achieved", "flagged"],
         },
       },
@@ -152,14 +157,14 @@ export const CHILD_DATA_TOOLS: AnthropicTool[] = [
   {
     name: "get_illnesses",
     description:
-      "Returns illness logs for the child with their medications joined as nested arrays. Each illness has illness_name, start_date, end_date (null = still active), notes, and medications[]. Pass active_only=true to return only illnesses without an end_date. Use this for sick-day questions, medication tracking, or assessing recent illness history.",
+      "Illnesses, newest first. Each has illness_name, start_date, end_date (null = ongoing), notes and medications (medication_name, dose, frequency, start_date, end_date, notes). active_only=true returns only ongoing illnesses.",
     input_schema: {
       type: "object",
       properties: {
         child_id: CHILD_ID_PROP,
         active_only: {
           type: "boolean",
-          description: "If true, only returns illnesses with end_date IS NULL (ongoing).",
+          description: "If true, only ongoing illnesses.",
         },
       },
       required: ["child_id"],
@@ -168,14 +173,14 @@ export const CHILD_DATA_TOOLS: AnthropicTool[] = [
   {
     name: "get_vaccinations",
     description:
-      "Returns the child's vaccination records: vaccine_name, date_administered, next_due_date, provider_name, declined, lot_number. Pass upcoming_only=true to return only doses with next_due_date in the future. Use this for vaccine-schedule questions and 'what's coming up at the next visit'.",
+      "Vaccination records: vaccine_name, date_administered, next_due_date, provider_name, declined and lot_number. upcoming_only=true returns only doses due today or later.",
     input_schema: {
       type: "object",
       properties: {
         child_id: CHILD_ID_PROP,
         upcoming_only: {
           type: "boolean",
-          description: "If true, only returns doses with next_due_date >= today.",
+          description: "If true, only doses with next_due_date today or later.",
         },
       },
       required: ["child_id"],
@@ -184,7 +189,17 @@ export const CHILD_DATA_TOOLS: AnthropicTool[] = [
   {
     name: "get_allergens",
     description:
-      "Returns allergen introduction records for the child with nested exposure logs and any reactions. Each introduction has allergen_name, allergen_category, status (not_started/in_progress/completed/etc.), is_high_risk, pediatrician_cleared, exposures[], and reactions[]. Use this for allergen-introduction questions, exposure history, or when the parent asks whether something has been confirmed safe.",
+      "Allergen introductions with their exposures and any reactions. Each has allergen_name, allergen_category, status (not_started, in_progress, completed and so on), is_high_risk, pediatrician_cleared, dates, notes, exposures and reactions. completed means the parent signed the allergen off as introduced and it is now served regularly; exposures numbered 3 or higher are those regular servings. Sign-off is the parent's record, not a medical finding.",
+    input_schema: {
+      type: "object",
+      properties: { child_id: CHILD_ID_PROP },
+      required: ["child_id"],
+    },
+  },
+  {
+    name: "get_food_avoidances",
+    description:
+      "Foods the family is not offering for now. Each has food_slug (a Grace Flare solids food, e.g. \"sweet-potato\") or custom_food (the parent's own words), reason ('reaction' = the parent noted a reaction; 'preference' = the baby didn't like it), note and dates. A reaction entry is the parent's record, not a diagnosed allergy.",
     input_schema: {
       type: "object",
       properties: { child_id: CHILD_ID_PROP },
@@ -194,14 +209,14 @@ export const CHILD_DATA_TOOLS: AnthropicTool[] = [
   {
     name: "get_summary",
     description:
-      "Returns aggregated totals over the last N days (default 7): total sleep minutes, longest sleep stretch, feed counts (bucketed by breast/bottle_breast_milk/bottle_formula/pump/solid) plus total ounces, diaper counts (bucketed by wet/dirty/both), milestones achieved, and active milestone flags raised in the window. Use this for 'how was last week', 'how is she doing overall', weekly snapshots, or when the parent asks for a quick rollup before drilling into specifics.",
+      "Totals over the last N days: sleep minutes and longest stretch, feed counts by type and total ounces, diaper counts by type, milestones achieved, and milestones flagged in the window.",
     input_schema: {
       type: "object",
       properties: {
         child_id: CHILD_ID_PROP,
         days: {
           type: "integer",
-          description: "How many days back to roll up. Defaults to 7.",
+          description: "How many days to total (1 to 90). Defaults to 7.",
           minimum: 1,
           maximum: 90,
         },
@@ -211,9 +226,7 @@ export const CHILD_DATA_TOOLS: AnthropicTool[] = [
   },
 ];
 
-// MCP `tools/list` shape. The MCP spec uses `inputSchema` (camelCase) where
-// Anthropic's tool-use API uses `input_schema`. Same JSON Schema underneath —
-// this is purely a key rename so both surfaces stay in sync from one registry.
+// MCP `tools/list` shape (camelCase inputSchema).
 export interface McpTool {
   name: string;
   description: string;
@@ -228,153 +241,155 @@ export function toMcpTools(): McpTool[] {
   }));
 }
 
-// Build a name-keyed lookup once so dispatch is O(1) and unknown names are
-// rejected uniformly.
 const TOOL_BY_NAME: Record<string, AnthropicTool> = Object.fromEntries(
   CHILD_DATA_TOOLS.map((t) => [t.name, t]),
 );
 
 // ---------------------------------------------------------------------------
-// Dispatcher.
-//
-// Translates Claude's tool-input shape (which uses `child_id` per the
-// schemas above) into the RPC parameter names (which use the `_child_id`
-// underscore-prefix convention all SECURITY INVOKER functions follow).
-// On any Postgres error or unknown tool, returns { ok: false, is_error: true }
-// — the caller is expected to forward this to Claude as a tool_result with
-// is_error: true so Claude can recover gracefully.
+// Input validation. Runs before any RPC.
 // ---------------------------------------------------------------------------
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isUuid(v: unknown): v is string {
+  return typeof v === "string" && UUID_RE.test(v);
+}
+
+function clampInt(v: number, min: number, max: number): number {
+  return Math.min(Math.max(v, min), max);
+}
+
+type Built = { rpcName: string; rpcArgs: Record<string, unknown> } | null;
+
+// Returns the RPC call for a valid input, or null for any invalid input.
+// Optional integers must be integers (clamped into range); optional booleans
+// must be booleans; enums must match. Unknown extra keys are ignored.
+export function buildRpcCall(
+  toolName: ToolName,
+  args: Record<string, unknown>,
+): Built {
+  if (toolName === "list_accessible_children") {
+    return { rpcName: "list_accessible_children", rpcArgs: {} };
+  }
+
+  if (!isUuid(args.child_id)) return null;
+  const rpcArgs: Record<string, unknown> = { _child_id: args.child_id };
+
+  const optInt = (key: string, min: number, max: number, rpcKey: string) => {
+    const v = args[key];
+    if (v === undefined || v === null) return true;
+    if (typeof v !== "number" || !Number.isInteger(v)) return false;
+    rpcArgs[rpcKey] = clampInt(v, min, max);
+    return true;
+  };
+  const optBool = (key: string, rpcKey: string) => {
+    const v = args[key];
+    if (v === undefined || v === null) return true;
+    if (typeof v !== "boolean") return false;
+    rpcArgs[rpcKey] = v;
+    return true;
+  };
+
+  switch (toolName) {
+    case "get_child_profile":
+    case "get_growth":
+    case "get_allergens":
+    case "get_food_avoidances":
+      return { rpcName: toolName, rpcArgs };
+
+    case "get_recent_sleep":
+    case "get_recent_feeds":
+    case "get_recent_diapers":
+      return optInt("hours", 1, 720, "_hours")
+        ? { rpcName: toolName, rpcArgs }
+        : null;
+
+    case "get_summary":
+      return optInt("days", 1, 90, "_days")
+        ? { rpcName: toolName, rpcArgs }
+        : null;
+
+    case "get_milestones": {
+      const s = args.status;
+      if (s !== undefined && s !== null) {
+        if (s !== "achieved" && s !== "flagged") return null;
+        rpcArgs._status = s;
+      }
+      return { rpcName: toolName, rpcArgs };
+    }
+
+    case "get_illnesses":
+      return optBool("active_only", "_active_only")
+        ? { rpcName: toolName, rpcArgs }
+        : null;
+
+    case "get_vaccinations":
+      return optBool("upcoming_only", "_upcoming_only")
+        ? { rpcName: toolName, rpcArgs }
+        : null;
+
+    default: {
+      const _exhaustive: never = toolName;
+      void _exhaustive;
+      return null;
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Dispatcher.
+// ---------------------------------------------------------------------------
+const fail = (content: string): ToolDispatchResult => ({
+  ok: false,
+  is_error: true,
+  content,
+});
 
 export async function dispatchChildDataTool(
-  supabase: SupabaseClient,
+  supabase: RpcCapableClient,
   toolName: string,
-  args: Record<string, unknown>,
+  rawArgs: unknown,
 ): Promise<ToolDispatchResult> {
-  const tool = TOOL_BY_NAME[toolName];
-  if (!tool) {
-    return {
-      ok: false,
-      is_error: true,
-      content: `Unknown tool: ${toolName}`,
-    };
+  if (!Object.prototype.hasOwnProperty.call(TOOL_BY_NAME, toolName)) {
+    return fail(TOOL_ERRORS.unknownTool);
   }
+  const args =
+    rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs)
+      ? (rawArgs as Record<string, unknown>)
+      : rawArgs === undefined || rawArgs === null
+      ? {}
+      : null;
+  if (!args) return fail(TOOL_ERRORS.invalidArguments);
 
-  // Validate required keys present. Anthropic generally respects the
-  // schema, but defensive validation is cheap and avoids confusing
-  // Postgres errors when child_id is missing.
-  const required = tool.input_schema.required ?? [];
-  for (const key of required) {
-    if (args[key] === undefined || args[key] === null || args[key] === "") {
-      return {
-        ok: false,
-        is_error: true,
-        content: `Missing required arg: ${key}`,
-      };
-    }
-  }
+  const call = buildRpcCall(toolName as ToolName, args);
+  if (!call) return fail(TOOL_ERRORS.invalidArguments);
 
   try {
-    let rpcName: string;
-    let rpcArgs: Record<string, unknown>;
-
-    switch (toolName as ToolName) {
-      case "list_accessible_children":
-        rpcName = "list_accessible_children";
-        rpcArgs = {};
-        break;
-
-      case "get_child_profile":
-        rpcName = "get_child_profile";
-        rpcArgs = { _child_id: args.child_id };
-        break;
-
-      case "get_recent_sleep":
-        rpcName = "get_recent_sleep";
-        rpcArgs = { _child_id: args.child_id };
-        if (typeof args.hours === "number") rpcArgs._hours = args.hours;
-        break;
-
-      case "get_recent_feeds":
-        rpcName = "get_recent_feeds";
-        rpcArgs = { _child_id: args.child_id };
-        if (typeof args.hours === "number") rpcArgs._hours = args.hours;
-        break;
-
-      case "get_recent_diapers":
-        rpcName = "get_recent_diapers";
-        rpcArgs = { _child_id: args.child_id };
-        if (typeof args.hours === "number") rpcArgs._hours = args.hours;
-        break;
-
-      case "get_growth":
-        rpcName = "get_growth";
-        rpcArgs = { _child_id: args.child_id };
-        break;
-
-      case "get_milestones":
-        rpcName = "get_milestones";
-        rpcArgs = { _child_id: args.child_id };
-        if (typeof args.status === "string") rpcArgs._status = args.status;
-        break;
-
-      case "get_illnesses":
-        rpcName = "get_illnesses";
-        rpcArgs = { _child_id: args.child_id };
-        if (typeof args.active_only === "boolean") rpcArgs._active_only = args.active_only;
-        break;
-
-      case "get_vaccinations":
-        rpcName = "get_vaccinations";
-        rpcArgs = { _child_id: args.child_id };
-        if (typeof args.upcoming_only === "boolean") rpcArgs._upcoming_only = args.upcoming_only;
-        break;
-
-      case "get_allergens":
-        rpcName = "get_allergens";
-        rpcArgs = { _child_id: args.child_id };
-        break;
-
-      case "get_summary":
-        rpcName = "get_summary";
-        rpcArgs = { _child_id: args.child_id };
-        if (typeof args.days === "number") rpcArgs._days = args.days;
-        break;
-
-      default: {
-        // Exhaustiveness check — TypeScript will flag a missing case here.
-        const _exhaustive: never = toolName as never;
-        void _exhaustive;
-        return {
-          ok: false,
-          is_error: true,
-          content: `Unhandled tool: ${toolName}`,
-        };
+    // Co-parent-only gate for every child-scoped tool. A foreign, archived,
+    // caregiver-only or viewer-only child all land on the same notFound.
+    if ("_child_id" in call.rpcArgs) {
+      const { data: allowed, error: gateErr } = await supabase.rpc(
+        "mcp_can_read_child",
+        { _child_id: call.rpcArgs._child_id },
+      );
+      if (gateErr) {
+        console.error(`dispatchChildDataTool[${toolName}] gate error:`, gateErr);
+        return fail(TOOL_ERRORS.failed);
       }
+      if (allowed !== true) return fail(TOOL_ERRORS.notFound);
     }
 
-    const { data, error } = await supabase.rpc(rpcName, rpcArgs);
-
+    const { data, error } = await supabase.rpc(call.rpcName, call.rpcArgs);
     if (error) {
       console.error(`dispatchChildDataTool[${toolName}] RPC error:`, error);
-      return {
-        ok: false,
-        is_error: true,
-        content: error.message ?? `RPC ${rpcName} failed`,
-      };
+      return fail(TOOL_ERRORS.failed);
     }
-
-    // RLS-filtered rows can legitimately come back as null / empty array.
-    // Stringify whatever we got — Claude needs a string content block.
-    return {
-      ok: true,
-      content: JSON.stringify(data ?? null),
-    };
+    if (toolName === "get_child_profile" && data == null) {
+      return fail(TOOL_ERRORS.notFound);
+    }
+    return { ok: true, content: JSON.stringify(data ?? null) };
   } catch (err) {
     console.error(`dispatchChildDataTool[${toolName}] threw:`, err);
-    return {
-      ok: false,
-      is_error: true,
-      content: err instanceof Error ? err.message : String(err),
-    };
+    return fail(TOOL_ERRORS.failed);
   }
 }

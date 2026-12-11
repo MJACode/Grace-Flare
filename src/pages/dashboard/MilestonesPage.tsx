@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -24,9 +24,10 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Skeleton } from "@/components/ui/skeleton";
 import { RetroactiveMilestoneCatchUp } from "@/components/onboarding/RetroactiveMilestoneCatchUp";
 import { WhatToExpectCard } from "@/components/WhatToExpectCard";
-import { format } from "date-fns";
+import { format, parseISO } from "date-fns";
 import { useDeleteWithUndo } from "@/hooks/useDeleteWithUndo";
 import { computeProgress } from "@/lib/milestoneProgress";
+import { SIGNS_PROGRAM_ENABLED } from "@/lib/signsPromo";
 
 function CustomMilestoneCard({ milestone, onDelete }: {
   milestone: any;
@@ -38,7 +39,7 @@ function CustomMilestoneCard({ milestone, onDelete }: {
         <div className="flex items-center gap-3">
           <div className="flex-1 min-w-0">
             <p className="text-sm font-semibold">{milestone.name}</p>
-            <p className="text-xs text-muted-foreground">{format(new Date(milestone.achieved_at), "MMM d, yyyy")}</p>
+            <p className="text-xs text-muted-foreground">{format(parseISO(milestone.achieved_at), "MMM d, yyyy")}</p>
           </div>
           <div className="flex items-center gap-1">
             <Button variant="ghost" size="icon" className="h-12 w-12 -my-2 -mr-1 text-muted-foreground hover:text-destructive" onClick={onDelete} aria-label="Delete milestone">
@@ -52,6 +53,18 @@ function CustomMilestoneCard({ milestone, onDelete }: {
 }
 
 export default function MilestonesPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = searchParams.get("tab") === "activities" ? "activities" : "development";
+  const setTab = (next: string) =>
+    setSearchParams(
+      (prev) => {
+        const params = new URLSearchParams(prev);
+        if (next === "activities") params.set("tab", next);
+        else params.delete("tab");
+        return params;
+      },
+      { replace: true },
+    );
   const { user } = useAuth();
   const { activeChild } = useChildren();
   const queryClient = useQueryClient();
@@ -98,7 +111,7 @@ export default function MilestonesPage() {
       if (existing) {
         const { error } = await supabase.from("child_speech").update({
           status,
-          achieved_at: status === "achieved" ? new Date().toISOString().split("T")[0] : null,
+          achieved_at: status === "achieved" ? format(new Date(), "yyyy-MM-dd") : null,
         }).eq("id", existing.id);
         if (error) throw error;
       } else {
@@ -107,7 +120,7 @@ export default function MilestonesPage() {
           parent_id: user!.id,
           milestone_id: milestoneId,
           status,
-          achieved_at: status === "achieved" ? new Date().toISOString().split("T")[0] : null,
+          achieved_at: status === "achieved" ? format(new Date(), "yyyy-MM-dd") : null,
         });
         if (error) throw error;
       }
@@ -255,7 +268,7 @@ export default function MilestonesPage() {
         </p>
       </div>
 
-      <Tabs defaultValue="development" className="w-full">
+      <Tabs value={tab} onValueChange={setTab} className="w-full">
         <TabsList className="grid w-full grid-cols-2 h-14 p-1 bg-muted/60">
           <TabsTrigger
             value="development"
@@ -469,25 +482,8 @@ export default function MilestonesPage() {
 
               <WordJournal childId={activeChild.id} ageMonths={ageMonths} />
 
-              <Link to="/dashboard/signs" className="block touch-target">
-                <Card className="border-0 bg-milestones-bg active:scale-[0.99] transition-transform">
-                  <CardContent className="p-4 flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-milestones/15 flex items-center justify-center shrink-0">
-                      <Hand className="w-5 h-5 text-milestones" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-semibold">Sign Language</p>
-                      <p className="text-xs text-muted-foreground">
-                        Teach your baby to tell you what they need — before words.
-                      </p>
-                    </div>
-                    <ChevronRight className="w-5 h-5 text-muted-foreground shrink-0" />
-                  </CardContent>
-                </Card>
-              </Link>
-
               {ageMonths >= 9 && (
-                <PremiumGate feature="speech-class" variant="replace">
+                <PremiumGate feature="speech-class">
                   <SpeechClass
                     childId={activeChild.id}
                     childName={activeChild.name}
@@ -501,7 +497,28 @@ export default function MilestonesPage() {
           )}
         </TabsContent>
 
-        <TabsContent value="activities" className="mt-4">
+        <TabsContent value="activities" className="mt-4 space-y-5">
+          {activeChild && (
+            <Link to="/dashboard/signs" className="block touch-target">
+              <Card className="border-0 bg-milestones-bg active:scale-[0.99] transition-transform">
+                <CardContent className="p-4 flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-milestones/15 flex items-center justify-center shrink-0">
+                    <Hand className="w-5 h-5 text-milestones" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-semibold">Sign Language</p>
+                    <p className="text-xs text-muted-foreground">
+                      {SIGNS_PROGRAM_ENABLED
+                        ? "Teach your baby to tell you what they need — before words."
+                        : "Coming soon — tap to request early access."}
+                    </p>
+                  </div>
+                  <ChevronRight className="w-5 h-5 text-muted-foreground shrink-0" />
+                </CardContent>
+              </Card>
+            </Link>
+          )}
+
           <ActivitiesSection
             child={activeChild}
             ageMonths={ageMonths}

@@ -3,25 +3,34 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Skeleton } from "@/components/ui/skeleton";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { queryClient } from "@/lib/queryClient";
+import { startNetworkStatus } from "@/lib/networkStatus";
+import { OfflineQueryProvider } from "@/components/OfflineQueryProvider";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider } from "@/hooks/useAuth";
 import { ThemeProvider } from "@/hooks/useTheme";
 import Auth from "./pages/Auth";
 import ResetPassword from "./pages/ResetPassword";
 import AcceptInvite from "./pages/AcceptInvite";
+import GiftPage from "./pages/GiftPage";
 import DashboardLayout from "./components/DashboardLayout";
+import { SignupConsentGate } from "./components/SignupConsentGate";
 import Dashboard from "./pages/Dashboard";
 import { DeepLinkHandler } from "./components/DeepLinkHandler";
+import { PushBridge } from "./components/PushBridge";
 import { WatchBridge } from "./integrations/watch/WatchBridge";
 import ErrorBoundary from "./components/ErrorBoundary";
 import SleepPage from "./pages/dashboard/SleepPage";
 import SleepHistoryPage from "./pages/dashboard/SleepHistoryPage";
 import DiapersPage from "./pages/dashboard/DiapersPage";
 import FeedingPage from "./pages/dashboard/FeedingPage";
+import VitaminsPage from "./pages/dashboard/VitaminsPage";
+import { FEEDING_ALLERGENS_PATH } from "@/lib/feedingRoutes";
 
 import MilestonesPage from "./pages/dashboard/MilestonesPage";
 import ChildContextPage from "./pages/dashboard/ChildContextPage";
+import AiAssistantPage from "./pages/dashboard/AiAssistantPage";
 import LeapsPage from "./pages/dashboard/LeapsPage";
 import GrowthPage from "./pages/dashboard/GrowthPage";
 import ProfilePage from "./pages/dashboard/ProfilePage";
@@ -79,24 +88,30 @@ const SignsPageFallback = () => (
   </div>
 );
 
-const queryClient = new QueryClient();
+startNetworkStatus();
 
 const App = () => (
   <QueryClientProvider client={queryClient}>
     <AuthProvider>
+      <OfflineQueryProvider>
       <ThemeProvider>
       <TooltipProvider>
         <Toaster />
         <Sonner />
         <BrowserRouter>
           <DeepLinkHandler />
+          <PushBridge />
           <WatchBridge />
           <ErrorBoundary>
+            {/* Public routes below must also be listed in EXEMPT_PATHS / EXEMPT_PREFIXES (src/lib/signupConsent.ts). */}
+            <SignupConsentGate>
             <Routes>
               <Route path="/" element={<Navigate to="/dashboard" replace />} />
               <Route path="/auth" element={<Auth />} />
               <Route path="/reset-password" element={<ResetPassword />} />
               <Route path="/invite/:code" element={<AcceptInvite />} />
+              {/* Baby Future Fund: logged-out page relatives open from a parent's link. */}
+              <Route path="/gift/:token" element={<GiftPage />} />
               <Route path="/upgrade" element={<Upgrade />} />
               <Route path="/dashboard" element={<DashboardLayout />}>
                 <Route index element={<Dashboard />} />
@@ -104,7 +119,8 @@ const App = () => (
                 <Route path="sleep/history" element={<SleepHistoryPage />} />
                 <Route path="diapers" element={<DiapersPage />} />
                 <Route path="feeding" element={<FeedingPage />} />
-                <Route path="allergens" element={<Navigate to="/dashboard/feeding" replace />} />
+                <Route path="allergens" element={<Navigate to={FEEDING_ALLERGENS_PATH} replace />} />
+                <Route path="vitamins" element={<VitaminsPage />} />
                 <Route path="milestones" element={<MilestonesPage />} />
                 <Route
                   path="signs"
@@ -115,6 +131,7 @@ const App = () => (
                   }
                 />
                 <Route path="child-context" element={<ChildContextPage />} />
+                <Route path="ai-assistant" element={<AiAssistantPage />} />
                 <Route path="leaps" element={<LeapsPage />} />
                 <Route path="growth" element={<GrowthPage />} />
                 <Route path="profile" element={<ProfilePage />} />
@@ -140,10 +157,12 @@ const App = () => (
               <Route path="/vpc-confirm" element={<VpcConfirmPage />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
+            </SignupConsentGate>
           </ErrorBoundary>
         </BrowserRouter>
       </TooltipProvider>
       </ThemeProvider>
+      </OfflineQueryProvider>
     </AuthProvider>
   </QueryClientProvider>
 );

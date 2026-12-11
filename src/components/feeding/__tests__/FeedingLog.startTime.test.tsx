@@ -1,4 +1,5 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { format } from "date-fns";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import FeedingLog from "@/components/feeding/FeedingLog";
 import type { ActiveFeedRow } from "@/hooks/useActiveFeed";
@@ -7,6 +8,8 @@ const ROW_LOGGED_AT = new Date(Date.now() - 45 * 60 * 1000).toISOString();
 const CORRECTED_AT = new Date(Date.now() - 90 * 60 * 1000).toISOString();
 
 let activeRow: ActiveFeedRow | null = null;
+
+const hm = (iso: string) => format(new Date(iso), "h:mm a");
 
 const { writes } = vi.hoisted(() => ({
   writes: [] as Array<{ op: "update" | "insert"; payload: Record<string, unknown>; id?: string }>,
@@ -21,6 +24,7 @@ vi.mock("@/integrations/supabase/client", () => {
         if (col === "id") state.id = val;
         return chain;
       },
+      neq: () => chain,
       is: () => chain,
       in: () => chain,
       gte: () => chain,
@@ -42,12 +46,14 @@ vi.mock("@/integrations/supabase/client", () => {
       },
       then: (resolve: (v: unknown) => unknown) => {
         if (state.op) writes.push({ op: state.op, payload: state.payload ?? {}, id: state.id });
-        return Promise.resolve({ data: [], error: null }).then(resolve);
+        // An UPDATE returns the row it changed; zero rows reads as RLS-blocked.
+        const data = state.op === "update" ? [{ id: state.id }] : [];
+        return Promise.resolve({ data, error: null }).then(resolve);
       },
     };
     return chain;
   };
-  return { supabase: { from: () => makeChain() } };
+  return { supabase: { auth: { getSession: async () => ({ data: { session: { access_token: "t", user: { id: "parent-1" } } }, error: null }) }, from: () => makeChain() } };
 });
 
 vi.mock("@/hooks/use-toast", () => ({
@@ -73,7 +79,8 @@ vi.mock("@/components/feeding/FeedCoachCard", () => ({ FeedCoachCard: () => null
 // The real wheel picker can't be driven from jsdom, and PastSessionSheet renders
 // its own copies — the testids are label-scoped so the dialog's "Started" field
 // is addressable on its own.
-vi.mock("@/components/MobileDateTimePicker", () => ({
+vi.mock("@/components/MobileDateTimePicker", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/MobileDateTimePicker")>()),
   MobileDateTimePicker: ({
     value,
     onChange,
@@ -165,6 +172,12 @@ const startedValue = () => {
   return dialogPicker?.textContent ?? "";
 };
 
+// "Started" sits in a collapsed time row; its picker renders once expanded.
+const showTimes = async () => {
+  const toggle = await screen.findByTestId("time-range-toggle");
+  if (toggle.getAttribute("aria-expanded") === "false") fireEvent.click(toggle);
+};
+
 const applyPastFeed = async () => {
   fireEvent.click(await screen.findByText("Add past feed"));
   await waitFor(() => expect(screen.getByRole("radio", { name: "30m" })).toBeInTheDocument());
@@ -186,6 +199,7 @@ describe("FeedingLog start time when a live timer row is bound", () => {
     renderLog();
 
     await waitFor(() => expect(screen.getByText("Log a Feed")).toBeInTheDocument());
+    await showTimes();
     await waitFor(() => expect(startedValue()).toBe(ROW_LOGGED_AT));
   });
 
@@ -193,6 +207,7 @@ describe("FeedingLog start time when a live timer row is bound", () => {
     activeRow = bottleRow();
     renderLog();
 
+    await showTimes();
     await waitFor(() => expect(startedValue()).toBe(ROW_LOGGED_AT));
     fireEvent.click(screen.getByRole("button", { name: "Save Feed" }));
 
@@ -206,6 +221,7 @@ describe("FeedingLog start time when a live timer row is bound", () => {
     activeRow = bottleRow();
     renderLog();
 
+    await showTimes();
     await waitFor(() => expect(startedValue()).toBe(ROW_LOGGED_AT));
     fireEvent.click(screen.getByTestId("correct-Started"));
     expect(startedValue()).toBe(CORRECTED_AT);
@@ -227,18 +243,27 @@ describe("FeedingLog start time when a live timer row is bound", () => {
     activeRow = breastRow();
     renderLog();
 
-    await waitFor(() => expect(startedValue()).toBe(ROW_LOGGED_AT));
-    fireEvent.click(screen.getByTestId("correct-Started"));
-    expect(startedValue()).toBe(CORRECTED_AT);
+    // A live nursing session's Started is read-only in the form; the
+    // correction comes from the timer's Adjust times sheet.
+    await waitFor(() => expect(screen.getByTestId("time-range-summary")).toHaveTextContent(hm(ROW_LOGGED_AT)));
+    expect(screen.queryByTestId("time-range-toggle")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("Adjust times"));
+    await waitFor(() => expect(drawerState()).toBe("open"));
+    const drawer = document.querySelector("[data-vaul-drawer]") as HTMLElement;
+    fireEvent.click(within(drawer).getByTestId("correct-Started"));
+    fireEvent.click(within(drawer).getByRole("button", { name: "Update times" }));
+    await waitFor(() => expect(drawerState()).toBe("closed"));
+    expect(screen.getByTestId("time-range-summary")).toHaveTextContent(hm(CORRECTED_AT));
 
     // Bottle unmounts the timer and unbinds (the live row is a breast one);
     // returning remounts it and binds the same row a second time.
-    fireEvent.click(screen.getByRole("button", { name: "🍼 Bottle" }));
+    fireEvent.click(screen.getByText("🍼 Bottle"));
+    await showTimes();
     await waitFor(() => expect(startedValue()).toBe(CORRECTED_AT));
-    fireEvent.click(screen.getByRole("button", { name: "🤱 Breast" }));
+    fireEvent.click(screen.getByText("🤱 Breast"));
 
-    await waitFor(() => expect(startedValue()).toBe(CORRECTED_AT));
-    fireEvent.click(screen.getByRole("button", { name: "Save Feed" }));
+    await waitFor(() => expect(screen.getByTestId("time-range-summary")).toHaveTextContent(hm(CORRECTED_AT)));
+    fireEvent.click(screen.getByText("Save Feed"));
     await waitFor(() => expect(writes.length).toBeGreaterThan(0));
     const update = writes.find((w) => w.op === "update");
     expect(update?.id).toBe("nursing-row");
@@ -250,6 +275,7 @@ describe("FeedingLog start time when a live timer row is bound", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: /Log a feed/i }));
     fireEvent.click(screen.getByRole("button", { name: "🍼 Bottle" }));
+    await showTimes();
     fireEvent.click(screen.getByTestId("correct-Started"));
     expect(startedValue()).toBe(CORRECTED_AT);
 
@@ -267,14 +293,15 @@ describe("FeedingLog start time when a live timer row is bound", () => {
     expect(writes.find((w) => w.op === "insert")?.payload.logged_at).toBe(CORRECTED_AT);
   });
 
-  it("logs a solid at now, not at the bound bottle session's start", async () => {
+  it("logs a pump at now, not at the bound bottle session's start", async () => {
     activeRow = bottleRow();
     renderLog();
 
+    await showTimes();
     await waitFor(() => expect(startedValue()).toBe(ROW_LOGGED_AT));
-    fireEvent.click(screen.getByRole("button", { name: "🥣 Solid" }));
+    fireEvent.click(screen.getByRole("button", { name: "🧴 Pump" }));
 
-    // Leaving bottle drops the row, so the solid entry is a fresh INSERT that
+    // Leaving bottle drops the row, so the pump entry is a fresh INSERT that
     // must not inherit the hour the bottle session began.
     await waitFor(() => expect(startedValue()).not.toBe(ROW_LOGGED_AT));
     fireEvent.click(screen.getByRole("button", { name: "Save Feed" }));
@@ -293,6 +320,7 @@ describe("FeedingLog when the dialog is closed without saving", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: /Log a feed/i }));
     await waitFor(() => expect(screen.getByText("Log a Feed")).toBeInTheDocument());
+    await showTimes();
     fireEvent.click(screen.getByTestId("correct-Started"));
     expect(startedValue()).toBe(CORRECTED_AT);
 
@@ -307,6 +335,7 @@ describe("FeedingLog when the dialog is closed without saving", () => {
     activeRow = bottleRow();
     rerenderLog(rerender);
 
+    await showTimes();
     await waitFor(() => expect(startedValue()).toBe(ROW_LOGGED_AT));
     fireEvent.click(screen.getByRole("button", { name: "Save Feed" }));
 
@@ -320,9 +349,9 @@ describe("FeedingLog when the dialog is closed without saving", () => {
     activeRow = bottleRow();
     renderLog();
 
+    await showTimes();
     await waitFor(() => expect(startedValue()).toBe(ROW_LOGGED_AT));
-    fireEvent.click(screen.getByRole("button", { name: "🥣 Solid" }));
-    fireEvent.change(screen.getByPlaceholderText("e.g. pureed sweet potato"), {
+    fireEvent.change(screen.getByPlaceholderText("Any observations..."), {
       target: { value: "avocado" },
     });
 
@@ -357,6 +386,7 @@ describe("FeedingLog start time when no row is bound", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Log a feed/i }));
 
     await applyPastFeed();
+    await showTimes();
     const applied = startedValue();
     expect(Date.now() - new Date(applied).getTime()).toBeGreaterThan(25 * 60 * 1000);
 

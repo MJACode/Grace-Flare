@@ -1,6 +1,7 @@
 import {
   lastSignActivityKey,
   signsPromoMode,
+  signsSlotEligible,
   type SignsPromoInput,
 } from "@/lib/signsPromo";
 import { DEFAULT_TRACKING_SCHEDULE } from "@/lib/trackingDay";
@@ -10,8 +11,9 @@ const NOW = new Date(2024, 6, 15, 12);
 function input(overrides: Partial<SignsPromoInput> = {}): SignsPromoInput {
   return {
     child: { date_of_birth: "2024-01-15" },
-    briefingVisible: true,
+    hostVisible: true,
     now: NOW,
+    programEnabled: true,
     schedule: DEFAULT_TRACKING_SCHEDULE,
     homeQuickTiles: ["food", "sleep", "diaper", "milestone"],
     promoDismissed: false,
@@ -26,6 +28,15 @@ function input(overrides: Partial<SignsPromoInput> = {}): SignsPromoInput {
 function started(lastActivityKey: string, overrides: Partial<SignsPromoInput> = {}) {
   return input({ started: true, lastActivityKey, ...overrides });
 }
+
+describe("signsPromoMode — program switched off", () => {
+  it("shows neither the promo nor the nudge, and keeps the sign queries off", () => {
+    expect(signsPromoMode(input({ programEnabled: false }))).toBeNull();
+    expect(signsPromoMode(started("2024-07-01", { programEnabled: false }))).toBeNull();
+    expect(signsSlotEligible({ child: { date_of_birth: "2024-01-15" }, hostVisible: true, now: NOW, programEnabled: false })).toBe(false);
+    expect(signsSlotEligible({ child: { date_of_birth: "2024-01-15" }, hostVisible: true, now: NOW, programEnabled: true })).toBe(true);
+  });
+});
 
 describe("signsPromoMode — first-time promo", () => {
   it("shows at 6 months", () => {
@@ -54,8 +65,8 @@ describe("signsPromoMode — first-time promo", () => {
     expect(signsPromoMode(input({ promoDismissed: true }))).toBeNull();
   });
 
-  it("hides when the briefing is hidden", () => {
-    expect(signsPromoMode(input({ briefingVisible: false }))).toBeNull();
+  it("hides when the host section is hidden", () => {
+    expect(signsPromoMode(input({ hostVisible: false }))).toBeNull();
   });
 
   it("hides for an expected baby and with no child", () => {
@@ -120,8 +131,8 @@ describe("signsPromoMode — comeback nudge", () => {
     expect(signsPromoMode(input({ started: true, lastActivityKey: null }))).toBeNull();
   });
 
-  it("keeps the age, briefing, and expected-baby gates", () => {
-    expect(signsPromoMode(started("2024-07-01", { briefingVisible: false }))).toBeNull();
+  it("keeps the age, host-section, and expected-baby gates", () => {
+    expect(signsPromoMode(started("2024-07-01", { hostVisible: false }))).toBeNull();
     expect(
       signsPromoMode(started("2024-07-01", { child: { date_of_birth: "2024-01-16" } })),
     ).toBeNull();

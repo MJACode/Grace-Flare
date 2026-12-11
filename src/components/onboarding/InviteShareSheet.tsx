@@ -22,6 +22,8 @@ import {
 } from "@/lib/partnerInvite";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/hooks/use-toast";
+import { usePremium } from "@/hooks/usePremium";
+import { CaregiverCoachChoice } from "@/components/onboarding/PartnerRolePicker";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -45,6 +47,11 @@ export function InviteShareSheet({
   const [url, setUrl] = useState<string | null>(null);
   const [code, setCode] = useState<string | null>(null);
   const [showQr, setShowQr] = useState(false);
+  const [caregiverCoach, setCaregiverCoach] = useState(false);
+  const { isPremium } = usePremium();
+  // The choice rides on the invite row, so it's made here, before the row
+  // exists, and locks once it does.
+  const showCoachChoice = role === "caregiver" && isPremium;
 
   // Track whether an in-flight create call is happening so concurrent button
   // taps don't double-insert.
@@ -61,6 +68,7 @@ export function InviteShareSheet({
     setUrl(null);
     setCode(null);
     setShowQr(false);
+    setCaregiverCoach(false);
     if (priorCode && !priorWasShared) {
       void supabase
         .from("partner_invitations")
@@ -76,7 +84,11 @@ export function InviteShareSheet({
     creatingRef.current = true;
     setStatus("creating");
     try {
-      const r = await createPartnerInvite({ ownerId, role });
+      const r = await createPartnerInvite({
+        ownerId,
+        role,
+        caregiverCoach: showCoachChoice && caregiverCoach,
+      });
       setUrl(r.url);
       setCode(r.inviteCode);
       setStatus("ready");
@@ -96,12 +108,15 @@ export function InviteShareSheet({
   async function handleShare() {
     const inv = await ensureInvite();
     if (!inv) return;
-    const ok = await shareInvite({ url: inv.url, babyName, inviterName, role });
-    if (ok) {
-      setStatus("shared");
-      toast({ title: "Invite sent! 🎉" });
-      onSent?.(inv.code);
-    }
+    const result = await shareInvite({ url: inv.url, babyName, inviterName, role });
+    if (result === "dismissed") return;
+    setStatus("shared");
+    toast(
+      result === "copied"
+        ? { title: "Invite copied", description: "Paste it into a text or email to send it." }
+        : { title: "Invite sent! 🎉" },
+    );
+    onSent?.(inv.code);
   }
 
   async function handleCopy() {
@@ -143,6 +158,20 @@ export function InviteShareSheet({
             <QrPanel url={url} onBack={() => setShowQr(false)} />
           ) : (
             <>
+              {showCoachChoice && (
+                <div className="space-y-2 pb-1">
+                  <p className="text-sm font-semibold">What can they use?</p>
+                  <CaregiverCoachChoice
+                    value={caregiverCoach}
+                    onChange={setCaregiverCoach}
+                    disabled={code !== null || busy}
+                    idPrefix="invite-caregiver-coach"
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    You can change this anytime in Profile → Partner Access.
+                  </p>
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-2">
                 <ShareTile
                   icon={<MessageSquare className="w-5 h-5" />}
@@ -168,6 +197,7 @@ export function InviteShareSheet({
                 className="w-full flex items-center gap-3 rounded-xl border border-border bg-card px-3 py-3 text-left disabled:opacity-50"
               >
                 <Link2 className="w-4 h-4 text-muted-foreground shrink-0" />
+                {/* Monospace on purpose: a copyable link needs l/1/I to stay distinguishable. */}
                 <span className="flex-1 text-xs font-mono text-muted-foreground truncate">
                   {url ?? "Copy invite link"}
                 </span>
@@ -230,25 +260,43 @@ function ShareTile({
       </span>
       <span className="mt-auto">
         <div className="text-sm font-semibold">{title}</div>
-        <div className="text-[11px] opacity-70">{sub}</div>
+        <div className="text-xs opacity-70">{sub}</div>
       </span>
     </button>
   );
 }
 
 function QrPanel({ url, onBack }: { url: string; onBack: () => void }) {
-  // Use a public QR endpoint — keeps the bundle tiny.
-  // Server-rendered PNG, 240px square.
-  const qrSrc = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(url)}`;
+  // Drawn on the device. The invite URL is a credential for the child's
+  // records, so it is not sent to a QR rendering service.
+  const [qrSrc, setQrSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    import("qrcode")
+      .then((mod) => mod.toDataURL(url, { width: 240, margin: 1, errorCorrectionLevel: "M" }))
+      .then((dataUrl) => {
+        if (!cancelled) setQrSrc(dataUrl);
+      })
+      .catch(() => {
+        if (!cancelled) setQrSrc(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [url]);
   return (
     <div className="flex flex-col items-center gap-4 py-2">
-      <img
-        src={qrSrc}
-        alt="Invite QR code"
-        width={240}
-        height={240}
-        className="rounded-2xl border border-border bg-white p-2"
-      />
+      {qrSrc ? (
+        <img
+          src={qrSrc}
+          alt="Invite QR code"
+          width={240}
+          height={240}
+          className="rounded-2xl border border-border bg-white p-2"
+        />
+      ) : (
+        <div className="w-[240px] h-[240px] rounded-2xl border border-border bg-muted" aria-hidden />
+      )}
       <p className="text-xs text-muted-foreground text-center max-w-[260px]">
         Have them open the camera and point at this code.
       </p>

@@ -138,7 +138,6 @@ export function ActivitiesSection({
       <div className="space-y-5">
         <PremiumGate
           feature="activity-library"
-          variant="replace"
           label="Weekly Play Plan"
           description="Unlock with Flare+ — a 7-day play plan built around your baby's age, interests, and temperament."
         >
@@ -152,7 +151,6 @@ export function ActivitiesSection({
             {remaining > 0 && (
               <PremiumGate
                 feature="activity-library"
-                variant="replace"
                 label={`${remaining} more activities for this age`}
                 description="Unlock with Flare+ — the full library of age-matched play ideas across all five domains."
               >
@@ -196,7 +194,6 @@ export function ActivitiesSection({
     <div className="space-y-5">
       <PremiumGate
         feature="activity-library"
-        variant="replace"
         label="Weekly Play Plan"
         description="Unlock with Flare+ — a 7-day play plan built around your baby's age, interests, and temperament."
       >
