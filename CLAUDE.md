@@ -54,8 +54,9 @@ Full source: `C:\Users\Matth\OneDrive\Documents\Claude\Projects\Speech App\Grace
 
 ### Colors
 All colors are defined as CSS HSL variables in `src/index.css` and exposed as Tailwind utilities. **Never hardcode hex values in product code.**
-- Primary: `--primary` / Forest Teal `hsl(152 45% 48%)` — CTAs, active states, icon backgrounds
-- Accent: `--accent` / Warm Orange `hsl(30 70% 55%)` — highlights, the flare mark, notifications
+- Primary: `--primary` / Forest Teal `hsl(152 45% 35%)` — CTAs, active states, icon backgrounds. Darkened from 48% lightness on 2026-12-11 so white text on it passes WCAG AA (4.7:1; the old value was 2.7:1). The module colour `--feeding` keeps the brighter teal.
+- Accent: `--accent` / Warm Orange `hsl(30 70% 55%)` — highlights, the flare mark, notifications. Text on it is Deep Slate (`--accent-foreground`), never white (white on orange is 2.7:1).
+- Button hover for `ghost`/`outline` is `bg-muted`, not `bg-accent` — orange is for highlights, not hover states.
 - Background: `--background` / Warm Cream `hsl(30 40% 98%)`
 - Foreground: `--foreground` / Deep Slate `hsl(240 10% 20%)`
 - Module colors: `bg-sleep`, `bg-feeding`, `bg-diapers`, `bg-milestones`, `bg-finance` (+ `-bg` tint variants for card fills)
