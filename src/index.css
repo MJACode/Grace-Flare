@@ -279,3 +279,71 @@
     @apply font-sans text-xs font-semibold uppercase tracking-wider;
   }
 }
+
+/* Night mode: a dimmer, warmer variant of .dark for night feeds. ThemeProvider
+   always sets .dark alongside .night, so only the overridden tokens live here.
+   WCAG contrast: foreground on background 8.8:1, on card 8.3:1; muted text on
+   card 5.1:1; primary/accent foregrounds 4.9:1 / 5.1:1. Destructive and success
+   are also used as text, so they stay light: on card 4.6:1 / 5.0:1, with their
+   dark foregrounds 4.9:1 / 5.3:1. */
+@layer base {
+  .dark.night {
+    --background: 24 18% 5%;
+    --foreground: 32 30% 66%;
+
+    --card: 24 14% 8%;
+    --card-foreground: 32 30% 66%;
+
+    --popover: 24 14% 8%;
+    --popover-foreground: 32 30% 66%;
+
+    --primary: 152 32% 42%;
+    --primary-foreground: 24 18% 5%;
+
+    --secondary: 24 12% 11%;
+    --secondary-foreground: 32 30% 66%;
+
+    --muted: 24 12% 11%;
+    --muted-foreground: 30 14% 52%;
+
+    --accent: 30 52% 46%;
+    --accent-foreground: 24 18% 5%;
+
+    --destructive: 0 50% 58%;
+    --destructive-foreground: 24 18% 5%;
+
+    --border: 24 10% 13%;
+    --input: 24 10% 13%;
+    --ring: 152 32% 42%;
+
+    --sleep: 230 35% 58%;
+    --sleep-bg: 230 18% 11%;
+    --feeding: 152 32% 42%;
+    --feeding-bg: 152 16% 10%;
+    --diapers: 35 55% 50%;
+    --diapers-bg: 35 25% 10%;
+    --milestones: 280 30% 58%;
+    --milestones-bg: 280 18% 10%;
+    --finance: 172 32% 43%;
+    --finance-bg: 172 16% 10%;
+
+    --sidebar-background: 24 18% 4%;
+    --sidebar-foreground: 32 30% 66%;
+    --sidebar-primary: 152 32% 42%;
+    --sidebar-primary-foreground: 24 18% 5%;
+    --sidebar-accent: 24 12% 10%;
+    --sidebar-accent-foreground: 32 30% 66%;
+    --sidebar-border: 24 10% 10%;
+    --sidebar-ring: 152 32% 42%;
+
+    --success: 152 35% 43%;
+    --success-foreground: 24 18% 5%;
+    --warning: 38 60% 46%;
+    --warning-foreground: 24 18% 5%;
+  }
+
+  .night .animate-ping,
+  .night .animate-pulse {
+    animation: none;
+  }
+}

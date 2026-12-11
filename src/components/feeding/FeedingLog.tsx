@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 import { format, subDays, startOfDay } from "date-fns";
 import { AddChildDialog } from "@/components/AddChildDialog";
 import { toast } from "@/hooks/use-toast";
+import { ToastAction } from "@/components/ui/toast";
 import { SevenDayChart } from "@/components/charts/SevenDayChart";
 import NursingTimer from "@/components/feeding/NursingTimer";
 import { FeedCoachCard } from "@/components/feeding/FeedCoachCard";
@@ -625,7 +626,7 @@ const FeedingLog = forwardRef<FeedingLogHandle, FeedingLogProps>(function Feedin
     return { logged, failed };
   };
 
-  const saveFeedRow = async (): Promise<{ result: SubmitResult; logId: string }> => {
+  const saveFeedRow = async (): Promise<{ result: SubmitResult; logId: string; inserted?: FeedingLogRow }> => {
     if (editingId) {
       // Editing an existing completed log.
       return { logId: editingId, result: await submitLog({
@@ -668,6 +669,7 @@ const FeedingLog = forwardRef<FeedingLogHandle, FeedingLogProps>(function Feedin
     return {
       logId: row.id,
       result: await submitLog({ action: "insert", table: "feeding_logs", rowId: row.id, childId: row.child_id, row }),
+      inserted: row as FeedingLogRow,
     };
   };
 
@@ -730,15 +732,18 @@ const FeedingLog = forwardRef<FeedingLogHandle, FeedingLogProps>(function Feedin
       if (isSolids !== (feedType === "solid")) {
         throw new Error("This entry doesn't match this tab. Close it and log it again.");
       }
-      const { result, logId } = await saveFeedRow();
+      const { result, logId, inserted } = await saveFeedRow();
       const servings = await logFeedServings();
       const tracker = await saveAllergenPlan();
       const avoid = await saveReactionFood(logId, result);
       if (avoid === "failed" && reactionFoodToSave) unsavedReactionFoods.set(logId, reactionFoodToSave);
       else if (avoid === "saved") unsavedReactionFoods.delete(logId);
-      return { result, ...servings, tracker, avoid, avoidFood: reactionFoodToSave };
+      // Undo is offered only for a fresh milk feed: a solid can carry allergen,
+      // reaction and avoid-list writes that removing the feed row would orphan.
+      const undoRow = inserted && inserted.feeding_type !== "solid" ? inserted : null;
+      return { result, ...servings, tracker, avoid, avoidFood: reactionFoodToSave, undoRow };
     },
-    onSuccess: ({ result, logged, failed, tracker, avoid, avoidFood }) => {
+    onSuccess: ({ result, logged, failed, tracker, avoid, avoidFood, undoRow }) => {
       if (logged.length > 0 || failed.length > 0 || tracker) {
         queryClient.invalidateQueries({ queryKey: ["allergen-introductions"] });
         queryClient.invalidateQueries({ queryKey: ["allergen-reactions"] });
@@ -775,7 +780,19 @@ const FeedingLog = forwardRef<FeedingLogHandle, FeedingLogProps>(function Feedin
         : isSolids
           ? editingId ? "Solids updated! ✏️" : "Solids logged! 🥣"
           : editingId ? "Feed updated! ✏️" : "Feed logged! 🍼";
-      toast({ title, ...(description ? { description } : {}) });
+      toast({
+        title,
+        ...(description ? { description } : {}),
+        ...(undoRow
+          ? {
+              action: (
+                <ToastAction altText="Undo saving this feed" className="touch-target" onClick={() => deleteLog.mutate(undoRow)}>
+                  Undo
+                </ToastAction>
+              ),
+            }
+          : {}),
+      });
     },
     onError: (err) => {
       toast({

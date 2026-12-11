@@ -193,3 +193,38 @@ describe("DiapersPage quick-log", () => {
     expect(screen.getByText("Dirty diaper")).toBeInTheDocument();
   });
 });
+
+describe("DiapersPage editLogId deep link", () => {
+  it("opens the edit dialog for the row Home's 'Add color' points at", async () => {
+    historyLogs.current = [
+      {
+        id: "from-home",
+        child_id: "child-1",
+        parent_id: "parent-1",
+        diaper_type: "both",
+        color: null,
+        consistency: null,
+        notes: null,
+        flag_for_attention: false,
+        logged_at: new Date().toISOString(),
+        created_at: new Date().toISOString(),
+        source: "manual",
+      },
+    ];
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={[{ pathname: "/dashboard/diapers", state: { editLogId: "from-home" } }]}>
+          <DiapersPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Edit Diaper Log")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Color: green" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "loose" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Update" }));
+    await waitFor(() => expect(submitLog).toHaveBeenCalledTimes(1));
+    expect(submitLog.mock.calls[0][0]).toMatchObject({ action: "update", rowId: "from-home" });
+  });
+});

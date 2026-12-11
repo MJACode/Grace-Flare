@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import { useAuth } from "./useAuth";
 import { isMilkFeedType, type MilkFeedType } from "@/lib/feedTypeOrder";
+import { isNightModePreference, type NightModePreference } from "@/lib/nightMode";
 
 export type ThemePreference = "light" | "dark" | "system";
 
@@ -24,6 +25,8 @@ export interface Preferences {
   /** `${childId}:${trackingDayKey}` the Home allergen nudge was hidden for. */
   allergenNudgeDismissedFor: string | null;
   theme: ThemePreference;
+  /** Dimmer, warmer dark palette: never, during the family's night window, or always. */
+  nightMode: NightModePreference;
   familyNamePromptDismissed: boolean;
   /** Feature keys this user has asked for early access to (useRequestFeature). */
   requestedFeatures: string[];
@@ -47,6 +50,7 @@ const defaults: Preferences = {
   signsNudgeSnoozedUntil: null,
   allergenNudgeDismissedFor: null,
   theme: "system",
+  nightMode: "off",
   familyNamePromptDismissed: false,
   requestedFeatures: [],
 };
@@ -78,6 +82,10 @@ function loadPrefs(key: string): Preferences {
 
     if (merged.pinnedFeedType !== null && !isMilkFeedType(merged.pinnedFeedType)) {
       merged.pinnedFeedType = null;
+    }
+
+    if (!isNightModePreference(merged.nightMode)) {
+      merged.nightMode = "off";
     }
 
     return merged;

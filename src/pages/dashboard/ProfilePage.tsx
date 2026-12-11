@@ -22,7 +22,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { User, Users, LogOut, Baby, ClipboardList, ChevronDown, Bell, HelpCircle, Shield, Download, Trash2, Moon, Sun, SunMoon, Monitor, Sparkles, ChevronRight, SlidersHorizontal, Bot } from "lucide-react";
+import { User, Users, LogOut, Baby, ClipboardList, ChevronDown, Bell, HelpCircle, Shield, Download, Trash2, Moon, MoonStar, Sun, SunMoon, Monitor, Sparkles, ChevronRight, SlidersHorizontal, Bot } from "lucide-react";
 import PediatricianExport from "@/components/PediatricianExport";
 import ExportHistory from "@/components/ExportHistory";
 import PartnerManagement from "@/components/PartnerManagement";
@@ -36,6 +36,13 @@ import { exportUserData, ExportReadError } from "@/lib/exportUserData";
 import { useQueryClient } from "@tanstack/react-query";
 import { countUnsyncedWrites } from "@/lib/offlineLogs";
 import { formatClock } from "@/lib/trackingDay";
+import { isNightModePreference, NIGHT_MODE_PREFERENCES, type NightModePreference } from "@/lib/nightMode";
+
+const NIGHT_MODE_LABELS: Record<NightModePreference, string> = {
+  off: "Off",
+  auto: "Auto at night",
+  on: "Always on",
+};
 
 const THEME_LABELS: Record<ThemePreference, string> = {
   light: "Light theme",
@@ -118,7 +125,7 @@ export default function ProfilePage() {
   // role and never shows to them.
   const showFlarePlus = !planLoading && (activeChild ? roleResolved && role !== "caregiver" : true);
   const { prefs, setPrefs } = usePreferences();
-  const { theme, setTheme } = useTheme();
+  const { theme, setTheme, nightMode, setNightMode } = useTheme();
   const {
     prefs: notifPrefs,
     isReady: notifPrefsReady,
@@ -223,7 +230,9 @@ export default function ProfilePage() {
     : !notifPrefs.push_enabled
       ? "Push off"
       : `Quiet ${formatClock(notifPrefs.quiet_start)}–${formatClock(notifPrefs.quiet_end)}`;
-  const preferencesSummary = `${THEME_LABELS[theme]}${prefs.calmMode ? " · Calm mode on" : ""}`;
+  const nightModeSummary =
+    nightMode === "auto" ? " · Night mode at night" : nightMode === "on" ? " · Night mode on" : "";
+  const preferencesSummary = `${THEME_LABELS[theme]}${nightModeSummary}${prefs.calmMode ? " · Calm mode on" : ""}`;
 
   return (
     <div className="space-y-5">
@@ -412,6 +421,32 @@ export default function ProfilePage() {
                     <Monitor className="w-4 h-4" /> System
                   </ToggleGroupItem>
                 </ToggleGroup>
+              </div>
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <MoonStar className="w-4 h-4 text-primary" />
+                  <div>
+                    <Label htmlFor="night-mode" className="text-sm font-medium">Night mode</Label>
+                    <p id="night-mode-help" className="text-xs text-muted-foreground">Dims and warms the screen for night feeds.</p>
+                  </div>
+                </div>
+                <Select
+                  value={nightMode}
+                  onValueChange={(value) => {
+                    if (isNightModePreference(value)) setNightMode(value);
+                  }}
+                >
+                  <SelectTrigger id="night-mode" aria-describedby="night-mode-help" className="w-full min-h-[48px] text-sm">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {NIGHT_MODE_PREFERENCES.map((mode) => (
+                      <SelectItem key={mode} value={mode} className="min-h-[48px] text-sm">
+                        {NIGHT_MODE_LABELS[mode]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">

@@ -16,9 +16,9 @@ import { format, differenceInHours, startOfWeek, addDays, isWithinInterval } fro
 import { AddChildDialog } from "@/components/AddChildDialog";
 import { MobileDateTimePicker } from "@/components/MobileDateTimePicker";
 import { toast } from "@/hooks/use-toast";
-import { ToastAction } from "@/components/ui/toast";
 import { PageInstructions } from "@/components/PageInstructions";
 import { useDeleteWithUndo } from "@/hooks/useDeleteWithUndo";
+import { useDiaperQuickLog, type DiaperLogRow } from "@/hooks/useDiaperQuickLog";
 import { useLoggedByNames } from "@/hooks/useLoggedByNames";
 import { LoggedByChip } from "@/components/LoggedByChip";
 import { GroupedLogList } from "@/components/logging/GroupedLogList";
@@ -27,9 +27,6 @@ import { summarizeDiaperDay } from "@/lib/logDaySummary";
 import { QUEUED_TOAST_DESCRIPTION, newLogId, type SubmitResult } from "@/lib/offlineLogs";
 import { usePendingLogIds, useSubmitOfflineLog } from "@/hooks/useOfflineSync";
 import { PendingSyncBadge } from "@/components/PendingSyncBadge";
-import type { Tables } from "@/integrations/supabase/types";
-
-type DiaperLogRow = Tables<"diaper_logs">;
 
 const colors = ["yellow", "green", "brown", "dark-brown", "black", "red"];
 const consistencies = ["watery", "loose", "soft", "formed", "hard/pellets"];
@@ -95,7 +92,7 @@ export default function DiapersPage() {
   const autoOpenedFromFab = useRef(false);
   useEffect(() => {
     if (autoOpenedFromFab.current) return;
-    if ((location.state as any)?.openModal && activeChild) {
+    if ((location.state as { openModal?: boolean } | null)?.openModal && activeChild) {
       autoOpenedFromFab.current = true;
       resetForm();
       setModalOpen(true);
@@ -127,6 +124,19 @@ export default function DiapersPage() {
     setLogTime(new Date(log.logged_at));
     setModalOpen(true);
   };
+
+  // Home's quick-log toast sends "Add color" here with the new row's id. Open
+  // it once, as soon as the row shows up in either list.
+  const editLogId = (location.state as { editLogId?: string } | null)?.editLogId;
+  const openedFromEditLink = useRef<string | null>(null);
+  useEffect(() => {
+    if (!editLogId || openedFromEditLink.current === editLogId) return;
+    const row = logs?.find((l) => l.id === editLogId) ?? history.logs.find((l) => l.id === editLogId);
+    if (!row) return;
+    openedFromEditLink.current = editLogId;
+    openEdit(row);
+    window.history.replaceState({}, document.title);
+  }, [editLogId, logs, history.logs]);
 
   const saveMutation = useMutation({
     // The diaper itself queues offline; this wrapper must not pause with it.
@@ -169,57 +179,7 @@ export default function DiapersPage() {
     },
   });
 
-  const quickLogMutation = useMutation({
-    networkMode: "always",
-    mutationFn: async (type: "wet" | "dirty" | "both") => {
-      // One tap can't know the stool's color or consistency, so leave them
-      // empty rather than record a guess; "Add color" on the toast fills them in.
-      const row = {
-        id: newLogId(),
-        color: null,
-        consistency: null,
-        notes: null,
-        flag_for_attention: false,
-        logged_at: new Date().toISOString(),
-        child_id: activeChild!.id,
-        parent_id: user!.id,
-        diaper_type: type,
-      };
-      const result = await submitLog({ action: "insert", table: "diaper_logs", rowId: row.id, childId: row.child_id, row });
-      // Columns the insert leaves to their defaults are filled in so the row
-      // can go straight into openEdit / the undo delete.
-      const inserted: DiaperLogRow = { ...row, source: "manual", created_at: row.logged_at };
-      return { result, row: inserted };
-    },
-    onSuccess: ({ result, row }, type) => {
-      const labels: Record<typeof type, string> = {
-        wet: "Wet diaper logged! 💧",
-        dirty: "Dirty diaper logged! 💩",
-        both: "Wet + dirty logged! 💧💩",
-      };
-      toast({
-        title: labels[type],
-        ...(result === "queued" ? { description: QUEUED_TOAST_DESCRIPTION } : {}),
-        action:
-          type === "wet" ? (
-            <ToastAction altText="Undo logging this wet diaper" className="touch-target" onClick={() => deleteLog.mutate(row)}>
-              Undo
-            </ToastAction>
-          ) : (
-            <ToastAction altText="Add color and consistency to this diaper" className="touch-target" onClick={() => openEdit(row)}>
-              Add color
-            </ToastAction>
-          ),
-      });
-    },
-    onError: (err) => {
-      toast({
-        title: "Couldn't log diaper",
-        description: err instanceof Error ? err.message : "Please try again.",
-        variant: "destructive",
-      });
-    },
-  });
+  const quickLogMutation = useDiaperQuickLog({ childId: activeChild?.id, onAddColor: openEdit });
 
   if (!activeChild) {
     return (
@@ -295,7 +255,7 @@ export default function DiapersPage() {
         <Button
           onClick={() => quickLogMutation.mutate("both")}
           disabled={quickLogMutation.isPending}
-          className="bg-diapers/40 hover:bg-diapers/50 text-diapers-foreground font-bold touch-target h-14 rounded-xl"
+          className="bg-diapers/40 hover:bg-diapers/50 text-diapers font-bold touch-target h-14 rounded-xl"
         >
           💧💩 Both
         </Button>

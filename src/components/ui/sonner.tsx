@@ -4,11 +4,11 @@ import { Toaster as Sonner, toast } from "sonner";
 type ToasterProps = React.ComponentProps<typeof Sonner>;
 
 const Toaster = ({ ...props }: ToasterProps) => {
-  const { theme } = useTheme();
+  const { theme, nightActive } = useTheme();
 
   return (
     <Sonner
-      theme={theme as ToasterProps["theme"]}
+      theme={(nightActive ? "dark" : theme) as ToasterProps["theme"]}
       className="toaster group"
       toastOptions={{
         classNames: {
