@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import NursingTimer from "@/components/feeding/NursingTimer";
 import type { ActiveFeedRow } from "@/hooks/useActiveFeed";
@@ -211,6 +211,14 @@ beforeEach(() => {
   toastSpy.mockClear();
 });
 
+// Any feed with a minute or more on it asks before it's thrown away.
+const resetAndConfirm = async () => {
+  fireEvent.click(screen.getByText("Reset"));
+  const confirm = await screen.findByRole("alertdialog");
+  fireEvent.click(within(confirm).getByRole("button", { name: "Reset" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+};
+
 const loggedAt = () => screen.getByTestId("logged-at").textContent ?? "";
 const startAuthor = () => screen.getByTestId("start-author").textContent ?? "";
 
@@ -264,7 +272,7 @@ describe("NursingTimer past-feed entry with no live session", () => {
     renderHarness();
     await applyPastFeed("30m");
 
-    fireEvent.click(screen.getByText("Reset"));
+    await resetAndConfirm();
 
     expect(screen.getByTestId("duration")).toHaveTextContent("");
     expect(screen.getByText("Tap a side to start")).toBeInTheDocument();
@@ -276,7 +284,7 @@ describe("NursingTimer past-feed entry with no live session", () => {
     const applied = loggedAt();
     expect(screen.getByTestId("side")).toHaveTextContent("left");
 
-    fireEvent.click(screen.getByText("Reset"));
+    await resetAndConfirm();
 
     // Both were pushed to the parent by the past feed; a cleared form must not
     // keep saving against them.
@@ -302,7 +310,7 @@ describe("NursingTimer past-feed entry with no live session", () => {
     await applyPastFeed("30m");
     expect(startAuthor()).toBe("parent");
 
-    fireEvent.click(screen.getByText("Reset"));
+    await resetAndConfirm();
 
     // Reset throws the parent's times away, so the "now" it falls back to is
     // the app's guess again — the form must stay free to re-seed over it.
@@ -789,5 +797,71 @@ describe("NursingTimer following an end time the parent set", () => {
       expect(screen.getByText("12:00", { selector: "div" })).toBeInTheDocument();
       expect(screen.getByTestId("duration")).toHaveTextContent("12");
     });
+  });
+});
+
+describe("NursingTimer confirming a Reset", () => {
+  it("asks before clearing a feed with a minute or more on it, and Keep timing keeps it", async () => {
+    activeRow = runawayRow();
+    renderHarness();
+    await waitFor(() => expect(screen.getByTestId("bound")).toHaveTextContent("partner-row"));
+
+    fireEvent.click(screen.getByText("Reset"));
+
+    const confirm = await screen.findByRole("alertdialog");
+    expect(within(confirm).getByText("Reset this feed?")).toBeInTheDocument();
+    // 543s + 3769s = 71m 52s on the face.
+    expect(within(confirm).getByText("This clears 1h 11m of nursing without saving.")).toBeInTheDocument();
+    const keep = within(confirm).getByRole("button", { name: "Keep timing" });
+    expect(keep).toHaveFocus();
+
+    fireEvent.click(keep);
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(cancelFeed).not.toHaveBeenCalled();
+    expect(screen.getByText("71:52")).toBeInTheDocument();
+  });
+
+  it("cancels the session once the parent confirms", async () => {
+    activeRow = runawayRow();
+    renderHarness();
+    await waitFor(() => expect(screen.getByTestId("bound")).toHaveTextContent("partner-row"));
+
+    await resetAndConfirm();
+
+    expect(cancelFeed).toHaveBeenCalledTimes(1);
+  });
+
+  it("doesn't re-open a stale confirm when the next feed starts", async () => {
+    activeRow = runawayRow();
+    const { rerender } = renderHarness();
+    await waitFor(() => expect(screen.getByTestId("bound")).toHaveTextContent("partner-row"));
+
+    fireEvent.click(screen.getByText("Reset"));
+    await screen.findByRole("alertdialog");
+
+    // A partner ended the feed on their device while the confirm was up.
+    activeRow = null;
+    rerenderHarness(rerender);
+    await waitFor(() => expect(screen.getByText("Tap a side to start")).toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+
+    // The next feed arrives with time already on it.
+    activeRow = runawayRow({ id: "next-row" });
+    rerenderHarness(rerender);
+    await waitFor(() => expect(screen.getByTestId("bound")).toHaveTextContent("next-row"));
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(cancelFeed).not.toHaveBeenCalled();
+  });
+
+  it("resets straight away when the feed is under a minute", async () => {
+    activeRow = liveRow({ active_side: null, side_started_at: null, duration_seconds_left: 45, duration_seconds_right: 0 });
+    renderHarness();
+    await waitFor(() => expect(screen.getByTestId("bound")).toHaveTextContent("partner-row"));
+
+    fireEvent.click(screen.getByText("Reset"));
+
+    await waitFor(() => expect(cancelFeed).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 });

@@ -30,7 +30,10 @@ vi.mock("@/components/sleep/WakeWindowSheet", () => ({
   WakeWindowSuggestionCard: () => null,
   WakeWindowWhySheet: () => null,
 }));
-vi.mock("@/hooks/useSleepCoach", () => ({ useSleepCoach: () => ({ data: state.coach }) }));
+vi.mock("@/hooks/useSleepCoach", async (importActual) => ({
+  ...(await importActual<typeof import("@/hooks/useSleepCoach")>()),
+  useSleepCoach: () => ({ data: state.coach }),
+}));
 vi.mock("@/hooks/useSleepPlan", () => ({ useSleepPlan: () => ({ data: null }) }));
 vi.mock("@/hooks/useActiveSleep", () => ({
   useActiveSleep: () => ({ start: { isPending: false, mutateAsync: vi.fn() } }),

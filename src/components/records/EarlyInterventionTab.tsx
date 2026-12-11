@@ -337,10 +337,10 @@ export function EarlyInterventionTab({ childId, parentId, childName, childDob }:
                   {p.notes && <p className="text-xs text-foreground/80">{p.notes}</p>}
                 </div>
                 <div className="flex flex-col gap-1">
-                  <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openProviderEdit(p)}>
+                  <Button variant="ghost" size="icon" className="shrink-0" onClick={() => openProviderEdit(p)}>
                     <Pencil className="w-4 h-4" />
                   </Button>
-                  <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-destructive" onClick={() => deleteProvider.mutate(p.id)}>
+                  <Button variant="ghost" size="icon" className="shrink-0 text-muted-foreground hover:text-destructive" onClick={() => deleteProvider.mutate(p.id)}>
                     <Trash2 className="w-4 h-4" />
                   </Button>
                 </div>

@@ -88,6 +88,19 @@ export function isNightClockMinutes(min: number, nightStartMin: number): boolean
   return min >= nightStartMin || min < parseHHmm(EARLY_MORNING);
 }
 
+// The sleep type a Start button should pick at `at`. Every surface that starts
+// a sleep reads this, so the Sleep tab's timer and the coach's quick-start can
+// never disagree about the same moment.
+export function defaultSleepTypeAt(
+  at: Date,
+  plan: Pick<SleepTodoPlanLike, "bedtime_earliest"> | null,
+  ageMonths: number,
+  familyNightStartMin?: number | null,
+): "nap" | "night" {
+  const nightStartMin = resolveNightStartMin(plan, getAgeBucket(ageMonths), familyNightStartMin);
+  return isNightClockMinutes(clockMinutes(at), nightStartMin) ? "night" : "nap";
+}
+
 // A log counts as night sleep if it's typed that way OR started inside the
 // night window — resilient to historical logs mistyped as "nap" at bedtime.
 export function isEffectivelyNight(log: SleepTodoLog, nightStartMin: number): boolean {

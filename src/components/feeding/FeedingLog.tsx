@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 import { format, subDays, startOfDay } from "date-fns";
 import { AddChildDialog } from "@/components/AddChildDialog";
 import { toast } from "@/hooks/use-toast";
+import { ToastAction } from "@/components/ui/toast";
 import { SevenDayChart } from "@/components/charts/SevenDayChart";
 import NursingTimer from "@/components/feeding/NursingTimer";
 import { FeedCoachCard } from "@/components/feeding/FeedCoachCard";
@@ -57,6 +58,7 @@ import { FOOD_BY_SLUG, type CatalogFood } from "@/lib/foodCatalog";
 import { AVOID_OTHER_SAVED_NOTE, allergenTrackerFailedText, reactionFoodFailedText } from "@/lib/solidsAvoidCopy";
 import { unsavedReactionFoods, type ReactionFoodToSave } from "@/lib/unsavedReactionFoods";
 import { isMilkFeedType, orderFeedTypes, type MilkFeedType } from "@/lib/feedTypeOrder";
+import { lastBottleOz as findLastBottleOz } from "@/lib/feedPrefill";
 
 type FeedingLogRow = Tables<"feeding_logs">;
 
@@ -314,6 +316,20 @@ const FeedingLog = forwardRef<FeedingLogHandle, FeedingLogProps>(function Feedin
     enabled: !!activeChild,
   });
 
+  const lastBottleOz = useMemo(() => findLastBottleOz(logs), [logs]);
+  // Functional so it sees an amount cleared by a reset queued in the same tick.
+  const prefillBottleAmount = () => {
+    if (lastBottleOz === null) return;
+    setAmountOz((prev) => (prev === "" ? String(lastBottleOz) : prev));
+  };
+
+  // The oz field is hidden off Bottle but still saved, so an untouched prefill
+  // would otherwise land on a breast feed.
+  const clearBottlePrefill = () => {
+    if (lastBottleOz === null) return;
+    setAmountOz((prev) => (prev === String(lastBottleOz) ? "" : prev));
+  };
+
   const history = useLogHistory<FeedingLogRow>({
     table: "feeding_logs",
     childId: activeChild?.id,
@@ -395,7 +411,9 @@ const FeedingLog = forwardRef<FeedingLogHandle, FeedingLogProps>(function Feedin
     if (!authoredStart.current && !boundRowId.current) setDerivedStart(new Date());
     if (!isSolids) {
       const live = pageActiveFeed?.feeding_type;
-      setFeedType(isMilkFeedType(live) ? live : feedOrder[0]);
+      const type = isMilkFeedType(live) ? live : feedOrder[0];
+      setFeedType(type);
+      if (type === "bottle" && !editingId) prefillBottleAmount();
     }
     setDialogOpen(true);
   };
@@ -608,7 +626,7 @@ const FeedingLog = forwardRef<FeedingLogHandle, FeedingLogProps>(function Feedin
     return { logged, failed };
   };
 
-  const saveFeedRow = async (): Promise<{ result: SubmitResult; logId: string }> => {
+  const saveFeedRow = async (): Promise<{ result: SubmitResult; logId: string; inserted?: FeedingLogRow }> => {
     if (editingId) {
       // Editing an existing completed log.
       return { logId: editingId, result: await submitLog({
@@ -651,6 +669,7 @@ const FeedingLog = forwardRef<FeedingLogHandle, FeedingLogProps>(function Feedin
     return {
       logId: row.id,
       result: await submitLog({ action: "insert", table: "feeding_logs", rowId: row.id, childId: row.child_id, row }),
+      inserted: row as FeedingLogRow,
     };
   };
 
@@ -713,15 +732,18 @@ const FeedingLog = forwardRef<FeedingLogHandle, FeedingLogProps>(function Feedin
       if (isSolids !== (feedType === "solid")) {
         throw new Error("This entry doesn't match this tab. Close it and log it again.");
       }
-      const { result, logId } = await saveFeedRow();
+      const { result, logId, inserted } = await saveFeedRow();
       const servings = await logFeedServings();
       const tracker = await saveAllergenPlan();
       const avoid = await saveReactionFood(logId, result);
       if (avoid === "failed" && reactionFoodToSave) unsavedReactionFoods.set(logId, reactionFoodToSave);
       else if (avoid === "saved") unsavedReactionFoods.delete(logId);
-      return { result, ...servings, tracker, avoid, avoidFood: reactionFoodToSave };
+      // Undo is offered only for a fresh milk feed: a solid can carry allergen,
+      // reaction and avoid-list writes that removing the feed row would orphan.
+      const undoRow = inserted && inserted.feeding_type !== "solid" ? inserted : null;
+      return { result, ...servings, tracker, avoid, avoidFood: reactionFoodToSave, undoRow };
     },
-    onSuccess: ({ result, logged, failed, tracker, avoid, avoidFood }) => {
+    onSuccess: ({ result, logged, failed, tracker, avoid, avoidFood, undoRow }) => {
       if (logged.length > 0 || failed.length > 0 || tracker) {
         queryClient.invalidateQueries({ queryKey: ["allergen-introductions"] });
         queryClient.invalidateQueries({ queryKey: ["allergen-reactions"] });
@@ -758,7 +780,19 @@ const FeedingLog = forwardRef<FeedingLogHandle, FeedingLogProps>(function Feedin
         : isSolids
           ? editingId ? "Solids updated! ✏️" : "Solids logged! 🥣"
           : editingId ? "Feed updated! ✏️" : "Feed logged! 🍼";
-      toast({ title, ...(description ? { description } : {}) });
+      toast({
+        title,
+        ...(description ? { description } : {}),
+        ...(undoRow
+          ? {
+              action: (
+                <ToastAction altText="Undo saving this feed" className="touch-target" onClick={() => deleteLog.mutate(undoRow)}>
+                  Undo
+                </ToastAction>
+              ),
+            }
+          : {}),
+      });
     },
     onError: (err) => {
       toast({
@@ -822,6 +856,7 @@ const FeedingLog = forwardRef<FeedingLogHandle, FeedingLogProps>(function Feedin
     authoredStart.current ??= { forRowId: boundRowId.current };
   };
   const shownDurationMin = effectiveDurationMin();
+  const showSameAsLastBottle = !editingId && lastBottleOz !== null && amountOz !== "" && Number(amountOz) === lastBottleOz;
 
   return (
     <div className="space-y-5">
@@ -864,7 +899,13 @@ const FeedingLog = forwardRef<FeedingLogHandle, FeedingLogProps>(function Feedin
                       type="button"
                       variant={feedType === type ? "default" : "outline"}
                       aria-pressed={feedType === type}
-                      onClick={() => setFeedType(type)}
+                      onClick={() => {
+                        if (!editingId) {
+                          if (type === "bottle") prefillBottleAmount();
+                          else if (feedType === "bottle") clearBottlePrefill();
+                        }
+                        setFeedType(type);
+                      }}
                       className="touch-target text-sm px-2"
                     >
                       {feedTypeLabels[type].button}
@@ -909,11 +950,11 @@ const FeedingLog = forwardRef<FeedingLogHandle, FeedingLogProps>(function Feedin
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1">
                     <Label>Left Breast (oz)</Label>
-                    <Input type="number" step="0.5" value={amountOzLeft} onChange={(e) => setAmountOzLeft(e.target.value)} placeholder="0" />
+                    <Input type="number" inputMode="decimal" step="0.5" value={amountOzLeft} onChange={(e) => setAmountOzLeft(e.target.value)} placeholder="0" />
                   </div>
                   <div className="space-y-1">
                     <Label>Right Breast (oz)</Label>
-                    <Input type="number" step="0.5" value={amountOzRight} onChange={(e) => setAmountOzRight(e.target.value)} placeholder="0" />
+                    <Input type="number" inputMode="decimal" step="0.5" value={amountOzRight} onChange={(e) => setAmountOzRight(e.target.value)} placeholder="0" />
                   </div>
                 </div>
                 {(amountOzLeft || amountOzRight) && (
@@ -926,8 +967,20 @@ const FeedingLog = forwardRef<FeedingLogHandle, FeedingLogProps>(function Feedin
 
             {feedType === "bottle" && (
               <div className="space-y-1">
-                <Label>Amount (oz)</Label>
-                <Input type="number" step="0.5" value={amountOz} onChange={(e) => setAmountOz(e.target.value)} placeholder="4" />
+                <Label htmlFor="bottle-amount-oz">Amount (oz)</Label>
+                <Input
+                  id="bottle-amount-oz"
+                  type="number"
+                  inputMode="decimal"
+                  step="0.5"
+                  value={amountOz}
+                  onChange={(e) => setAmountOz(e.target.value)}
+                  placeholder="4"
+                  aria-describedby={showSameAsLastBottle ? "bottle-amount-prefill" : undefined}
+                />
+                {showSameAsLastBottle && (
+                  <p id="bottle-amount-prefill" className="text-xs text-muted-foreground">Same as last bottle</p>
+                )}
               </div>
             )}
 

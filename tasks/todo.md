@@ -159,3 +159,27 @@ Founder decisions: own page at /dashboard/ai-assistant + row in Profile and More
 - [ ] Legal-review-log entry
 - [ ] Legal + QA review, tests/type-check/lint green
 - [ ] PR
+
+# App analysis + redesign pass (2026-12-11)
+
+Founder brief: analyse features, patterns, colours, competitors and market;
+make the changes without stopping to ask. Full write-up:
+`docs/app-analysis-2026-12.md`.
+
+- [x] Analysis: features/IA, design system, logging UX, prior work,
+      competitors, market trends (7 agents)
+- [x] #360: diaper stool-colour accuracy, More grouping (+ New Baby and Trends
+      re-linked), 48px Button, bottle prefill, timer discard confirm, one
+      nap/night rule, Flare+ perk copy, AA-contrast brand colours
+- [x] #361: Home one-tap Wet/Dirty/Both + Start/Stop sleep, opt-in night
+      mode, Undo after saving a feed
+- [ ] On-device check: darker teal, 48px buttons in dense rows, night mode,
+      Home diaper buttons on a 320px phone
+
+## Review
+
+Two QA catches worth remembering: a prefilled bottle amount leaked into
+breast/pump saves, and the Home diaper buttons overlapped at 320–390px
+because `touch-target`'s min-width beat `min-w-0` in a 3-column grid. The
+independent review then caught a one-tap Stop on a stale (>12h) timer.
+Deferred decisions are listed in § 5 of the analysis doc.

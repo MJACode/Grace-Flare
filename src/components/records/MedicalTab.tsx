@@ -152,7 +152,7 @@ function PediatricianSection({ childId, parentId, hasActiveFlags }: { childId: s
                     {v.notes && <p className="text-xs text-foreground/80 mt-1">{v.notes}</p>}
                     {v.next_appointment_date && <p className="text-xs text-primary mt-1">Next: {safeFormatDate(v.next_appointment_date, "MMM d, yyyy")}</p>}
                   </div>
-                  <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-destructive" onClick={() => deleteVisit.mutate(v.id)}>
+                  <Button variant="ghost" size="icon" className="shrink-0 text-muted-foreground hover:text-destructive" onClick={() => deleteVisit.mutate(v.id)}>
                     <Trash2 className="w-4 h-4" />
                   </Button>
                 </CardContent>
@@ -307,7 +307,7 @@ function VaccinationsSection({ childId, parentId, ageMonths }: { childId: string
                     {v.lot_number && <p className="text-xs text-muted-foreground">Lot: {v.lot_number}</p>}
                     {v.next_due_date && <p className="text-xs text-primary">Next dose: {safeFormatDate(v.next_due_date, "MMM d, yyyy")}</p>}
                   </div>
-                  <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-destructive" onClick={() => deleteVaccine.mutate(v.id)}>
+                  <Button variant="ghost" size="icon" className="shrink-0 text-muted-foreground hover:text-destructive" onClick={() => deleteVaccine.mutate(v.id)}>
                     <Trash2 className="w-4 h-4" />
                   </Button>
                 </CardContent>
@@ -465,7 +465,7 @@ function DentalSection({ childId, parentId, ageMonths }: { childId: string; pare
                     {v.provider_name && <p className="text-xs text-muted-foreground">{v.provider_name}</p>}
                     {v.notes && <p className="text-xs text-foreground/80 mt-1">{v.notes}</p>}
                   </div>
-                  <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-destructive" onClick={() => deleteVisit.mutate(v.id)}>
+                  <Button variant="ghost" size="icon" className="shrink-0 text-muted-foreground hover:text-destructive" onClick={() => deleteVisit.mutate(v.id)}>
                     <Trash2 className="w-4 h-4" />
                   </Button>
                 </CardContent>
@@ -1193,7 +1193,7 @@ function TemperatureSection({ childId, parentId }: { childId: string; parentId: 
                       {r.method && <p className="text-xs text-muted-foreground">{TEMP_METHODS.find((m) => m.value === r.method)?.label ?? r.method}</p>}
                       {r.notes && <p className="text-xs text-foreground/80 mt-1">{r.notes}</p>}
                     </button>
-                    <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-destructive" onClick={() => deleteReading.mutate(r.id)}>
+                    <Button variant="ghost" size="icon" className="shrink-0 text-muted-foreground hover:text-destructive" onClick={() => deleteReading.mutate(r.id)}>
                       <Trash2 className="w-4 h-4" />
                     </Button>
                   </CardContent>
