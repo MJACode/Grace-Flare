@@ -115,9 +115,10 @@ lean on calm, no-nag, reliable, private.
 6. **Conversational AI.** Huckleberry's Berry makes this the category's
    loudest trend. CLAUDE.md bans it. That stays a deliberate product choice
    until you say otherwise.
-7. **Legal copy drift.**
-   - "Saved chat history" still appears on Privacy and Subprocessors and in
-     the Delete Account dialog.
-   - The AI Assistant page names ChatGPT and Grok, while Privacy § 4 says "a
-     parent's own Claude".
-   - Washington MHMDA applicability to feeding and allergen data.
+7. **Washington MHMDA.** Check whether feeding and allergen data counts as
+   consumer health data under Washington's My Health My Data Act. The audit
+   also flagged the "chat history" wording on Privacy and Subprocessors and
+   in the Delete Account dialog, and the AI Assistant naming ChatGPT and Grok.
+   I checked both and **neither needs a change**:
+   - Pre-2026-08-28 chats are still stored, and Privacy § 2 says so.
+   - Privacy § 4 and § 5 already name all three assistants.
