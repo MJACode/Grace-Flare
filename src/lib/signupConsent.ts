@@ -29,7 +29,8 @@ export function markSignupConsentSeen(userId: string): void {
 
 // Reachable without Terms consent: sign-in itself, the documents being agreed
 // to, the rights and consent-confirmation forms, and links opened by people
-// who may not have an account yet.
+// who may not have an account yet. Keep in step with the public routes in
+// src/App.tsx: a public route missing here redirects unconsented social users.
 const EXEMPT_PATHS = new Set([
   "/auth",
   "/reset-password",
@@ -43,6 +44,8 @@ const EXEMPT_PATHS = new Set([
 const EXEMPT_PREFIXES = ["/invite/", "/gift/"];
 
 export function isSignupConsentExemptPath(pathname: string): boolean {
-  const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  // React Router matches paths case-insensitively, so compare in lower case.
+  const lower = pathname.toLowerCase();
+  const path = lower.length > 1 ? lower.replace(/\/+$/, "") : lower;
   return EXEMPT_PATHS.has(path) || EXEMPT_PREFIXES.some((prefix) => path.startsWith(prefix));
 }

@@ -103,6 +103,7 @@ const App = () => (
           <PushBridge />
           <WatchBridge />
           <ErrorBoundary>
+            {/* Public routes below must also be listed in EXEMPT_PATHS / EXEMPT_PREFIXES (src/lib/signupConsent.ts). */}
             <SignupConsentGate>
             <Routes>
               <Route path="/" element={<Navigate to="/dashboard" replace />} />
