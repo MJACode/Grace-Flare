@@ -1,10 +1,10 @@
 import { useState, useEffect } from "react";
 import { Navigate, Link } from "react-router-dom";
-import type { Session } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useGeoBlock } from "@/hooks/useGeoBlock";
 import { peekPendingInvite } from "@/lib/partnerInvite";
+import { hasSeenSignupConsent, markSignupConsentSeen, needsSignupConsentCheck } from "@/lib/signupConsent";
 import {
   clearOAuthReturnProvider,
   isSocialAuthEnabled,
@@ -71,11 +71,6 @@ function takePendingConsent(sessionProvider: SocialProvider, now: number = Date.
     // Unavailable storage or a malformed value: the inline card asks instead.
     return null;
   }
-}
-
-// Email/password sessions skip the gate entirely: no query, no RPC.
-function needsConsentGate(session: Session): boolean {
-  return isSocialProvider(session.user.app_metadata?.provider);
 }
 
 function errorMessage(err: unknown): string {
@@ -183,6 +178,7 @@ export default function Auth() {
         const { error } = await supabase.rpc("record_signup_consent", { p_version: pendingVersion });
         if (cancelled) return;
         if (!error) {
+          markSignupConsentSeen(userId);
           setConsentGate({ userId, status: "ok" });
           return;
         }
@@ -190,6 +186,11 @@ export default function Auth() {
           description: `Tick the box and tap Continue to try again. (${error.message})`,
         });
         setConsentGate({ userId, status: "needed" });
+        return;
+      }
+      // Seen on this device before: lets an offline launch through.
+      if (hasSeenSignupConsent(userId)) {
+        setConsentGate({ userId, status: "ok" });
         return;
       }
       const { data, error } = await supabase
@@ -200,7 +201,9 @@ export default function Auth() {
       if (cancelled) return;
       // A failed read shows the card rather than letting an unconsented
       // account through; for an account that already agreed, the RPC is a no-op.
-      setConsentGate({ userId, status: !error && data?.data_consent_given_at ? "ok" : "needed" });
+      const agreed = !error && !!data?.data_consent_given_at;
+      if (agreed) markSignupConsentSeen(userId);
+      setConsentGate({ userId, status: agreed ? "ok" : "needed" });
     })();
     return () => {
       cancelled = true;
@@ -281,6 +284,7 @@ export default function Auth() {
       const { error } = await supabase.rpc("record_signup_consent", { p_version: DATA_CONSENT_VERSION });
       if (error) throw error;
       clearPendingConsent();
+      markSignupConsentSeen(userId);
       setConsentGate({ userId, status: "ok" });
     } catch (err) {
       toast.error("We couldn't save your agreement to the Terms.", {
@@ -309,7 +313,7 @@ export default function Auth() {
     const gate =
       consentGate?.userId === session.user.id
         ? consentGate.status
-        : needsConsentGate(session)
+        : needsSignupConsentCheck(session)
         ? "checking"
         : "ok";
     if (gate === "checking") {

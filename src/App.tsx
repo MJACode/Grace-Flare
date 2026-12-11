@@ -15,6 +15,7 @@ import ResetPassword from "./pages/ResetPassword";
 import AcceptInvite from "./pages/AcceptInvite";
 import GiftPage from "./pages/GiftPage";
 import DashboardLayout from "./components/DashboardLayout";
+import { SignupConsentGate } from "./components/SignupConsentGate";
 import Dashboard from "./pages/Dashboard";
 import { DeepLinkHandler } from "./components/DeepLinkHandler";
 import { PushBridge } from "./components/PushBridge";
@@ -102,6 +103,8 @@ const App = () => (
           <PushBridge />
           <WatchBridge />
           <ErrorBoundary>
+            {/* Public routes below must also be listed in EXEMPT_PATHS / EXEMPT_PREFIXES (src/lib/signupConsent.ts). */}
+            <SignupConsentGate>
             <Routes>
               <Route path="/" element={<Navigate to="/dashboard" replace />} />
               <Route path="/auth" element={<Auth />} />
@@ -154,6 +157,7 @@ const App = () => (
               <Route path="/vpc-confirm" element={<VpcConfirmPage />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
+            </SignupConsentGate>
           </ErrorBoundary>
         </BrowserRouter>
       </TooltipProvider>

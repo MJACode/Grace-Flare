@@ -1,6 +1,7 @@
 import { Navigate, Outlet, Link, useLocation } from "react-router-dom";
 import { useIsRestoring } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
+import { AppLoadingScreen } from "@/components/AppLoadingScreen";
 import { BottomTabBar } from "@/components/BottomTabBar";
 import { ChildSwitcher } from "@/components/ChildSwitcher";
 import { useChildren } from "@/hooks/useChildren";
@@ -53,16 +54,7 @@ export default function DashboardLayout() {
   const isOnboarding = onboardingInProgress || (!childrenLoading && (!children || children.length === 0));
 
   if (loading || childrenLoading || isRestoring) {
-    return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-3">
-        <img
-          src="/app-icon.png"
-          alt="Grace Flare"
-          className="w-12 h-12 rounded-xl animate-pulse"
-        />
-        <p className="text-muted-foreground font-medium">Loading...</p>
-      </div>
-    );
+    return <AppLoadingScreen />;
   }
 
   if (!session) {

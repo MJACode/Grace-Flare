@@ -1,5 +1,5 @@
 // Sends the second confirmation email for COPPA Verifiable Parental Consent
-// under the email-plus methodology (16 CFR § 312.5(b)(2)(ii)).
+// under the email-plus methodology (16 CFR § 312.5(b)(2)(viii)).
 //
 // Flow:
 //   1. Client (the Add Child gate) calls this function with the user's JWT.
@@ -145,11 +145,11 @@ serve(async (req) => {
       );
     }
 
-    // No dwell check: 16 CFR § 312.5(b)(2)(ii) does not specify a minimum
-    // delay between the two email confirmations. The "plus" step is the
-    // separately-actionable second click, plus the typed-name attestation
-    // captured in the Add Child direct-notice modal before this function is
-    // invoked.
+    // No dwell check: 16 CFR § 312.5(b)(2)(viii) does not specify a minimum
+    // delay between the two email confirmations. The regulatory "plus" step
+    // is this confirmatory email (#2), sent after consent and separately
+    // actionable. The typed-name attestation captured in the Add Child
+    // direct-notice modal is extra assurance on top of that.
 
     const token = generateToken();
     const expiresAt = new Date(Date.now() + TOKEN_TTL_HOURS * 60 * 60 * 1000).toISOString();

@@ -4089,3 +4089,34 @@ limiting on `/oauth/register` or `/oauth/token` yet.
 **Disclosures updated.** Privacy § 2, § 5, § 7 and § 12 footnote; Terms § 1 and § 5; `/subprocessors` gains a "Sign-in providers you choose (not subprocessors)" section. The direct notice is unchanged.
 
 **Code refs:** `supabase/migrations/20261211000000_social_auth_vpc_and_consent.sql`, `supabase/functions/send-vpc-email/index.ts`, `supabase/functions/_shared/emailTemplates.ts`, `src/pages/Auth.tsx`, `src/lib/socialAuth.ts`, `src/components/SocialSignInButtons.tsx`, `src/lib/vpcGate.ts`, `src/pages/PrivacyPage.tsx`, `src/pages/TermsPage.tsx`, `src/pages/SubprocessorsPage.tsx`.
+
+## 2026-12-11 — S7 follow-up: route-level Terms consent gate for Google/Apple accounts
+
+**What changed.** Before this, the Terms/Privacy consent card for a Google/Apple account with no `profiles.data_consent_given_at` only existed on `/auth`. A parent who closed the app at the card and reopened on `/dashboard` got in without agreeing. A gate now wraps every route (`SignupConsentGate` around `<Routes>` in `App.tsx`):
+
+- **Google/Apple sessions only.** The gate reads the parent's own `profiles.data_consent_given_at` (RLS: own row). If it is NULL, the gate stores the intended path in `post_login_redirect` and sends the parent to `/auth`. The existing inline card collects consent there, then returns the parent to that path.
+- **Email/password sessions:** no query and no behaviour change. They consent in the signup form, and `handle_new_user` records it.
+- **Exempt routes** a parent must reach without consent: `/auth`, `/reset-password`, `/privacy`, `/terms`, `/faq`, `/subprocessors`, `/rights-request`, `/vpc-confirm`, `/invite/:code`, `/gift/:token`. Gated: `/`, `/dashboard/**`, `/upgrade`, `/settings/connect-claude/consent` (the AI Assistant data-sharing consent), and unknown paths.
+- **Failed read = not agreed**, the same as `Auth.tsx`. The card asks again; for an account that already agreed, `record_signup_consent` is a no-op.
+- **Offline.** After the server confirms consent, either by a profile read or by a successful `record_signup_consent`, the device stores `consent_ok:<uid>` in localStorage. Later launches, offline ones included, pass without a read. Consent can't be withdrawn short of account deletion, and deletion retires the uid, so the flag never goes stale. Residual gap: a Google/Apple account that agreed before this change, has never opened the app online since, and launches offline sees the card until it reconnects. Social sign-in still ships dark (`VITE_SOCIAL_AUTH_ENABLED`), so no such account is expected.
+
+**S7 status.** The dashboard-level gate is done. **Still open:** purging unconsented accounts after a short window (backend).
+
+**Materiality call: non-material.** This enforces an agreement the Terms already require. There is no change to the collection, use or disclosure of data, and no Privacy/Terms text changes.
+
+**Code refs:** `src/components/SignupConsentGate.tsx`, `src/lib/signupConsent.ts`, `src/pages/Auth.tsx`, `src/App.tsx`, `src/components/__tests__/SignupConsentGate.test.tsx`, `src/pages/__tests__/Auth.socialSignIn.test.tsx`.
+
+## 2026-12-11 — S12 follow-up: email-plus citation corrected to 16 CFR § 312.5(b)(2)(viii)
+
+**Reviewer:** in-house (Claude, using the `researcher` agent). **Risk level:** Medium → resolved. **Change:** non-material (citation only; no change to the consent method).
+
+The Privacy Policy § 7, CLAUDE.md and `send-vpc-email` comments cited email-plus as § 312.5(b)(2)(ii), which is the credit/debit-card method. The FTC's 2025 COPPA amendments (90 FR, Apr. 22, 2025, FR Doc. 2025-05904; compliance date Apr. 22, 2026) added knowledge-based authentication and facial-match-to-ID as listed methods, which moved email-plus from the 2013 proviso at (b)(2)(vi) to **(b)(2)(viii)**. They also added a parallel "text plus" method at (b)(2)(ix). The conditions are unchanged:
+- The operator must not "disclose" children's personal information (§ 312.2).
+- One additional step is required. Ours is the confirmatory email #2 sent after consent; the typed-name signature is extra assurance, not the regulatory "plus".
+- The operator must give notice that consent can be revoked. Since 2026-12-11 this is in email #2 (S9).
+
+**Verification limit:** eCFR, govinfo and Cornell LII were blocked from the research session. The numbering comes from consistent search excerpts of those pages and the Federal Register final rule, plus law-firm summaries. **Open:** the founder should open https://www.ecfr.gov/current/title-16/chapter-I/subchapter-C/part-312/section-312.5 once and confirm (b)(2)(viii).
+
+**Not changed, on purpose:** earlier log entries and the comments in already-applied migrations (`20260508010000`, `20261206000000`) keep the old cite as historical records.
+
+**Code refs:** `src/pages/PrivacyPage.tsx` § 7, `supabase/functions/send-vpc-email/index.ts`, CLAUDE.md (VPC flow paragraph).
