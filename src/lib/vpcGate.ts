@@ -44,6 +44,7 @@ export async function checkAndRequestVpc(userId: string): Promise<VpcGateStatus>
       ok?: boolean;
       already_completed?: boolean;
       error?: string;
+      message?: string;
       expires_at?: string;
     };
 
@@ -51,7 +52,8 @@ export async function checkAndRequestVpc(userId: string): Promise<VpcGateStatus>
     if (resp.ok && body.ok && body.expires_at) {
       return { kind: "second_email_sent", expiresAt: body.expires_at };
     }
-    return { kind: "error", message: body.error ?? `HTTP ${resp.status}` };
+    // `error` can be a machine code (e.g. "consent_required"); `message` is the parent-facing copy.
+    return { kind: "error", message: body.message ?? body.error ?? `HTTP ${resp.status}` };
   } catch (err) {
     return { kind: "error", message: err instanceof Error ? err.message : "Network error" };
   }

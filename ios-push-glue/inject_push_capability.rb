@@ -15,11 +15,15 @@
 #      entitlement is present but the provisioning profile lacks it, so
 #      codemagic passes the flag only after confirming the App Store profile
 #      carries aps-environment (i.e. Push is enabled on the App ID).
+#   3. com.apple.developer.applesignin = [Default] in the same entitlements
+#      file — only with --apple-sign-in. codemagic passes it when
+#      APPLE_SIGN_IN_ENABLED="true", i.e. once Sign in with Apple is enabled on
+#      the App ID; same signing failure otherwise.
 #
 # Alert pushes only: no UIBackgroundModes / remote-notification is added.
 #
 # Run from the repo root, after `npx cap add ios`:
-#   ruby ios-push-glue/inject_push_capability.rb [--entitlement]
+#   ruby ios-push-glue/inject_push_capability.rb [--entitlement] [--apple-sign-in]
 
 require "xcodeproj"
 require "fileutils"
@@ -32,6 +36,7 @@ GLUE_DIR = __dir__
 abort "Xcode project not found at #{PROJECT} — run `npx cap add ios` first." unless Dir.exist?(PROJECT)
 
 with_entitlement = ARGV.include?("--entitlement")
+with_apple_sign_in = ARGV.include?("--apple-sign-in")
 
 project = Xcodeproj::Project.open(PROJECT)
 app_target = project.targets.find { |t| t.name == "App" }
@@ -43,8 +48,12 @@ swift = "AppDelegate+Push.swift"
 FileUtils.cp(File.join(GLUE_DIR, swift), File.join(APP_DIR, swift))
 app_target.add_file_references([app_group.new_file(swift)])
 
-if with_entitlement
-  FileUtils.cp(File.join(GLUE_DIR, "App.entitlements"), File.join(APP_DIR, "App.entitlements"))
+entitlements = {}
+entitlements.merge!(Xcodeproj::Plist.read_from_path(File.join(GLUE_DIR, "App.entitlements"))) if with_entitlement
+entitlements["com.apple.developer.applesignin"] = ["Default"] if with_apple_sign_in
+
+unless entitlements.empty?
+  Xcodeproj::Plist.write_to_path(entitlements, File.join(APP_DIR, "App.entitlements"))
   app_group.new_file("App.entitlements")
   app_target.build_configurations.each do |config|
     config.build_settings["CODE_SIGN_ENTITLEMENTS"] = "App/App.entitlements" # relative to SRCROOT (ios/App)
@@ -52,4 +61,5 @@ if with_entitlement
 end
 
 project.save
-puts "Injected push glue#{with_entitlement ? ' + aps-environment entitlement' : ' (no entitlement)'} into #{PROJECT}."
+added = entitlements.keys
+puts "Injected push glue#{added.empty? ? ' (no entitlements)' : " + entitlements #{added.join(', ')}"} into #{PROJECT}."

@@ -12,6 +12,14 @@
 import { emailLink, html, renderBrandedEmail } from "./emailLayout.ts";
 
 /** send-vpc-email: the COPPA email-plus second confirmation. */
+/**
+ * How to withdraw VPC consent (legal review 2026-12-11). Used verbatim in both
+ * the HTML and plain-text bodies of send-vpc-email. Same contact and routes as
+ * PrivacyPage's Verifiable Parental Consent paragraph.
+ */
+export const VPC_WITHDRAW_CONSENT =
+  "You can withdraw this consent at any time by deleting your child's profile or your account in Grace Flare, or by emailing coppa@graceflare.com.";
+
 export function vpcConsentEmailHtml(confirmUrl: string, ttlHours: number): string {
   return renderBrandedEmail({
     title: "Confirm parental consent for Grace Flare",
@@ -19,6 +27,7 @@ export function vpcConsentEmailHtml(confirmUrl: string, ttlHours: number): strin
     intro:
       "Before you can add a child profile to Grace Flare, U.S. children's-privacy law (COPPA) asks us to confirm a second time, on a separate click, that you are the parent or legal guardian.",
     cta: { href: confirmUrl, label: "Confirm parental consent" },
+    bodyAfter: VPC_WITHDRAW_CONSENT,
     smallPrint: `This link expires in ${ttlHours} hours. If you didn't sign up for Grace Flare or didn't request this, ignore this email and we'll delete the pending account after 30 days.`,
     footerContact: {
       // The address line above already names Grace Flare LLC (founder, 2026-11-29).

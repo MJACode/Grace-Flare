@@ -4049,3 +4049,39 @@ limiting on `/oauth/register` or `/oauth/token` yet.
 **Code refs:** `supabase/functions/mcp/index.ts`, `supabase/functions/_shared/childDataTools.ts`,
 `supabase/functions/_shared/mcpOAuth.ts`, `src/pages/McpConsentPage.tsx`, `src/lib/mcpKnownHosts.ts`,
 `supabase/migrations/20261210140000_mcp_hardening.sql`.
+
+## 2026-12-11 — Sign in with Google and Apple: COPPA email-plus step 1 from a provider-verified email; Privacy / Terms disclosures
+
+**Reviewer:** in-house (Claude pre-review via the `legal` agent, not legal advice; founder decisions 2026-12-10 in `tasks/todo-social-auth.md`). **Risk level:** Medium. **Status:** redlines applied in this PR. The feature ships **dark** behind `VITE_SOCIAL_AUTH_ENABLED`; the buttons stay hidden until provider setup and the Apple relay test (S5) are done. **Merging applies migration `20261211000000_social_auth_vpc_and_consent.sql` to production; the founder approved the merge on 2026-12-11.**
+
+**What changed.** "Continue with Apple" and "Continue with Google" on the signup and login screens (web and iOS). The Terms/Privacy checkbox gates the buttons on signup. A first-time account created from login sees the same checkbox inline before continuing. `record_signup_consent` stamps `data_consent_*` with server `now()`, only if NULL, and accepts only the current version ('1.0'). Supabase links a Google/Apple identity automatically to an existing account with the same verified email; per Supabase docs ("Identity Linking > Automatic linking"), unconfirmed identities on the existing user are removed on link, which closes pre-account takeover (S8). Google/Apple return name, email, the email-verified flag, provider ID (and a Google picture URL) to Supabase Auth. No child records are sent to them, except that, for Apple "Hide My Email" users, our emails pass through Apple's relay.
+
+**COPPA email-plus step 1 (founder decision 2026-12-10).** For Google/Apple sign-ups, the provider's verified-email assertion counts as step 1 in place of our signup-confirmation link. Steps 2 (typed-name signed direct notice) and 3 (separately-actionable email #2) are unchanged. This is defensible because email #2, sent after consent and needing its own click, is the load-bearing proof of inbox control. The conditions, all implemented:
+- `handle_new_user` credits step 1 only for provider google/apple (from `raw_app_meta_data`, which clients can't set) with a non-blank email and `email_confirmed_at`, and for Google `email_verified = true`.
+- The new `profiles.vpc_first_confirmation_source` column records `email_link` / `google_oidc` / `apple_oidc`; existing rows are backfilled to `email_link`; the column is server-only.
+- `send-vpc-email` refuses (409 `consent_required`) for social accounts with no consent stamp.
+- Email #2 now carries the revocation notice.
+
+**Materiality call: non-material (founder, 2026-12-11).** Social sign-in is an optional sign-in method. There is no change to the collection, use or disclosure of children's data, and no subprocessor is added. The Effective date is unchanged; Last reviewed moves to 2026-12-11. No renewed VPC, and no direct-notice or data-consent version bump.
+
+| # | Item | Risk | Resolution |
+|---|---|---|---|
+| S1 | Privacy § 7 says every parent confirms a link we send at signup; social sign-ups don't | Blocker | Fixed: step (i) names the Google/Apple alternative; step (iii) names the relay address; the record keeps the step-1 method |
+| S2 | Google/Apple identity data not in Privacy § 2 | High | Fixed: § 2 redline |
+| S3 | § 5 "share only with" omits Google/Apple and the Apple relay path | High | Fixed: § 5 bullet with links to Google's and Apple's privacy policies; they are not subprocessors |
+| S3a | Google display name becomes `profiles.full_name` and is shown to invited family; Apple usually supplies none | Medium | § 2 names the source and who sees it; no backfill from the COPPA typed signature |
+| S4 | Step-1 audit record had no provenance | High | Fixed: `vpc_first_confirmation_source` |
+| S5 | Mail to `@privaterelay.appleid.com` is dropped unless senders are registered with Apple | High | **Open (founder):** register the Resend domain and the `privacy@` / `coppa@` mailboxes in Apple Private Email Relay; live-test with a relay account **before turning on the flag** |
+| S6 | Social sign-in bypasses the EEA/UK geo-block | High | Fixed: buttons hidden on login and signup while blocked or still checking; the inline consent card shows the region copy; Privacy § 2 / § 12 updated |
+| S7 | Account exists before Terms consent (login path) | Medium | Partly fixed: inline consent card, plus a server refusal of email #2, so no child data without consent. **Open:** dashboard-level gate; purge of unconsented accounts after a short window |
+| S8 | Auto-link onto an unconfirmed email/password account | High | Fixed by Supabase behaviour (docs quoted in the migration) |
+| S9 | Email #2 lacked the email-plus revocation notice | Medium | Fixed: `send-vpc-email` text and HTML |
+| S10 | Terms § 1 assent described only "Create account" | Medium | Fixed: Terms § 1 and § 5 |
+| S11 | Apple token revocation on account deletion (App Store 5.1.1(v)) | Medium | **Open:** `delete-account` / `inactive-account-purge` should call Apple's revoke endpoint before the flag is on for iOS |
+| S12 | Email-plus cited as § 312.5(b)(2)(ii) | Medium | **Open:** verify against eCFR and fix the cite in Privacy § 7, CLAUDE.md and code comments |
+| S13 | App Store privacy label / Google Sign-In SDK privacy manifest | Medium | **Open:** re-check before submitting the iOS build |
+| Q | For outside counsel when commissioned: does a third-party IdP's verified-email assertion satisfy email-plus's first contact, given the unchanged post-consent confirmatory email? | — | Logged |
+
+**Disclosures updated.** Privacy § 2, § 5, § 7 and § 12 footnote; Terms § 1 and § 5; `/subprocessors` gains a "Sign-in providers you choose (not subprocessors)" section. The direct notice is unchanged.
+
+**Code refs:** `supabase/migrations/20261211000000_social_auth_vpc_and_consent.sql`, `supabase/functions/send-vpc-email/index.ts`, `supabase/functions/_shared/emailTemplates.ts`, `src/pages/Auth.tsx`, `src/lib/socialAuth.ts`, `src/components/SocialSignInButtons.tsx`, `src/lib/vpcGate.ts`, `src/pages/PrivacyPage.tsx`, `src/pages/TermsPage.tsx`, `src/pages/SubprocessorsPage.tsx`.
