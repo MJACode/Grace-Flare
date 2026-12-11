@@ -1,12 +1,12 @@
 import { useState, useEffect, useRef } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useChildren } from "@/hooks/useChildren";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { badgeVariants } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -18,8 +18,15 @@ import { MobileDateTimePicker } from "@/components/MobileDateTimePicker";
 import { toast } from "@/hooks/use-toast";
 import { PageInstructions } from "@/components/PageInstructions";
 import { useDeleteWithUndo } from "@/hooks/useDeleteWithUndo";
+import { useDiaperQuickLog, type DiaperLogRow } from "@/hooks/useDiaperQuickLog";
 import { useLoggedByNames } from "@/hooks/useLoggedByNames";
 import { LoggedByChip } from "@/components/LoggedByChip";
+import { GroupedLogList } from "@/components/logging/GroupedLogList";
+import { useLogHistory } from "@/hooks/useLogHistory";
+import { summarizeDiaperDay } from "@/lib/logDaySummary";
+import { QUEUED_TOAST_DESCRIPTION, newLogId, type SubmitResult } from "@/lib/offlineLogs";
+import { usePendingLogIds, useSubmitOfflineLog } from "@/hooks/useOfflineSync";
+import { PendingSyncBadge } from "@/components/PendingSyncBadge";
 
 const colors = ["yellow", "green", "brown", "dark-brown", "black", "red"];
 const consistencies = ["watery", "loose", "soft", "formed", "hard/pellets"];
@@ -27,11 +34,14 @@ const consistencies = ["watery", "loose", "soft", "formed", "hard/pellets"];
 export default function DiapersPage() {
   const { user } = useAuth();
   const { activeChild } = useChildren();
-  const queryClient = useQueryClient();
+  const submitLog = useSubmitOfflineLog();
+  const pendingIds = usePendingLogIds();
   const location = useLocation();
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [showAll, setShowAll] = useState(false);
+  // History reaches further back than the page query's 100 rows, so the delete
+  // path can't look the row back up by id — hold onto the row itself.
+  const [editingRow, setEditingRow] = useState<DiaperLogRow | null>(null);
   const [selectedColor, setSelectedColor] = useState("");
   const [selectedConsistency, setSelectedConsistency] = useState("");
   const [notes, setNotes] = useState("");
@@ -56,10 +66,20 @@ export default function DiapersPage() {
     enabled: !!activeChild,
   });
 
-  const loggedByNames = useLoggedByNames(logs?.map((l) => l.parent_id) ?? []);
+  const history = useLogHistory<DiaperLogRow>({
+    table: "diaper_logs",
+    childId: activeChild?.id,
+    dateColumn: "logged_at",
+  });
+
+  const loggedByNames = useLoggedByNames([
+    ...(logs?.map((l) => l.parent_id) ?? []),
+    ...history.logs.map((l) => l.parent_id),
+  ]);
 
   const resetForm = () => {
     setEditingId(null);
+    setEditingRow(null);
     setDiaperType("dirty");
     setSelectedColor(""); setSelectedConsistency(""); setNotes(""); setFlag(false); setLogTime(new Date());
   };
@@ -72,7 +92,7 @@ export default function DiapersPage() {
   const autoOpenedFromFab = useRef(false);
   useEffect(() => {
     if (autoOpenedFromFab.current) return;
-    if ((location.state as any)?.openModal && activeChild) {
+    if ((location.state as { openModal?: boolean } | null)?.openModal && activeChild) {
       autoOpenedFromFab.current = true;
       resetForm();
       setModalOpen(true);
@@ -80,22 +100,23 @@ export default function DiapersPage() {
     }
   }, [location.state, activeChild]);
 
-  const deleteLog = useDeleteWithUndo<NonNullable<typeof logs>[0]>({
+  const deleteLog = useDeleteWithUndo<DiaperLogRow>({
     table: "diaper_logs",
     invalidateKeys: [["diaper-logs"], ["activity-feed"]],
   });
 
   const handleDelete = () => {
-    const row = logs?.find((l) => l.id === editingId);
+    const row = editingRow;
     if (!row) return;
     setModalOpen(false);
     resetForm();
     deleteLog.mutate(row);
   };
 
-  const openEdit = (log: NonNullable<typeof logs>[0]) => {
+  const openEdit = (log: DiaperLogRow) => {
     setEditingId(log.id);
-    setDiaperType((log.diaper_type as "wet" | "dirty" | "both") ?? "dirty");
+    setEditingRow(log);
+    setDiaperType(((log.diaper_type === "mixed" ? "both" : log.diaper_type) as "wet" | "dirty" | "both") ?? "dirty");
     setSelectedColor(log.color || "");
     setSelectedConsistency(log.consistency || "");
     setNotes(log.notes || "");
@@ -104,8 +125,23 @@ export default function DiapersPage() {
     setModalOpen(true);
   };
 
+  // Home's quick-log toast sends "Add color" here with the new row's id. Open
+  // it once, as soon as the row shows up in either list.
+  const editLogId = (location.state as { editLogId?: string } | null)?.editLogId;
+  const openedFromEditLink = useRef<string | null>(null);
+  useEffect(() => {
+    if (!editLogId || openedFromEditLink.current === editLogId) return;
+    const row = logs?.find((l) => l.id === editLogId) ?? history.logs.find((l) => l.id === editLogId);
+    if (!row) return;
+    openedFromEditLink.current = editLogId;
+    openEdit(row);
+    window.history.replaceState({}, document.title);
+  }, [editLogId, logs, history.logs]);
+
   const saveMutation = useMutation({
-    mutationFn: async () => {
+    // The diaper itself queues offline; this wrapper must not pause with it.
+    networkMode: "always",
+    mutationFn: async (): Promise<SubmitResult> => {
       const payload = {
         diaper_type: diaperType,
         color: selectedColor || null,
@@ -115,23 +151,24 @@ export default function DiapersPage() {
         logged_at: logTime.toISOString(),
       };
       if (editingId) {
-        const { error } = await supabase.from("diaper_logs").update(payload).eq("id", editingId);
-        if (error) throw error;
-      } else {
-        const { error } = await supabase.from("diaper_logs").insert({
-          ...payload,
-          child_id: activeChild!.id,
-          parent_id: user!.id,
+        return submitLog({
+          action: "update",
+          table: "diaper_logs",
+          rowId: editingId,
+          childId: editingRow?.child_id ?? activeChild!.id,
+          patch: payload,
         });
-        if (error) throw error;
       }
+      const row = { ...payload, id: newLogId(), child_id: activeChild!.id, parent_id: user!.id };
+      return submitLog({ action: "insert", table: "diaper_logs", rowId: row.id, childId: row.child_id, row });
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["diaper-logs"] });
-      queryClient.invalidateQueries({ queryKey: ["activity-feed"] });
+    onSuccess: (result) => {
       resetForm();
       setModalOpen(false);
-      toast({ title: editingId ? "Diaper updated! ✏️" : "Diaper logged! 🧷" });
+      toast({
+        title: editingId ? "Diaper updated! ✏️" : "Diaper logged! 🧷",
+        ...(result === "queued" ? { description: QUEUED_TOAST_DESCRIPTION } : {}),
+      });
     },
     onError: (err) => {
       toast({
@@ -142,40 +179,7 @@ export default function DiapersPage() {
     },
   });
 
-  const quickLogMutation = useMutation({
-    mutationFn: async (type: "wet" | "dirty" | "both") => {
-      // Wet-only logs skip color/consistency entirely; dirty and both default to a normal brown/soft entry.
-      const isWetOnly = type === "wet";
-      const { error } = await supabase.from("diaper_logs").insert({
-        color: isWetOnly ? null : "brown",
-        consistency: isWetOnly ? null : "soft",
-        notes: null,
-        flag_for_attention: false,
-        logged_at: new Date().toISOString(),
-        child_id: activeChild!.id,
-        parent_id: user!.id,
-        diaper_type: type,
-      });
-      if (error) throw error;
-    },
-    onSuccess: (_data, type) => {
-      queryClient.invalidateQueries({ queryKey: ["diaper-logs"] });
-      queryClient.invalidateQueries({ queryKey: ["activity-feed"] });
-      const labels: Record<typeof type, string> = {
-        wet: "Wet diaper logged! 💧",
-        dirty: "Dirty diaper logged! 💩",
-        both: "Wet + dirty logged! 💧💩",
-      };
-      toast({ title: labels[type] });
-    },
-    onError: (err) => {
-      toast({
-        title: "Couldn't log diaper",
-        description: err instanceof Error ? err.message : "Please try again.",
-        variant: "destructive",
-      });
-    },
-  });
+  const quickLogMutation = useDiaperQuickLog({ childId: activeChild?.id, onAddColor: openEdit });
 
   if (!activeChild) {
     return (
@@ -229,7 +233,7 @@ export default function DiapersPage() {
       <PageInstructions tint="diaper">
         <p><strong>Wet, Dirty, Both</strong> — tap one of the three big buttons for a one-tap log.</p>
         <p>Need to record color, consistency, or a rash? Tap the <strong>+</strong> button on the top right.</p>
-        <p>Tap the pencil on any row to edit or delete it.</p>
+        <p>Tap any row under <strong>History</strong> to edit or delete it.</p>
       </PageInstructions>
 
       {/* Three quick-add buttons: wet, dirty, both — for one-tap logging */}
@@ -251,7 +255,7 @@ export default function DiapersPage() {
         <Button
           onClick={() => quickLogMutation.mutate("both")}
           disabled={quickLogMutation.isPending}
-          className="bg-diapers/40 hover:bg-diapers/50 text-diapers-foreground font-bold touch-target h-14 rounded-xl"
+          className="bg-diapers/40 hover:bg-diapers/50 text-diapers font-bold touch-target h-14 rounded-xl"
         >
           💧💩 Both
         </Button>
@@ -417,7 +421,7 @@ export default function DiapersPage() {
         <Card className="border-0 bg-diapers-bg">
           <CardContent className="p-3 text-center">
             <p className="text-2xl font-bold text-diapers">{todayLogs.length}</p>
-            <p className="text-[10px] text-muted-foreground">Today</p>
+            <p className="text-xs text-muted-foreground">Today</p>
           </CardContent>
         </Card>
         <Card className="border-0 bg-diapers-bg">
@@ -425,7 +429,7 @@ export default function DiapersPage() {
             <p className="text-2xl font-bold text-diapers">
               {hoursSinceLast !== null ? `${hoursSinceLast}h` : "—"}
             </p>
-            <p className="text-[10px] text-muted-foreground">Since Last</p>
+            <p className="text-xs text-muted-foreground">Since Last</p>
           </CardContent>
         </Card>
       </div>
@@ -438,17 +442,17 @@ export default function DiapersPage() {
             <div className="flex items-center gap-3">
               <div className="flex items-center gap-1.5">
                 <div className="w-2.5 h-2.5 rounded-sm bg-diapers/40" />
-                <span className="text-[10px] text-muted-foreground">Wet</span>
+                <span className="text-xs text-muted-foreground">Wet</span>
               </div>
               <div className="flex items-center gap-1.5">
                 <div className="w-2.5 h-2.5 rounded-sm bg-diapers" />
-                <span className="text-[10px] text-muted-foreground">Dirty</span>
+                <span className="text-xs text-muted-foreground">Dirty</span>
               </div>
             </div>
           </div>
         </CardHeader>
         <CardContent>
-          <div className="flex items-end justify-between gap-1 h-24">
+          <div className="flex items-end justify-between gap-1">
             {weekData.map((d) => {
               const maxCount = Math.max(...weekData.map(w => w.total), 1);
               const scale = 80 / Math.max(maxCount, 6);
@@ -456,14 +460,14 @@ export default function DiapersPage() {
               const dirtyH = d.dirty * scale;
               return (
                 <div key={d.day} className="flex flex-col items-center flex-1 gap-1">
-                  <span className="text-[10px] font-bold text-diapers">{d.total || ""}</span>
+                  <span className="text-xs font-bold text-diapers">{d.total || ""}</span>
                   <div className="w-full rounded-t-lg bg-diapers/10 relative flex flex-col justify-end" style={{ height: 80 }}>
                     {/* Dirty (bottom) */}
                     <div className="w-full bg-diapers transition-all" style={{ height: dirtyH, borderRadius: d.wet > 0 ? '0' : '6px 6px 0 0' }} />
                     {/* Wet (top) */}
                     <div className="w-full bg-diapers/40 transition-all order-first" style={{ height: wetH, borderRadius: '6px 6px 0 0' }} />
                   </div>
-                  <span className="text-[10px] text-muted-foreground">{d.day}</span>
+                  <span className="text-xs text-muted-foreground">{d.day}</span>
                 </div>
               );
             })}
@@ -471,44 +475,76 @@ export default function DiapersPage() {
         </CardContent>
       </Card>
 
-      {/* Recent logs */}
       <div className="space-y-2">
-        <h2 className="font-display font-bold text-sm">Recent Changes</h2>
-        <div className={showAll ? "max-h-[400px] overflow-y-auto space-y-2 pr-1" : "space-y-2"}>
-        {logs && logs.length > 0 ? (showAll ? logs : logs.slice(0, 5)).map((log) => (
-          <Card key={log.id} className="border-0 bg-diapers-bg">
-            <CardContent className="p-3 flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <Badge variant="secondary" className="text-xs">
-                  {log.diaper_type === "wet" ? "💧 wet" : log.diaper_type === "both" ? "💧💩 both" : "💩 dirty"}
-                </Badge>
-                <div>
-                  <p className="text-sm font-semibold">
-                    {log.diaper_type === "wet"
-                      ? "Wet diaper"
-                      : [log.color, log.consistency].filter(Boolean).join(" · ") || (log.diaper_type === "both" ? "Wet + dirty diaper" : "Dirty diaper")}
-                  </p>
-                  <p className="text-xs text-muted-foreground">{format(new Date(log.logged_at), "MMM d, h:mm a")}</p>
-                  <LoggedByChip name={loggedByNames[log.parent_id]} className="mt-0.5" />
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                {log.flag_for_attention && <AlertTriangle className="w-4 h-4 text-destructive" />}
-                <Button variant="ghost" size="icon" className="h-12 w-12 -my-2 -mr-1 text-muted-foreground hover:text-diapers" onClick={() => openEdit(log)} aria-label="Edit diaper log">
-                  <Pencil className="w-4 h-4" />
+        <h2 className="font-display font-bold text-sm">History</h2>
+        <GroupedLogList<DiaperLogRow>
+          logs={history.logs}
+          isLoading={history.isLoading}
+          isError={history.isError}
+          hasEarlier={history.hasEarlier}
+          truncated={history.truncated}
+          onShowEarlier={history.showEarlier}
+          onRetry={history.refetch}
+          getDate={(log) => log.logged_at}
+          schedule={history.schedule}
+          summarize={summarizeDiaperDay}
+          labels={{ unit: "change", unitPlural: "changes" }}
+          renderRow={(log) => {
+            const isBoth = log.diaper_type === "both" || log.diaper_type === "mixed";
+            const typeLabel = log.diaper_type === "wet" ? "wet diaper" : isBoth ? "wet and dirty diaper" : "dirty diaper";
+            const detail =
+              log.diaper_type === "wet"
+                ? "Wet diaper"
+                : [log.color, log.consistency].filter(Boolean).join(" · ") ||
+                  (isBoth ? "Wet + dirty diaper" : "Dirty diaper");
+            return (
+              <Card key={log.id} className="border-0 bg-diapers-bg">
+                <button
+                  type="button"
+                  onClick={() => openEdit(log)}
+                  aria-label={`Edit ${typeLabel}, ${detail}, ${format(new Date(log.logged_at), "h:mm a")}${log.flag_for_attention ? ", flagged for attention" : ""}`}
+                  className="touch-target w-full rounded-2xl p-3 flex items-center justify-between gap-3 text-left transition-colors hover:bg-diapers/10 motion-reduce:transition-none"
+                >
+                  <span className="flex items-center gap-3 min-w-0">
+                    <span className={cn(badgeVariants({ variant: "secondary" }), "shrink-0")}>
+                      {log.diaper_type === "wet" ? "💧 wet" : isBoth ? "💧💩 both" : "💩 dirty"}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-sm font-semibold">{detail}</span>
+                      <span className="block text-xs text-foreground/75">
+                        {format(new Date(log.logged_at), "h:mm a")}
+                      </span>
+                      <LoggedByChip name={loggedByNames[log.parent_id]} className="mt-0.5" />
+                      <PendingSyncBadge pending={pendingIds.has(log.id)} className="mt-0.5" />
+                    </span>
+                  </span>
+                  <span className="flex items-center gap-2 shrink-0">
+                    {log.flag_for_attention && <AlertTriangle aria-hidden className="w-4 h-4 text-destructive" />}
+                    <Pencil aria-hidden className="w-4 h-4 text-muted-foreground" />
+                  </span>
+                </button>
+              </Card>
+            );
+          }}
+          emptyState={
+            <Card className="border-0 bg-diapers-bg">
+              <CardContent className="p-4 flex flex-col items-center justify-center py-8 gap-3">
+                <Droplets className="w-10 h-10 text-diapers/40" />
+                <p className="text-sm text-muted-foreground text-center">
+                  Every diaper change you log will show up here.
+                </p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => { resetForm(); setModalOpen(true); }}
+                  className="gap-1.5 text-diapers border-diapers/30 hover:bg-diapers-bg touch-target"
+                >
+                  <Plus className="w-4 h-4" /> Log a first change
                 </Button>
-              </div>
-            </CardContent>
-          </Card>
-        )) : (
-          <p className="text-sm text-muted-foreground">No diaper logs yet. Tap + to log a diaper.</p>
-        )}
-        </div>
-        {logs && logs.length > 5 && (
-          <Button variant="ghost" size="sm" className="w-full text-xs text-muted-foreground" onClick={() => setShowAll(!showAll)}>
-            {showAll ? "Show less" : `View all ${logs.length} changes`}
-          </Button>
-        )}
+              </CardContent>
+            </Card>
+          }
+        />
       </div>
     </div>
   );

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -8,28 +9,36 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { toast } from "@/hooks/use-toast";
 import { Users, CheckCircle, XCircle, Loader2, ShieldCheck } from "lucide-react";
-import { ROLE_COPY, type PartnerRole } from "@/lib/partnerInvite";
+import { ROLE_COPY, describePartnerError, stashPendingInvite, clearPendingInvite, type PartnerRole } from "@/lib/partnerInvite";
 
 export default function AcceptInvite() {
   const { code } = useParams<{ code: string }>();
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [status, setStatus] = useState<"loading" | "ready" | "accepted" | "error" | "expired" | "self">("loading");
   const [invite, setInvite] = useState<any>(null);
   const [accepting, setAccepting] = useState(false);
   const [consentAcknowledged, setConsentAcknowledged] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
     if (authLoading) return;
     if (!user) {
-      // Store invite code in localStorage so it survives a cold-start deep link
-      // (sessionStorage is wiped when the WebView is created fresh from a deep link)
-      localStorage.setItem("pending_invite", code ?? "");
+      if (code) stashPendingInvite(code);
       navigate("/auth");
       return;
     }
+    clearPendingInvite();
+    if (user.user_metadata?.pending_invite) {
+      // Signup copied the code here for cross-browser email confirmation;
+      // clear it so later logins don't bounce back to this invite.
+      supabase.auth.updateUser({ data: { pending_invite: null } }).then(({ error }) => {
+        if (error) console.error("Failed to clear pending_invite metadata", error);
+      });
+    }
     loadInvite();
-  }, [user, authLoading, code]);
+  }, [user?.id, authLoading, code]);
 
   const loadInvite = async () => {
     if (!code) { setStatus("error"); return; }
@@ -65,23 +74,32 @@ export default function AcceptInvite() {
   };
 
   const acceptInvite = async () => {
-    if (!invite || !user) return;
+    if (!invite || !user || !consentAcknowledged) return;
     setAccepting(true);
 
     try {
-      // Use secure RPC to accept invitation atomically
       const { error } = await supabase.rpc("accept_partner_invitation", {
         _invite_code: code!,
+        _consent: true,
       });
 
       if (error) throw error;
+      // Drop the cached (possibly empty) children list — e.g. from the
+      // onboarding wizard's "Joining someone's family?" path — so /dashboard
+      // loads the shared child instead of re-showing the wizard.
+      queryClient.removeQueries({ queryKey: ["children"] });
 
       setStatus("accepted");
       toast({ title: "You're now connected as a partner! 🎉" });
       setTimeout(() => navigate("/dashboard"), 2000);
     } catch (err) {
       console.error(err);
-      toast({ title: "Failed to accept invite", variant: "destructive" });
+      // Seat-limit and lapsed-subscription rejections come back from the RPC
+      // with machine-readable prefixes — the invitee should see why, not a
+      // generic failure.
+      const message = describePartnerError(err, "Failed to accept invite", "invitee");
+      setErrorMessage(message);
+      toast({ title: message, variant: "destructive" });
       setStatus("error");
     } finally {
       setAccepting(false);
@@ -122,13 +140,21 @@ export default function AcceptInvite() {
                   <ShieldCheck className="w-4 h-4 text-primary" />
                   <p className="text-xs font-medium">What you'll have access to</p>
                 </div>
-                <ul className="text-[11px] text-muted-foreground space-y-1 list-disc pl-4 leading-relaxed">
+                <ul className="text-xs text-muted-foreground space-y-1 list-disc pl-4 leading-relaxed">
                   <li>The child's name, date of birth, photo, and prematurity status.</li>
                   <li>All sleep, feeding, diaper, allergen, milestone, illness, medication, and supplement records the family logs.</li>
-                  <li>AI-generated briefings, weekly insights, and chat that use the child's data.</li>
+                  <li>AI-generated briefings, weekly insights, and suggestions that use the child's data.</li>
                 </ul>
-                <p className="text-[11px] text-muted-foreground leading-relaxed">
-                  By accepting, you become a co-controller of this child's data alongside the inviting parent.
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  Your access depends on the inviting parent's plan: the free plan includes one
+                  additional person, Flare+ includes four. If their Flare+ ends, the earliest-joined
+                  person keeps access and anyone else is put on hold until it restarts. Going on hold
+                  doesn't delete anything. The inviting parent can pause or remove your access at any
+                  time. If they delete the child's record or their account, that data is deleted and
+                  your access ends.
+                </p>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  By accepting, you'll be able to see (and, depending on your role, log) this child's data alongside the inviting parent.
                   We do not sell or share data for advertising. Full details:{" "}
                   <Link to="/privacy" target="_blank" className="text-primary underline">Privacy Policy</Link>
                   {" · "}
@@ -196,7 +222,7 @@ export default function AcceptInvite() {
           {status === "error" && (
             <div className="flex flex-col items-center gap-2 py-4">
               <XCircle className="w-12 h-12 text-destructive" />
-              <p className="text-sm">Invalid or expired invite link.</p>
+              <p className="text-sm">{errorMessage ?? "Invalid or expired invite link."}</p>
               <Button variant="outline" onClick={() => navigate("/dashboard")}>Go to Dashboard</Button>
             </div>
           )}

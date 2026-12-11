@@ -71,12 +71,12 @@ export default function ExportHistory() {
   return (
     <Collapsible>
       <Card className="border-0 bg-muted/50">
-        <CollapsibleTrigger className="w-full">
+        <CollapsibleTrigger className="group w-full">
           <CardHeader className="pb-2 flex flex-row items-center justify-between">
             <CardTitle className="text-sm flex items-center gap-2">
               <History className="w-4 h-4" /> Export History
             </CardTitle>
-            <ChevronDown className="w-4 h-4 text-muted-foreground transition-transform [[data-state=open]_&]:rotate-180" />
+            <ChevronDown className="w-4 h-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
           </CardHeader>
         </CollapsibleTrigger>
         <CollapsibleContent>
@@ -84,7 +84,7 @@ export default function ExportHistory() {
             <p className="text-xs text-muted-foreground">
               Past reports you've generated. Click to re-download with the same date range.
             </p>
-            <div className="space-y-2 max-h-72 overflow-y-auto">
+            <div className="space-y-2">
               {history.map((exp) => (
                 <div
                   key={exp.id}

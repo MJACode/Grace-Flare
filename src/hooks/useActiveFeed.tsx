@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useSubmitOfflineLog } from "@/hooks/useOfflineSync";
+import { OfflineLogError, newLogId, optimisticRow } from "@/lib/offlineLogs";
 import {
   scheduleSessionNotification,
   cancelSessionNotification,
@@ -37,6 +39,8 @@ export type ActiveFeedRow = {
   duration_minutes: number | null;
   duration_minutes_left: number | null;
   duration_minutes_right: number | null;
+  duration_seconds_left: number | null;
+  duration_seconds_right: number | null;
   side: string | null;
   active_side: string | null;
   side_started_at: string | null;
@@ -50,7 +54,7 @@ export type ActiveFeedRow = {
 // Sessions older than this are considered stale — the user almost certainly
 // forgot to stop them. We still surface them so the user can discard, but the
 // query window itself ignores anything older to keep banners / dialogs sane.
-const STALE_AFTER_MS = 12 * 60 * 60 * 1000;
+export const STALE_AFTER_MS = 12 * 60 * 60 * 1000;
 
 // An active feed has source='timer' AND duration_minutes still NULL AND was
 // started within the last 12 hours. The `source='timer'` filter is critical:
@@ -60,10 +64,11 @@ const STALE_AFTER_MS = 12 * 60 * 60 * 1000;
 // has the same predicate.
 export function useActiveFeed(childId: string | undefined) {
   const { user } = useAuth();
-  const queryClient = useQueryClient();
+
+  const activeKey = ["feeding-logs", "active", childId];
 
   const { data: active, isLoading } = useQuery({
-    queryKey: ["feeding-logs", "active", childId],
+    queryKey: activeKey,
     enabled: !!childId && !!user,
     staleTime: 0,
     refetchOnWindowFocus: true,
@@ -85,13 +90,15 @@ export function useActiveFeed(childId: string | undefined) {
     },
   });
 
-  const invalidate = () => {
-    queryClient.invalidateQueries({ queryKey: ["feeding-logs", "active", childId] });
-    queryClient.invalidateQueries({ queryKey: ["feeding-logs"] });
-    queryClient.invalidateQueries({ queryKey: ["activity-feed"] });
-  };
+  const submit = useSubmitOfflineLog();
+  const update = (rowId: string, rowChildId: string, patch: Record<string, unknown>, refresh?: "active") =>
+    submit({ action: "update", table: "feeding_logs", rowId, childId: rowChildId, patch, refresh });
 
+  // Writes go through the offline queue (see useActiveSleep): values are taken
+  // at the tap, side effects run here rather than in the replayed write, and
+  // these wrappers use networkMode "always" so a tap registers offline.
   const start = useMutation({
+    networkMode: "always",
     mutationFn: async (input: { feeding_type: FeedingType; side?: FeedingSide | null }) => {
       const now = new Date().toISOString();
       // Reclaim abandoned timer rows before inserting. The active-feed *query*
@@ -104,49 +111,43 @@ export function useActiveFeed(childId: string | undefined) {
       // active recent session (inside the window) is left untouched, so a real
       // cross-device collision still surfaces as "Already feeding".
       const cutoff = new Date(Date.now() - STALE_AFTER_MS).toISOString();
-      await supabase
-        .from("feeding_logs")
-        .delete()
-        .eq("child_id", childId!)
-        .eq("source", "timer")
-        .is("duration_minutes", null)
-        .lt("logged_at", cutoff);
-
-      const { data, error } = await supabase
-        .from("feeding_logs")
-        .insert({
-          child_id: childId!,
-          parent_id: user!.id,
-          feeding_type: input.feeding_type,
-          logged_at: now,
-          duration_minutes: null,
-          active_side: input.side ?? null,
-          side_started_at: input.side ? now : null,
-          source: "timer",
-        })
-        .select()
-        .single();
-      if (error) throw error;
-      const row = data as ActiveFeedRow;
+      const row = {
+        id: newLogId(),
+        child_id: childId!,
+        parent_id: user!.id,
+        feeding_type: input.feeding_type,
+        logged_at: now,
+        duration_minutes: null,
+        active_side: input.side ?? null,
+        side_started_at: input.side ? now : null,
+        source: "timer",
+      };
+      await submit({
+        action: "insert",
+        table: "feeding_logs",
+        rowId: row.id,
+        childId: row.child_id,
+        row,
+        reclaimStaleTimersBefore: cutoff,
+      });
       void scheduleSessionNotification({
         kind: notificationKindFor(row.feeding_type),
         startedAt: row.logged_at,
         sessionId: row.id,
         label: sideLabel(row.feeding_type, input.side),
-        // A feed row ticks only while active_side is set. PumpTimer's manual
-        // entry starts with side:null (deliberately non-ticking) — the
-        // lock-screen timer must start frozen too, not count up.
+        // A feed row ticks only while active_side is set, so a session started
+        // with side:null must show a frozen lock-screen timer, not count up.
         running: !!input.side,
       });
-      return row;
+      return optimisticRow("feeding_logs", row) as unknown as ActiveFeedRow;
     },
-    onSuccess: invalidate,
   });
 
   // Switch which side is currently running for nursing/pump. Flushes the
   // server-tracked elapsed of the CURRENT side (now - side_started_at) to
-  // duration_minutes_left / duration_minutes_right before moving on.
+  // duration_seconds_left / duration_seconds_right before moving on.
   const setSide = useMutation({
+    networkMode: "always",
     mutationFn: async (input: { nextSide: FeedingSide | null }) => {
       if (!active) return;
       const currentSide = active.active_side as FeedingSide | null;
@@ -159,29 +160,41 @@ export function useActiveFeed(childId: string | undefined) {
           0,
           Math.floor((Date.now() - new Date(active.side_started_at).getTime()) / 1000),
         );
-        const flushMin = Math.round(elapsedSec / 60);
+        // Accumulate the segment in SECONDS. Rounding it to whole minutes here
+        // is what made a pause at 12:16 resume from 12:00 — the display reads
+        // back from these accumulators, so anything the flush drops is gone.
+        // duration_minutes_* is written alongside, derived from the exact
+        // seconds, so every reader that predates second precision still sees a
+        // sane value.
         // "both" double-pumps in parallel — the same segment counts toward
         // both per-side accumulators.
         if (currentSide === "left" || currentSide === "both") {
-          updates.duration_minutes_left = (active.duration_minutes_left ?? 0) + flushMin;
+          const total = storedSecondsForSide(active, "left") + elapsedSec;
+          updates.duration_seconds_left = total;
+          updates.duration_minutes_left = Math.round(total / 60);
         }
         if (currentSide === "right" || currentSide === "both") {
-          updates.duration_minutes_right = (active.duration_minutes_right ?? 0) + flushMin;
+          const total = storedSecondsForSide(active, "right") + elapsedSec;
+          updates.duration_seconds_right = total;
+          updates.duration_minutes_right = Math.round(total / 60);
         }
       }
-      const { error } = await supabase.from("feeding_logs").update(updates).eq("id", active.id);
-      if (error) throw error;
-      // Sync the lock-screen timer to the post-switch accumulators — the same
-      // rounded minutes the in-app display restarts from. While "both" runs,
-      // the in-app total (left + right − both) also ticks 1s/s, matching the
-      // lock screen; the double-counted flush lands on both surfaces at once
-      // at the next switch/stop.
-      const newLeftMin =
-        (updates.duration_minutes_left as number | undefined) ?? active.duration_minutes_left ?? 0;
-      const newRightMin =
-        (updates.duration_minutes_right as number | undefined) ?? active.duration_minutes_right ?? 0;
+      // Switching sides writes active_side, side_started_at and the per-side
+      // accumulators — the row stays in progress and duration_minutes /
+      // amount_oz / side (what every derived query reads) are untouched. It's
+      // the most-tapped control in a feed, so it refetches only the session.
+      await update(active.id, active.child_id, updates, "active");
+      // Sync the lock-screen timer to the post-switch accumulators — the exact
+      // seconds the in-app display restarts from. While "both" runs, the in-app
+      // total (left + right − both) also ticks 1s/s, matching the lock screen;
+      // the double-counted flush lands on both surfaces at once at the next
+      // switch/stop.
+      const newLeftSec =
+        (updates.duration_seconds_left as number | undefined) ?? storedSecondsForSide(active, "left");
+      const newRightSec =
+        (updates.duration_seconds_right as number | undefined) ?? storedSecondsForSide(active, "right");
       const elapsedSeconds =
-        active.feeding_type === "bottle" ? newLeftMin * 60 : (newLeftMin + newRightMin) * 60;
+        active.feeding_type === "bottle" ? newLeftSec : newLeftSec + newRightSec;
       void updateTimerLiveActivity({
         sessionId: active.id,
         running: !!input.nextSide,
@@ -189,10 +202,57 @@ export function useActiveFeed(childId: string | undefined) {
         label: sideLabel(active.feeding_type, input.nextSide),
       });
     },
-    onSuccess: invalidate,
+  });
+
+  // Correct the times of a session that's still in progress — an overnight
+  // runaway timer, typically. duration_minutes stays NULL so the row remains
+  // the active one and Save still finalizes it; only the start and the per-side
+  // accumulators the display reads back from move.
+  const adjust = useMutation({
+    networkMode: "always",
+    mutationFn: async (input: {
+      // The row the sheet was opened against, not whichever row is active by
+      // the time Save lands — the session underneath can be finalized on
+      // another device and replaced while the parent is still on the wheels.
+      rowId: string;
+      startAt: Date;
+      leftSeconds: number;
+      rightSeconds: number;
+    }) => {
+      const left = Math.max(0, Math.round(input.leftSeconds));
+      const right = Math.max(0, Math.round(input.rightSeconds));
+      try {
+        await update(input.rowId, childId!, {
+          logged_at: input.startAt.toISOString(),
+          active_side: null,
+          side_started_at: null,
+          duration_seconds_left: left,
+          duration_seconds_right: right,
+          duration_minutes_left: Math.round(left / 60),
+          duration_minutes_right: Math.round(right / 60),
+        });
+      } catch (err) {
+        // Zero rows covers both an UPDATE the write policy rejected and a row
+        // that's already gone — without this the caller is told the times
+        // changed while the face still reads the runaway total.
+        if (err instanceof OfflineLogError && (err.kind === "gone" || err.kind === "permission")) {
+          throw new Error(
+            "Couldn't update this feed — it may have been finished or removed on another device.",
+          );
+        }
+        throw err;
+      }
+      void updateTimerLiveActivity({
+        sessionId: input.rowId,
+        running: false,
+        elapsedSeconds: left + right,
+        label: "",
+      });
+    },
   });
 
   const stop = useMutation({
+    networkMode: "always",
     mutationFn: async (input: {
       // Pass the totals from the client display so we record the user-visible
       // value verbatim. For nursing, totalDurationMinutes = leftMinutes + rightMinutes
@@ -211,6 +271,12 @@ export function useActiveFeed(childId: string | undefined) {
         duration_minutes: Math.max(1, input.totalDurationMinutes),
         duration_minutes_left: input.leftMinutes ?? active.duration_minutes_left,
         duration_minutes_right: input.rightMinutes ?? active.duration_minutes_right,
+        // The seconds columns exist to carry precision *between* segments of a
+        // running session. Once the row is finished the caller's minutes are
+        // the record, so clear them rather than leave the last mid-session
+        // accumulator behind to contradict the recorded total.
+        duration_seconds_left: null,
+        duration_seconds_right: null,
         active_side: null,
         side_started_at: null,
         amount_oz: input.amount_oz ?? null,
@@ -219,24 +285,21 @@ export function useActiveFeed(childId: string | undefined) {
         side: input.side ?? active.side,
         notes: input.notes ?? null,
       };
-      const { error } = await supabase.from("feeding_logs").update(updates).eq("id", active.id);
-      if (error) throw error;
+      await update(active.id, active.child_id, updates);
       void cancelSessionNotification(active.id);
     },
-    onSuccess: invalidate,
   });
 
   const cancel = useMutation({
+    networkMode: "always",
     mutationFn: async () => {
       if (!active) return;
-      const { error } = await supabase.from("feeding_logs").delete().eq("id", active.id);
-      if (error) throw error;
+      await submit({ action: "delete", table: "feeding_logs", rowId: active.id, childId: active.child_id });
       void cancelSessionNotification(active.id);
     },
-    onSuccess: invalidate,
   });
 
-  return { active, isLoading, start, setSide, stop, cancel };
+  return { active, isLoading, start, setSide, adjust, stop, cancel };
 }
 
 // Live "tick" hook — forces a re-render once per second while `enabled` so
@@ -250,13 +313,26 @@ export function useSecondTicker(enabled: boolean): void {
   }, [enabled]);
 }
 
-// Per-side seconds derived from the row: stored minutes + the in-progress
+// Seconds already banked on a side by earlier segments, exclusive of any
+// segment running right now. duration_seconds_* is the exact value; rows
+// written before second precision (and rows a pre-update client flushed) only
+// have the rounded minutes, so fall back to those.
+export function storedSecondsForSide(
+  row: Pick<ActiveFeedRow, "duration_minutes_left" | "duration_minutes_right" | "duration_seconds_left" | "duration_seconds_right">,
+  side: "left" | "right",
+): number {
+  const storedSec = side === "left" ? row.duration_seconds_left : row.duration_seconds_right;
+  if (storedSec != null) return Math.max(0, storedSec);
+  const storedMin = side === "left" ? row.duration_minutes_left : row.duration_minutes_right;
+  return Math.max(0, storedMin ?? 0) * 60;
+}
+
+// Per-side seconds derived from the row: banked seconds + the in-progress
 // segment since side_started_at (if this side OR "both" is currently active —
 // "both" ticks both sides in parallel).
 export function elapsedSecondsForSide(row: ActiveFeedRow | null, side: "left" | "right"): number {
   if (!row) return 0;
-  const storedMin = side === "left" ? row.duration_minutes_left : row.duration_minutes_right;
-  let total = (storedMin ?? 0) * 60;
+  let total = storedSecondsForSide(row, side);
   if ((row.active_side === side || row.active_side === "both") && row.side_started_at) {
     const segSec = Math.max(0, Math.floor((Date.now() - new Date(row.side_started_at).getTime()) / 1000));
     total += segSec;
@@ -279,8 +355,7 @@ export function elapsedSecondsBoth(row: ActiveFeedRow | null): number {
 // "minutes" reflects time that has already elapsed.
 export function elapsedSecondsBottle(row: ActiveFeedRow | null): number {
   if (!row) return 0;
-  const storedMin = row.duration_minutes_left ?? 0;
-  let total = storedMin * 60;
+  let total = storedSecondsForSide(row, "left");
   if (row.active_side && row.side_started_at) {
     const segSec = Math.max(0, Math.floor((Date.now() - new Date(row.side_started_at).getTime()) / 1000));
     total += segSec;

@@ -1,5 +1,13 @@
-import { format, subDays } from "date-fns";
+import { addDays, format, startOfDay, subDays } from "date-fns";
 import { getAgeBucket, type AgeBucket, type MethodFlavor } from "@/lib/sleepTriage";
+import {
+  acceptedWakeWindow,
+  clampWakeWindow,
+  personalWakeWindow,
+  positionOffsets,
+  wakeWindowRangeDisplay,
+  type WakeWindowOverrides,
+} from "@/lib/wakeWindow";
 
 // Evidence-based sleep plan generator. All clinical numbers come from the
 // sources listed below and are surfaced in the UI alongside their source label
@@ -25,13 +33,19 @@ interface TotalSleepRange {
 
 interface NapInfo {
   typical: number;
+  /** Shown instead of the bare count where the bracket straddles a drop. */
+  label?: string;
   transitionAhead?: string;
   note?: string;
 }
 
-interface WakeWindowRange {
+interface PlanWakeWindow {
+  /** Age min / max from the wake-window engine (display only; the saved columns use legacyWakeWindowColumns). */
   low: number;
   high: number;
+  typical: number;
+  /** The engine's personal target for this baby — the sample day's base. */
+  personalMin: number;
   display: string;
   footnote: string;
 }
@@ -56,12 +70,18 @@ export interface SleepPlanSource {
   url?: string;
 }
 
+export interface UpcomingBracketChange {
+  date: Date;
+  bucketLabel: string;
+  summary: string;
+}
+
 export interface SleepPlan {
   bucket: AgeBucket;
   bucketLabel: string;
   totalSleep: TotalSleepRange;
   naps: NapInfo;
-  wakeWindow: WakeWindowRange;
+  wakeWindow: PlanWakeWindow;
   bedtimeRange: BedtimeRange;
   predictedBedtime: {
     time: string | null;
@@ -97,6 +117,10 @@ export interface SleepPlan {
   // and a fixed clock would be misleading. Render `newbornNote` instead.
   sampleDay: SampleDayEntry[];
   newbornNote: string | null;
+  // Set when the next age bracket starts within UPCOMING_CHANGE_LEAD_DAYS and
+  // the typical nap count moves. Wake windows are interpolated by age, so
+  // they never jump and are not announced.
+  upcomingChange: UpcomingBracketChange | null;
   sources: SleepPlanSource[];
 }
 
@@ -135,7 +159,7 @@ export const TOTAL_SLEEP_BY_BRACKET: Record<AgeBucket, TotalSleepRange> = {
 export const NAPS_BY_BRACKET: Record<AgeBucket, NapInfo> = {
   "0-3mo": { typical: 4, transitionAhead: "Naps consolidate to 3 around 3-4 months" },
   "3-6mo": { typical: 3, transitionAhead: "3→2 nap drop typically 6-9 months" },
-  "6-9mo": { typical: 3, transitionAhead: "Most drop to 2 naps by 9 months" },
+  "6-9mo": { typical: 3, label: "2–3 naps", transitionAhead: "Most drop to 2 naps by 9 months" },
   "9-12mo": { typical: 2 },
   "12-18mo": { typical: 2, transitionAhead: "2→1 nap drop typically 14-18 months" },
   "18-24mo": { typical: 1 },
@@ -143,16 +167,33 @@ export const NAPS_BY_BRACKET: Record<AgeBucket, NapInfo> = {
   "3yr+": { typical: 0, note: "About half of 3-year-olds still nap; about 10% at 5" },
 };
 
-export const WAKE_WINDOW_BY_BRACKET: Record<AgeBucket, WakeWindowRange> = {
-  "0-3mo": { low: 45, high: 90, display: "45-90 min", footnote: MINDELL_OWENS_WW },
-  "3-6mo": { low: 75, high: 120, display: "75-120 min", footnote: MINDELL_OWENS_WW },
-  "6-9mo": { low: 120, high: 180, display: "2-3 hours", footnote: MINDELL_OWENS_WW },
-  "9-12mo": { low: 150, high: 210, display: "2.5-3.5 hours", footnote: MINDELL_OWENS_WW },
-  "12-18mo": { low: 180, high: 240, display: "3-4 hours", footnote: MINDELL_OWENS_WW },
-  "18-24mo": { low: 240, high: 360, display: "4-6 hours", footnote: MINDELL_OWENS_WW },
-  "2-3yr": { low: 300, high: 360, display: "5-6 hours", footnote: MINDELL_OWENS_WW },
-  "3yr+": { low: 360, high: 360, display: "6h+", footnote: MINDELL_OWENS_WW },
+/**
+ * Legacy bracket wake windows: values for banner/push timing; follow-up moves
+ * those onto the engine. `sleep_plans.wake_window_low_min` / `_high_min` are
+ * saved from here (`legacyWakeWindowColumns`) because SleepPlanReminderBanner,
+ * the sleep to-do and check-notifications time nap reminders off them. The
+ * plan display, the coach and the "Why" sheet read the interpolated engine in
+ * `wakeWindow.ts`.
+ */
+export const WAKE_WINDOW_BY_BRACKET: Record<AgeBucket, { low: number; high: number }> = {
+  "0-3mo": { low: 45, high: 90 },
+  "3-6mo": { low: 75, high: 120 },
+  "6-9mo": { low: 120, high: 180 },
+  "9-12mo": { low: 150, high: 210 },
+  "12-18mo": { low: 180, high: 240 },
+  "18-24mo": { low: 240, high: 360 },
+  "2-3yr": { low: 300, high: 360 },
+  "3yr+": { low: 360, high: 360 },
 };
+
+/** The saved plan's wake-window columns, unchanged from before the engine. */
+export function legacyWakeWindowColumns(bucket: AgeBucket): {
+  wake_window_low_min: number;
+  wake_window_high_min: number;
+} {
+  const ww = WAKE_WINDOW_BY_BRACKET[bucket];
+  return { wake_window_low_min: ww.low, wake_window_high_min: ww.high };
+}
 
 export const BEDTIME_RANGE_BY_BRACKET: Record<AgeBucket, BedtimeRange> = {
   "0-3mo": {
@@ -190,6 +231,39 @@ export const SAFE_SLEEP_ABCS = {
   ],
   source: AAP_SAFE_SLEEP,
 };
+
+/**
+ * Average daily sleep, in hours, below which calm mode still surfaces the
+ * pediatrician heads-up.
+ *
+ * These are absolute floors, deliberately NOT derived from TOTAL_SLEEP_BY_BRACKET
+ * above. The escalation used to be `displayMinimum * 0.7`, and when the display
+ * minimum was corrected to the sourced AASM/NSF values the escalation silently
+ * moved with it — 9.8h to 8.4h for a 3-6 month old, which would have silenced
+ * the heads-up for babies who previously received it. Pinning the numbers keeps
+ * a correction to a *reference range* from ever narrowing a *safety* path as a
+ * side effect.
+ *
+ * Values are the pre-correction thresholds, carried forward unchanged pending a
+ * fresh sleep-advisor review. Raising one is a product decision; lowering one
+ * needs that review first. Every value is pinned in
+ * `sleepShortfall.test.ts`, so an edit here has to be an explicit one.
+ * (Original escalation: sleep-advisor review 2026-06-19. Pinned 2026-09-05.)
+ */
+export const SHORTFALL_ESCALATION_HOURS: Record<AgeBucket, number> = {
+  "0-3mo": 9.8,
+  "3-6mo": 9.8,
+  "6-9mo": 8.4,
+  "9-12mo": 8.4,
+  "12-18mo": 7.7,
+  "18-24mo": 7.7,
+  "2-3yr": 7.7,
+  "3yr+": 7.7,
+};
+
+/** The one note calm mode cannot suppress. */
+export const SHORTFALL_ESCALATION_COPY =
+  "Even in calm mode, a gentle heads-up: your baby's logged sleep has been well below the typical range this week. If that matches what you're seeing, it's worth mentioning at your next pediatrician visit.";
 
 export const SOURCES: SleepPlanSource[] = [
   {
@@ -318,13 +392,92 @@ interface BuildSleepPlanArgs {
   logs: PlanLog[];
   methodFlavor?: MethodFlavor;
   savedPlan?: SavedSleepPlan | null;
+  /** Accepted first-window stretch (`sleep_plans.overrides`), if any. */
+  wakeWindowOverrides?: WakeWindowOverrides | null;
+  // The child's age in months on any date, by the same rule that produced
+  // `ageMonths`. Needed for the heads-up: a preemie's age jumps when correction
+  // stops at 24 months chronological, so the anchor can't be projected forward.
+  ageMonthsAt?: (d: Date) => number;
+  now?: Date;
 }
 
-export function buildSleepPlan({ ageMonths, logs, savedPlan }: BuildSleepPlanArgs): SleepPlan {
+export const UPCOMING_CHANGE_LEAD_DAYS = 14;
+
+export function defaultNapDurationMin(bucket: AgeBucket): number {
+  if (bucket === "3-6mo") return 75;
+  if (bucket === "6-9mo" || bucket === "9-12mo") return 90;
+  return 120;
+}
+
+export const OBSERVED_NAP_MIN_COUNT = 3;
+export const OBSERVED_NAP_CLAMP_MIN = { low: 20, high: 180 };
+
+/** Median logged nap length over the last 14 days, or null under 3 naps. */
+export function observedNapDurationMin(logs: PlanLog[], now: Date): number | null {
+  const since = subDays(now, 14);
+  const durations = logs
+    .filter(
+      (l) =>
+        l.sleep_type === "nap" &&
+        new Date(l.started_at) >= since &&
+        typeof l.duration_minutes === "number" &&
+        l.duration_minutes > 0,
+    )
+    .map((l) => l.duration_minutes as number);
+  if (durations.length < OBSERVED_NAP_MIN_COUNT) return null;
+  const m = median(durations) as number;
+  return Math.round(Math.min(OBSERVED_NAP_CLAMP_MIN.high, Math.max(OBSERVED_NAP_CLAMP_MIN.low, m)));
+}
+
+export function upcomingBracketChange(opts: {
+  ageMonthsAt: (d: Date) => number;
+  now: Date;
+  napCountOverridden?: boolean;
+}): UpcomingBracketChange | null {
+  const bucket = getAgeBucket(opts.ageMonthsAt(opts.now));
+  let date: Date | null = null;
+  let next: AgeBucket = bucket;
+  for (let i = 1; i <= UPCOMING_CHANGE_LEAD_DAYS; i++) {
+    const day = startOfDay(addDays(opts.now, i));
+    const b = getAgeBucket(opts.ageMonthsAt(day));
+    if (b !== bucket) {
+      date = day;
+      next = b;
+      break;
+    }
+  }
+  if (date === null) return null;
+
+  const parts: string[] = [];
+  const napsNow = NAPS_BY_BRACKET[bucket].typical;
+  const napsNext = NAPS_BY_BRACKET[next].typical;
+  if (!opts.napCountOverridden && napsNow !== napsNext) {
+    parts.push(
+      napsNext === 0
+        ? "the sample day stops scheduling a nap"
+        : `naps go from ${napsNow} to ${napsNext}`,
+    );
+  }
+  if (parts.length === 0) return null;
+
+  return {
+    date,
+    bucketLabel: BUCKET_LABEL[next],
+    summary: parts.join(" and "),
+  };
+}
+
+export function buildSleepPlan({
+  ageMonths,
+  logs,
+  savedPlan,
+  wakeWindowOverrides,
+  ageMonthsAt,
+  now = new Date(),
+}: BuildSleepPlanArgs): SleepPlan {
   const bucket = getAgeBucket(ageMonths);
   const totalSleep = TOTAL_SLEEP_BY_BRACKET[bucket];
   const defaultNaps = NAPS_BY_BRACKET[bucket];
-  const wakeWindow = WAKE_WINDOW_BY_BRACKET[bucket];
   const defaultBedtimeRange = BEDTIME_RANGE_BY_BRACKET[bucket];
 
   const wakeOverride = savedPlan?.overrides?.wake_time && savedPlan.wake_time ? savedPlan.wake_time : null;
@@ -349,11 +502,23 @@ export function buildSleepPlan({ ageMonths, logs, savedPlan }: BuildSleepPlanArg
     : defaultBedtimeRange;
 
   const naps: NapInfo = napCountOverride !== null
-    ? { ...defaultNaps, typical: napCountOverride }
+    ? { ...defaultNaps, typical: napCountOverride, label: undefined }
     : defaultNaps;
+  // Same nap count the sample day offsets use, so first window and plan agree.
+  const personal = personalWakeWindow({ ageMonths, logs, now, napCount: naps.typical });
+  const range = personal.range;
+  const wakeWindow: PlanWakeWindow = {
+    low: range.min,
+    high: range.max,
+    typical: range.typical,
+    personalMin: personal.personalMin,
+    display: wakeWindowRangeDisplay(range),
+    footnote: MINDELL_OWENS_WW,
+  };
+  const accepted = acceptedWakeWindow(wakeWindowOverrides, range, personal.firstMin);
 
   // Observed values from the last 14 days of logs.
-  const fourteenAgo = subDays(new Date(), 14);
+  const fourteenAgo = subDays(now, 14);
   const recent = logs.filter((l) => new Date(l.started_at) >= fourteenAgo);
   const nightLogs = recent.filter((l) => l.sleep_type === "night");
   const nightWithEnd = nightLogs.filter((l) => l.ended_at);
@@ -367,7 +532,7 @@ export function buildSleepPlan({ ageMonths, logs, savedPlan }: BuildSleepPlanArg
   const observedWakeTime = medianWake !== null && nightWithEnd.length >= 3 ? formatHHmm(medianWake) : null;
 
   // Observed total sleep — last 7 days, mean night minutes per day + mean nap minutes per day.
-  const sevenAgo = subDays(new Date(), 7);
+  const sevenAgo = subDays(now, 7);
   const last7 = logs.filter((l) => new Date(l.started_at) >= sevenAgo && typeof l.duration_minutes === "number");
   const dayKey = (d: Date) => format(d, "yyyy-MM-dd");
   const nightByDay = new Map<string, number>();
@@ -403,8 +568,9 @@ export function buildSleepPlan({ ageMonths, logs, savedPlan }: BuildSleepPlanArg
   const sleepTrainingNote = sleepTrainingNoteFor(ageMonths);
 
   // Sample day — built from observed wake time or 07:00 default, using the
-  // lower end of the wake-window range to avoid pushing parents to over-extend.
-  // 0-3 mo skip the structured day in favor of a newborn-flexibility note.
+  // engine's personal wake window with first/last offsets (FR-004). An
+  // accepted stretch replaces the first window. 0-3 mo skip the structured
+  // day in favor of a newborn-flexibility note.
   const sampleDay: SampleDayEntry[] = [];
   let newbornNote: string | null = null;
   let predictedBedtimeTime: string | null = null;
@@ -416,44 +582,61 @@ export function buildSleepPlan({ ageMonths, logs, savedPlan }: BuildSleepPlanArg
   } else {
     const wakeAnchor = wakeOverride ?? observedWakeTime ?? "07:00";
     const bedtimeAnchor = bedtimeOverride?.earliest ?? observedBedtime ?? bedtimeRange.earliest ?? "19:30";
-    const wwLow = wakeWindow.low;
+    const offsets = positionOffsets(ageMonths, naps.typical);
+    const middleWindow = personal.personalMin;
+    // The same first window the coach predicts from after a night wake.
+    const firstWindow = accepted?.targetMin ?? personal.firstMin;
+    const lastWindow = clampWakeWindow(middleWindow + offsets.last, range);
     let cursor = wakeAnchor;
     sampleDay.push({ time: cursor, activity: "Wake + bright light" });
 
     const napCount = naps.typical;
-    const napDurationMin = bucket === "3-6mo" ? 75 : bucket === "6-9mo" || bucket === "9-12mo" ? 90 : 120;
+    const routineStartMin = parseHHmm(bedtimeAnchor) - 30;
+    // A nap that would end after the bedtime routine starts is dropped: at the
+    // top of a bracket, long windows plus long naps can't fit every nap of the
+    // bracket's typical count.
+    const buildNaps = (napDurationMin: number) => {
+      const entries: SampleDayEntry[] = [];
+      let t = parseHHmm(wakeAnchor);
+      let scheduled = 0;
+      for (let i = 1; i <= Math.min(napCount, 3); i++) {
+        const start = t + (i === 1 ? firstWindow : middleWindow);
+        const end = start + (i === 3 ? Math.min(45, napDurationMin) : napDurationMin);
+        if (i > 1 && end > routineStartMin) break;
+        entries.push({ time: formatHHmm(start), activity: `Nap ${i}` });
+        entries.push({ time: formatHHmm(end), activity: `Wake from nap ${i}` });
+        t = end;
+        scheduled = i;
+      }
+      return { entries, endMin: t, scheduled };
+    };
 
-    if (napCount >= 1) {
-      cursor = addMinutes(cursor, wwLow);
-      sampleDay.push({ time: cursor, activity: "Nap 1" });
-      cursor = addMinutes(cursor, napDurationMin);
-      sampleDay.push({ time: cursor, activity: "Wake from nap 1" });
-    }
-    if (napCount >= 2) {
-      cursor = addMinutes(cursor, wwLow);
-      sampleDay.push({ time: cursor, activity: "Nap 2" });
-      cursor = addMinutes(cursor, napDurationMin);
-      sampleDay.push({ time: cursor, activity: "Wake from nap 2" });
-    }
-    if (napCount >= 3) {
-      cursor = addMinutes(cursor, wwLow);
-      sampleDay.push({ time: cursor, activity: "Nap 3" });
-      cursor = addMinutes(cursor, Math.min(45, napDurationMin));
-      sampleDay.push({ time: cursor, activity: "Wake from nap 3" });
-    }
+    // A long observed nap applied to every nap can push the day past the
+    // bedtime routine. Fall back to the age default then — unless the default
+    // runs even later, which would only make the overrun worse.
+    const defaultNapDay = buildNaps(defaultNapDurationMin(bucket));
+    const observedNapMin = observedNapDurationMin(logs, now);
+    const observedNapDay = observedNapMin === null ? null : buildNaps(observedNapMin);
+    const napDay =
+      observedNapDay &&
+      (observedNapDay.endMin + lastWindow <= routineStartMin || observedNapDay.endMin <= defaultNapDay.endMin)
+        ? observedNapDay
+        : defaultNapDay;
+    sampleDay.push(...napDay.entries);
+    cursor = formatHHmm(napDay.endMin);
 
     if (bedtimeOverride && bedtimeOverride.earliest && bedtimeOverride.earliest === bedtimeOverride.latest) {
       predictedBedtimeTime = bedtimeOverride.earliest;
       predictedBedtimeBasis = "fixed";
     } else {
-      const predicted = addMinutes(cursor, wakeWindow.low);
+      const predicted = addMinutes(cursor, lastWindow);
       // Clamp into the resolved bedtimeRange (an override window if one exists,
       // otherwise the age-band default) rather than the raw default.
       predictedBedtimeTime =
         bedtimeRange.earliest && bedtimeRange.latest
           ? clampHHmm(predicted, bedtimeRange.earliest, bedtimeRange.latest)
           : predicted;
-      predictedBedtimeBasis = `a ${wakeAnchor} wake and ${naps.typical} nap${naps.typical === 1 ? "" : "s"}`;
+      predictedBedtimeBasis = `a ${wakeAnchor} wake and ${napDay.scheduled} nap${napDay.scheduled === 1 ? "" : "s"}`;
     }
 
     const routineStart = addMinutes(bedtimeAnchor, -30);
@@ -486,6 +669,13 @@ export function buildSleepPlan({ ageMonths, logs, savedPlan }: BuildSleepPlanArg
     adjustmentTip,
     sampleDay,
     newbornNote,
+    upcomingChange: ageMonthsAt
+      ? upcomingBracketChange({
+          ageMonthsAt,
+          now,
+          napCountOverridden: napCountOverride !== null,
+        })
+      : null,
     sources: SOURCES,
   };
 }

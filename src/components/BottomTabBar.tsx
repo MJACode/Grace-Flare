@@ -46,7 +46,7 @@ export function BottomTabBar() {
                 <tab.icon className="w-6 h-6" strokeWidth={isActive ? 2.5 : 2} />
               </div>
               <span className={cn(
-                "text-[11px] font-bold tracking-wide leading-none max-w-full truncate px-0.5",
+                "text-xs font-bold leading-none max-w-full truncate",
                 isActive && "text-foreground"
               )}>
                 {tab.label}

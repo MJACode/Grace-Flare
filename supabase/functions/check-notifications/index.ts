@@ -1,9 +1,35 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+import {
+  ALLERGEN_MAINTENANCE_TYPE,
+  DEDUPE_DAYS as ALLERGEN_DEDUPE_DAYS,
+  dropViewerAllergenCopies,
+  isMaintenanceAge,
+  planAllergenMaintenance,
+  type MaintenanceAllergen,
+  type MaintenanceChild,
+  type MaintenanceIntro,
+  type MaintenanceLog,
+  type MaintenanceReaction,
+  type MaintenanceSend,
+} from "../_shared/allergenMaintenance.ts";
+import { bearerMatchesSecret } from "../_shared/serviceRoleAuth.ts";
+import { countExistingToday } from "../_shared/notificationCap.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
+
+// Server push (APNs): see _shared/apns.ts and _shared/pushNotify.ts.
+import { readApnsConfig, sendApns, type ApnsEnvironment } from "../_shared/apns.ts";
+import {
+  fanOutPushes,
+  partnerRoleGetsPush,
+  recipientKey,
+  type InsertedNotification,
+  type PushDevice,
+  type PushFanoutStats,
+} from "../_shared/pushNotify.ts";
 
 // --- Helpers (shared across all sleep-plan notification types) ---------------
 
@@ -121,7 +147,10 @@ function detectOffPlan(
 // Every recipient's `profiles.notification_prefs` (jsonb, nullable — see
 // migration 20260715000000_notification_preferences.sql) is resolved through
 // resolvePrefs() so NULL / {} / partial objects all get the same defaults:
-// quiet 21:00–07:00, cap 3/day, daily_briefing on, no mutes, tz UTC.
+// quiet 21:00–07:00, cap 3/day, no mutes, tz UTC. The blob's legacy
+// `daily_briefing` key is no longer read: the morning briefing nudge it
+// toggled was removed on 2026-10-12 (the key may still be present in stored
+// prefs and is simply ignored).
 
 type NotificationPrefs = {
   tz: string | null;
@@ -129,7 +158,9 @@ type NotificationPrefs = {
   quiet_end: string;
   muted_categories: string[];
   daily_cap: number;
-  daily_briefing: boolean;
+  // Server push (APNs) for rows that survive the filter. Default false; only an
+  // explicit `true` opts in. In-app rows are unaffected.
+  push_enabled: boolean;
 };
 
 /**
@@ -140,11 +171,21 @@ type NotificationPrefs = {
  *   appointments — appointment_reminder (cron: next_appointment + scheduled_visits)
  *   milestones   — milestone_age, weekly_development
  *   reminders    — diaper_reminder, sleep_reminder, sleep_plan_winddown,
- *                  sleep_window_15min, sleep_window_exceeded, sleep_off_plan
- *   insights     — daily_briefing (deterministic morning nudge, this function)
+ *                  sleep_window_15min, sleep_window_exceeded, sleep_off_plan,
+ *                  allergen_maintenance (the "Routine reminders" toggle covers
+ *                  feeds, so muting it mutes this too)
+ *   insights     — daily_briefing (retired 2026-10-12; no longer produced.
+ *                  Kept so historical rows still map to their category)
+ *   finance      — finance_trump_claim, finance_529_newborn, finance_529_birthday
+ *                  (one-shot per child, owner only; see "Finance account
+ *                  reminders" below)
  *   reactivation — reactivation (created by reactivate-nudge/index.ts, not
  *                  here; listed so the category contract is complete and its
  *                  rows count toward the daily cap via the existing-today count)
+ *   caregiver_note — mapped to "reminders" for completeness only: written by
+ *                  the notify_caregiver_note DB trigger, never queued here, so
+ *                  mutes don't apply to it, and it is exempt from the daily
+ *                  cap count (_shared/notificationCap.ts)
  *
  * Unknown/future types default to "reminders" (see categoryOf) so a new type
  * added without a map entry is still mutable/cappable rather than unfiltered.
@@ -159,8 +200,21 @@ const TYPE_CATEGORY: Record<string, string> = {
   sleep_window_15min: "reminders",
   sleep_window_exceeded: "reminders",
   sleep_off_plan: "reminders",
+  allergen_maintenance: "reminders",
   daily_briefing: "insights",
+  finance_trump_claim: "finance",
+  finance_529_newborn: "finance",
+  finance_529_birthday: "finance",
   reactivation: "reactivation",
+  // Never produced by this function: the notify_caregiver_note DB trigger
+  // writes it when a family member leaves a note. Listed so the contract is
+  // complete. Unlike reactivation it does NOT count toward the daily cap
+  // (CAP_EXEMPT_TYPES in _shared/notificationCap.ts).
+  caregiver_note: "reminders",
+  // Never produced by this function: the notify_gift_received DB trigger
+  // writes it when a relative leaves a gift (Baby Future Fund). Listed so the
+  // contract is complete; cap-exempt like caregiver_note.
+  gift_received: "finance",
 };
 
 function categoryOf(type: string): string {
@@ -172,8 +226,9 @@ function categoryOf(type: string): string {
  *   0 — appointment reminders (NEVER dropped by the cap; they count toward it
  *       and are the only type allowed to exceed it)
  *   1 — time-sensitive sleep-plan nudges (stale in minutes, worthless later)
- *   2 — everything else (daily_briefing, milestone_age, weekly_development,
- *       diaper_reminder, sleep_reminder, unknown future types)
+ *   2 — everything else (milestone_age, weekly_development,
+ *       diaper_reminder, sleep_reminder, allergen_maintenance, finance_*
+ *       one-shots, unknown future types)
  */
 function capPriority(type: string): number {
   if (type === "appointment_reminder") return 0;
@@ -211,7 +266,10 @@ function resolvePrefs(raw: unknown): NotificationPrefs {
         )
       : [],
     daily_cap: cap,
-    daily_briefing: p.daily_briefing !== false, // default true; only literal false disables
+    // Push is opt-in for every role (founder, 2026-10-14): only an explicit
+    // true from a "Turn on" tap counts. A missing key (new account, or an old
+    // app build that rebuilt the prefs object without it) means off.
+    push_enabled: p.push_enabled === true,
   };
 }
 
@@ -238,7 +296,7 @@ function safeTz(tz: string | null): string {
  *   minutes — minutes since local midnight (0..1439), via hourCycle h23 so
  *             midnight is 0, never 24*60
  *   dateKey — local calendar date "YYYY-MM-DD"; the unit of "today" for the
- *             daily cap and the one-briefing-per-day guard
+ *             daily cap
  */
 function localParts(date: Date, tz: string | null): { minutes: number; dateKey: string } {
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -277,11 +335,207 @@ function inQuietHours(minutesOfDay: number, startMin: number, endMin: number): b
   return minutesOfDay >= startMin || minutesOfDay < endMin;
 }
 
-function formatSleepDuration(totalMin: number): string {
-  const h = Math.floor(totalMin / 60);
-  const m = Math.round(totalMin % 60);
-  if (h === 0) return `${m}m`;
-  return m === 0 ? `${h}h` : `${h}h ${m}m`;
+// --- Finance account reminders ------------------------------------------------
+//
+// Three one-shot reminders about OPENING accounts (spec
+// specs/001-finance-account-finder FR-018..FR-021). Each fires at most once
+// per child, ever, only to the child's owner, and never once the matching
+// account is marked opened in public.child_account_status.
+// "Ever" relies on the earlier notifications row still existing: RLS lets a
+// user delete their own notifications via the API (no UI does today), which
+// would let that reminder fire again.
+
+// Trump Account $1,000 Treasury deposit: children born 2025-01-01 through
+// 2028-12-31, compared on the date_of_birth CALENDAR date (ISO string
+// compare — no Date/timezone conversion).
+// KEEP IN SYNC with src/lib/accountFinder.ts
+const TRUMP_BIRTH_START = "2025-01-01";
+const TRUMP_BIRTH_END = "2028-12-31";
+
+const FINANCE_REMINDER_TYPES = [
+  "finance_trump_claim",
+  "finance_529_newborn",
+  "finance_529_birthday",
+] as const;
+type FinanceReminderType = (typeof FINANCE_REMINDER_TYPES)[number];
+
+// Which child_account_status.account_key suppresses each type.
+const FINANCE_ACCOUNT_KEY: Record<FinanceReminderType, string> = {
+  finance_trump_claim: "trump",
+  finance_529_newborn: "529",
+  finance_529_birthday: "529",
+};
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function dateKeyToUtcMs(key: string): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(key);
+  if (!m) return null;
+  return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+}
+
+/**
+ * Finance reminder types a born child is eligible for on `todayKey`
+ * ("YYYY-MM-DD", the owner's local date). Pure calendar-day math:
+ *   finance_trump_claim  — DOB in [2025-01-01, 2028-12-31] and age >= 21 days
+ *   finance_529_newborn  — age >= 30 days and before the first birthday
+ *   finance_529_birthday — on/after the first birthday, within 30 days of it
+ * A Feb-29 DOB's first birthday rolls to Mar 1 (Date.UTC overflow).
+ * Returned in send-priority order (trump first). Caller filters expected /
+ * archived children, opened accounts, and prior sends.
+ */
+function financeReminderTypesFor(dob: string, todayKey: string): FinanceReminderType[] {
+  const dobMs = dateKeyToUtcMs(dob);
+  const todayMs = dateKeyToUtcMs(todayKey);
+  if (dobMs === null || todayMs === null || dobMs > todayMs) return [];
+  const ageDays = Math.round((todayMs - dobMs) / DAY_MS);
+  const d = new Date(dobMs);
+  const firstBirthdayMs = Date.UTC(d.getUTCFullYear() + 1, d.getUTCMonth(), d.getUTCDate());
+  const dobKey = dob.slice(0, 10);
+
+  const out: FinanceReminderType[] = [];
+  if (dobKey >= TRUMP_BIRTH_START && dobKey <= TRUMP_BIRTH_END && ageDays >= 21) {
+    out.push("finance_trump_claim");
+  }
+  if (todayMs >= firstBirthdayMs && todayMs < firstBirthdayMs + 30 * DAY_MS) {
+    out.push("finance_529_birthday");
+  } else if (ageDays >= 30 && todayMs < firstBirthdayMs) {
+    out.push("finance_529_newborn");
+  }
+  return out;
+}
+
+// Calm, non-judgmental copy (Constitution I): no "you haven't", no urgency.
+function financeReminderMessage(type: FinanceReminderType, name: string): string {
+  switch (type) {
+    case "finance_trump_claim":
+      return `If ${name} is a U.S. citizen, they may qualify for a $1,000 Trump Account deposit from the U.S. Treasury. Once their Social Security card arrives, see how to claim it in Finance.`;
+    case "finance_529_newborn":
+      return `When you're ready, a 529 is one way to save for ${name}'s schooling. See how it works in Finance.`;
+    case "finance_529_birthday":
+      return `Happy first birthday to ${name}! If family asks what to give, a 529 gift is one option. See how in Finance.`;
+  }
+}
+
+// PostgREST `.in()` filters travel in the URL; chunk long id lists.
+function chunk<T>(arr: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
+  return out;
+}
+
+// --- Allergen maintenance ("Keep it on the menu") -----------------------------
+//
+// Batched reads for every eligible child (born, < 36 months) in one pass,
+// before the per-child loop; the loop only looks the result up so partner
+// copies, mutes, quiet hours and the cap all apply as for any other type.
+// Rules and copy live in ../_shared/allergenMaintenance.ts (unit-tested).
+// Any read error skips the type for this run (logged by error code only);
+// the next tick retries.
+
+// PostgREST caps a response at 1000 rows by default; page until a short page.
+const PAGE_SIZE = 1000;
+
+type PageResult<T> = { data: T[] | null; error: { code?: string } | null };
+
+async function fetchAllPages<T>(
+  page: (from: number, to: number) => PromiseLike<PageResult<T>>,
+): Promise<T[]> {
+  const out: T[] = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await page(from, from + PAGE_SIZE - 1);
+    if (error) throw new Error(error.code ?? "read_failed");
+    const rows = data ?? [];
+    out.push(...rows);
+    if (rows.length < PAGE_SIZE) return out;
+  }
+}
+
+async function loadAllergenMaintenance(
+  supabase: SupabaseClient,
+  children: MaintenanceChild[],
+  now: Date,
+): Promise<Map<string, string>> {
+  const eligible = children.filter((c) => isMaintenanceAge(c, now));
+  if (eligible.length === 0) return new Map<string, string>();
+  const childIds = eligible.map((c) => c.id);
+  const sinceIso = new Date(now.getTime() - ALLERGEN_DEDUPE_DAYS * DAY_MS).toISOString();
+
+  try {
+    const intros: MaintenanceIntro[] = [];
+    const reactions: MaintenanceReaction[] = [];
+    const recentSends: MaintenanceSend[] = [];
+    for (const batch of chunk(childIds, 200)) {
+      const [introRows, reactionRows, sendRows] = await Promise.all([
+        fetchAllPages<MaintenanceIntro>((from, to) =>
+          supabase
+            .from("allergen_introductions")
+            .select("id, child_id, allergen_id, status, completed_at")
+            .in("child_id", batch)
+            .eq("status", "completed")
+            .order("id")
+            .range(from, to)
+        ),
+        fetchAllPages<MaintenanceReaction>((from, to) =>
+          supabase
+            .from("allergen_reactions")
+            .select("exposure_log_id")
+            .in("child_id", batch)
+            .order("id")
+            .range(from, to)
+        ),
+        fetchAllPages<MaintenanceSend>((from, to) =>
+          supabase
+            .from("notifications")
+            .select("child_id, created_at")
+            .in("child_id", batch)
+            .eq("type", ALLERGEN_MAINTENANCE_TYPE)
+            .gte("created_at", sinceIso)
+            .order("id")
+            .range(from, to)
+        ),
+      ]);
+      intros.push(...introRows);
+      reactions.push(...reactionRows);
+      recentSends.push(...sendRows);
+    }
+    if (intros.length === 0) return new Map<string, string>();
+
+    const logs: MaintenanceLog[] = [];
+    for (const batch of chunk(intros.map((i) => i.id), 200)) {
+      logs.push(
+        ...(await fetchAllPages<MaintenanceLog>((from, to) =>
+          supabase
+            .from("allergen_exposure_logs")
+            .select("id, allergen_introduction_id, exposure_number, logged_at, reaction_observed")
+            .in("allergen_introduction_id", batch)
+            .order("id")
+            .range(from, to)
+        )),
+      );
+    }
+
+    const { data: allergens, error: allergenErr } = await supabase
+      .from("allergens")
+      .select("id, slug, name, sort_order");
+    if (allergenErr) throw new Error(allergenErr.code ?? "read_failed");
+
+    return planAllergenMaintenance({
+      children: eligible,
+      intros,
+      logs,
+      reactions,
+      allergens: (allergens ?? []) as MaintenanceAllergen[],
+      recentSends,
+      now,
+    });
+  } catch (err) {
+    console.error(
+      "allergen_maintenance: read failed, skipping this run",
+      err instanceof Error ? err.message : "unknown_error",
+    );
+    return new Map<string, string>();
+  }
 }
 
 // -----------------------------------------------------------------------------
@@ -292,7 +546,15 @@ Deno.serve(async (req) => {
   }
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+  // verify_jwt accepts any valid user JWT. This function then reads every
+  // child with the service role, so the bearer has to be the cron's key.
+  if (!bearerMatchesSecret(req.headers.get("Authorization"), serviceRoleKey)) {
+    return new Response(JSON.stringify({ error: "unauthorized" }), {
+      status: 401,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
   const supabase = createClient(supabaseUrl, serviceRoleKey);
 
   const now = new Date();
@@ -300,7 +562,7 @@ Deno.serve(async (req) => {
   // Get all children with their parent IDs
   const { data: children } = await supabase
     .from("children")
-    .select("id, name, parent_id, date_of_birth, next_appointment")
+    .select("id, name, parent_id, date_of_birth, next_appointment, is_expected")
     .is("archived_at", null);
 
   if (!children || children.length === 0) {
@@ -311,10 +573,50 @@ Deno.serve(async (req) => {
 
   const notifications: Array<{ user_id: string; child_id: string; message: string; type: string }> = [];
 
-  // owner user_id -> active partner user_ids. Filled by the per-child partner
-  // fan-out below; reused by the Phase 2 briefing + restraint layer so we
-  // don't re-query partner_access.
-  const partnersByOwner = new Map<string, string[]>();
+  // child_id -> batched "another taste of …" message (see loadAllergenMaintenance).
+  const allergenMaintenanceByChild = await loadAllergenMaintenance(
+    supabase,
+    children as MaintenanceChild[],
+    now,
+  );
+
+  // Additional users are entitled by seat: free 1, Flare+ 2, ranked by
+  // seniority (migration 20260930100000). On a Flare+ lapse the longest-standing
+  // partner keeps access and the rest are suspended. This function runs on the
+  // service role, so RLS won't filter anyone out for us — ask the SAME helper
+  // every partner RLS policy calls (partner_within_entitlement, EXECUTE granted
+  // to service_role only) so push recipients match who can actually open the
+  // child. Memoized per owner: the owner loop revisits the same user once per
+  // child. `role` rides along so viewer copies can be held back from push
+  // (PUSH_ROLES in _shared/pushNotify.ts).
+  type EntitledPartner = { partner_id: string; role: string | null };
+  // (partner, child) pairs whose copies are in-app only: see the partner
+  // fan-out at the end of the child loop.
+  const noPushRecipients = new Set<string>();
+  const entitledPartnersByOwner = new Map<string, EntitledPartner[]>();
+  const entitledPartners = async (ownerId: string): Promise<EntitledPartner[]> => {
+    const cached = entitledPartnersByOwner.get(ownerId);
+    if (cached !== undefined) return cached;
+    const { data: rows } = await supabase
+      .from("partner_access")
+      .select("partner_id, role")
+      .eq("owner_id", ownerId)
+      .eq("status", "active");
+    const candidates = (rows ?? []) as EntitledPartner[];
+    const checks = await Promise.all(
+      candidates.map(async ({ partner_id: partnerId }) => {
+        const { data, error } = await supabase.rpc("partner_within_entitlement", {
+          _owner_id: ownerId,
+          _user_id: partnerId,
+        });
+        // Fail closed: an RPC error means we can't prove access, so no push.
+        return !error && data === true;
+      }),
+    );
+    const entitled = candidates.filter((_, i) => checks[i]);
+    entitledPartnersByOwner.set(ownerId, entitled);
+    return entitled;
+  };
 
   for (const child of children) {
     const userId = child.parent_id;
@@ -457,6 +759,24 @@ Deno.serve(async (req) => {
             type: "weekly_development",
           });
         }
+      }
+    }
+
+    // 3c. Allergen maintenance — every signed-off allergen under its weekly
+    // serving target with no exposure in 4+ days, batched into one message
+    // per child. Viewer copies are dropped after the loop. The 7-day
+    // per-child dedupe (any recipient) was applied in the batched pre-load,
+    // because the shared 24h `recent` pull can't see that far back.
+    {
+      const message = allergenMaintenanceByChild.get(child.id);
+      if (message) {
+        notifications.push({
+          user_id: userId,
+          child_id: child.id,
+          message,
+          type: ALLERGEN_MAINTENANCE_TYPE,
+        });
+        recentTypes.add(ALLERGEN_MAINTENANCE_TYPE);
       }
     }
 
@@ -759,17 +1079,20 @@ Deno.serve(async (req) => {
     }
 
     // Also notify partners — fans out every notif queued for this child in
-    // this iteration to each active partner. Mirrors the existing pattern;
+    // this iteration to each ENTITLED partner. Mirrors the existing pattern;
     // covers all 5 sleep-plan types plus the legacy 4 and the visit reminders.
-    const { data: partners } = await supabase
-      .from("partner_access")
-      .select("partner_id")
-      .eq("owner_id", userId)
-      .eq("status", "active");
+    // Partners outside the owner's seat entitlement are skipped: RLS won't let
+    // them open the child, so a push would just be a dead-end tap.
+    // Viewer copies still land in-app; they're only kept off push. Keyed by
+    // (partner, child) because the same person can be a coparent in one
+    // family and a viewer in another.
+    const partners = await entitledPartners(userId);
 
-    if (partners) {
-      partnersByOwner.set(userId, partners.map((p: { partner_id: string }) => p.partner_id));
+    if (partners.length > 0) {
       for (const partner of partners) {
+        if (!partnerRoleGetsPush(partner.role)) {
+          noPushRecipients.add(recipientKey(partner.partner_id, child.id));
+        }
         for (const notif of notifications.filter((n) => n.user_id === userId && n.child_id === child.id)) {
           notifications.push({
             ...notif,
@@ -780,15 +1103,46 @@ Deno.serve(async (req) => {
     }
   }
 
+  // Viewers never get allergen_maintenance, in-app or push: it asks for a
+  // serving they can't log. Only runs when a partner copy of that type was
+  // queued, and a failed role read drops every partner copy (fail closed).
+  {
+    const ownerByChild = new Map<string, string>(
+      (children as Array<{ id: string; parent_id: string }>).map((c) => [c.id, c.parent_id]),
+    );
+    const partnerAllergenCopies = notifications.filter(
+      (n) => n.type === ALLERGEN_MAINTENANCE_TYPE && n.user_id !== ownerByChild.get(n.child_id),
+    );
+    if (partnerAllergenCopies.length > 0) {
+      const owners = [...new Set(partnerAllergenCopies.map((n) => ownerByChild.get(n.child_id)!))];
+      const { data: viewerRows, error: viewerErr } = await supabase
+        .from("partner_access")
+        .select("owner_id, partner_id")
+        .in("owner_id", owners)
+        .eq("role", "viewer");
+      if (viewerErr) console.error("allergen_maintenance: viewer read failed", viewerErr.code ?? null);
+      const kept = dropViewerAllergenCopies(
+        notifications,
+        ownerByChild,
+        viewerErr ? null : (viewerRows ?? []) as Array<{ owner_id: string; partner_id: string }>,
+      );
+      notifications.splice(0, notifications.length, ...kept);
+    }
+  }
+
   // ===========================================================================
-  // Phase 2 — deterministic morning briefing + per-recipient restraint layer.
+  // Phase 2 — per-recipient restraint layer.
   //
   // Everything above queues candidates into `notifications` exactly as before
-  // (per-type dedupe untouched). From here on we (a) queue the daily_briefing
-  // nudge per RECIPIENT (not per child-loop iteration), then (b) run every
-  // queued row — primary AND partner copies — through the recipient's own
-  // prefs: category mutes, quiet hours, daily cap. Partner copies are judged
-  // by the PARTNER's prefs, never the primary's.
+  // (per-type dedupe untouched). From here on we run every queued row —
+  // primary AND partner copies — through the recipient's own prefs: category
+  // mutes, quiet hours, daily cap. Partner copies are judged by the PARTNER's
+  // prefs, never the primary's.
+  //
+  // The (d) daily_briefing morning nudge ("Good morning — X slept Yh… Tap for
+  // today's briefing.") was removed on 2026-10-12 along with the Home AI
+  // briefing. Rows of that type from before then may still exist in
+  // public.notifications; they keep their "insights" entry in TYPE_CATEGORY.
   // ===========================================================================
 
   type QueuedNotif = { user_id: string; child_id: string; message: string; type: string };
@@ -798,36 +1152,17 @@ Deno.serve(async (req) => {
     parent_id: string;
     date_of_birth: string;
     next_appointment: string | null;
+    is_expected: boolean | null;
   };
 
-  // (a) Household map: recipient -> children their briefing can draw on.
-  // Primary parents get their own children; partners get each owner's
-  // children (first owner wins if they partner multiple households — one
-  // briefing per recipient per day, period).
-  const childrenByParent = new Map<string, ChildRow[]>();
-  for (const child of children as ChildRow[]) {
-    const list = childrenByParent.get(child.parent_id) ?? [];
-    list.push(child);
-    childrenByParent.set(child.parent_id, list);
-  }
-  // Deterministic briefing subject: youngest child first (the children query
-  // has no ORDER BY, so raw order is arbitrary).
-  for (const list of childrenByParent.values()) {
-    list.sort((a, b) => b.date_of_birth.localeCompare(a.date_of_birth));
-  }
-  const briefingChildren = new Map<string, ChildRow[]>(childrenByParent);
-  for (const [ownerId, partnerIds] of partnersByOwner) {
-    const kids = childrenByParent.get(ownerId);
-    if (!kids) continue;
-    for (const pid of partnerIds) {
-      if (!briefingChildren.has(pid)) briefingChildren.set(pid, kids);
-    }
-  }
-
   // (b) Batch-fetch prefs for every recipient this run can touch — one query.
+  // Every child owner is included even when nothing is queued for them yet:
+  // the finance block (d2) below queues owner-only rows AFTER this fetch and
+  // needs the owner's tz (local date) here, plus their recent rows in (c) for
+  // the daily cap in (e).
   const recipientIds = new Set<string>([
     ...notifications.map((n) => n.user_id),
-    ...briefingChildren.keys(),
+    ...(children as ChildRow[]).map((c) => c.parent_id),
   ]);
   const prefsByUser = new Map<string, NotificationPrefs>();
   if (recipientIds.size > 0) {
@@ -845,11 +1180,12 @@ Deno.serve(async (req) => {
   // (c) Everything created in the last 26h, batched in one query. 26h covers
   // any recipient-local midnight: a local day starts at most 24h before `now`
   // in every IANA zone (max offset UTC+14 still keeps local midnight within
-  // the last 24h of UTC `now`); +2h slack for clock skew. Used for BOTH the
-  // daily cap ("existing today", recipient-local day) and the
-  // one-briefing-per-day guard. Note this counts rows from every producer —
+  // the last 24h of UTC `now`); +2h slack for clock skew. Used for the
+  // daily cap ("existing today", recipient-local day). Note this counts rows from every producer —
   // including reactivate-nudge's `reactivation` type — so the cap reflects
-  // total daily volume, not just this function's output.
+  // total daily volume, not just this function's output. Cap-exempt types
+  // (caregiver_note, written by a DB trigger) are skipped by
+  // countExistingToday; see _shared/notificationCap.ts.
   const twentySixHoursAgo = new Date(now.getTime() - 26 * 60 * 60 * 1000).toISOString();
   const recentByUser = new Map<string, Array<{ type: string; created_at: string }>>();
   if (recipientIds.size > 0) {
@@ -865,120 +1201,102 @@ Deno.serve(async (req) => {
     }
   }
 
-  // (d) daily_briefing — deterministic morning nudge. NO LLM call here: the
-  // message is built from yesterday's sleep/feed logs; the Anthropic-powered
-  // briefing itself is generated on demand when the user opens the dashboard
-  // (briefing edge function). Fires when:
-  //   - recipient-local time is in [07:00, 12:00) AND outside the recipient's
-  //     quiet hours. The window is 5h wide (not the nominal 3h "morning") so
-  //     the 3h cron always gets a SECOND tick inside it: if the first eligible
-  //     tick is swallowed by quiet hours (e.g. quiet-until 07:30 with a tick
-  //     at local 07:00) or by the daily cap, the next tick retries. Quiet
-  //     hours are pre-checked HERE — not just in the restraint filter — so a
-  //     quiet-suppressed tick doesn't consume the day's only chance. With a
-  //     3h-wide gate, quiet overlap made the briefing permanently
-  //     undeliverable for those users, silently, every day.
-  //   - prefs.daily_briefing !== false
-  //   - no daily_briefing already created today (recipient-local day) — this
-  //     is also the double-fire guard for the two ticks in the widened window
-  // It then flows through the same restraint filter as everything else, so it
-  // respects the "insights" category mute (also pre-checked here to skip the
-  // data fetch), quiet hours, and counts toward the daily cap.
-  const statsCache = new Map<string, { sleep: Array<{ s: number; e: number }>; feeds: number[] }>();
-  // 50h window: the earliest instant of a recipient-local "yesterday" is
-  // exactly now-48h in UTC terms (offset cancels out); +2h slack.
-  const fiftyHoursAgo = new Date(now.getTime() - 50 * 60 * 60 * 1000).toISOString();
-  const childStats = async (childId: string) => {
-    const cached = statsCache.get(childId);
-    if (cached) return cached;
-    const [sleepRes, feedRes] = await Promise.all([
-      supabase
-        .from("sleep_logs")
-        .select("started_at, ended_at")
-        .eq("child_id", childId)
-        .not("ended_at", "is", null)
-        .gte("ended_at", fiftyHoursAgo),
-      supabase
-        .from("feeding_logs")
-        .select("logged_at")
-        .eq("child_id", childId)
-        .gte("logged_at", fiftyHoursAgo),
-    ]);
-    const stats = {
-      sleep: ((sleepRes.data || []) as Array<{ started_at: string; ended_at: string }>).map((l) => ({
-        s: new Date(l.started_at).getTime(),
-        e: new Date(l.ended_at).getTime(),
-      })),
-      feeds: ((feedRes.data || []) as Array<{ logged_at: string }>).map((f) =>
-        new Date(f.logged_at).getTime(),
-      ),
-    };
-    statsCache.set(childId, stats);
-    return stats;
-  };
-
-  for (const [recipientId, kids] of briefingChildren) {
-    const prefs = prefsFor(recipientId);
-    if (!prefs.daily_briefing) continue;
-    if (prefs.muted_categories.includes("insights")) continue; // filter would drop it; skip the fetch
-    const local = localParts(now, prefs.tz);
-    if (local.minutes < 7 * 60 || local.minutes >= 12 * 60) continue;
-    // Quiet-hours pre-check (mirrors the mute pre-check above): if this tick
-    // is quiet for the recipient, skip WITHOUT queueing so a later tick in
-    // the [07:00, 12:00) window can deliver instead of the restraint filter
-    // burning the attempt.
-    if (
-      inQuietHours(
-        local.minutes,
-        parseHHMM(prefs.quiet_start, 21 * 60),
-        parseHHMM(prefs.quiet_end, 7 * 60),
-      )
-    ) {
-      continue;
-    }
-    const alreadyToday = (recentByUser.get(recipientId) || []).some(
-      (r) =>
-        r.type === "daily_briefing" &&
-        localParts(new Date(r.created_at), prefs.tz).dateKey === local.dateKey,
-    );
-    if (alreadyToday) continue;
-
-    const child = kids[0];
-    if (!child) continue;
-
-    const stats = await childStats(child.id);
-    const yesterdayKey = localParts(new Date(now.getTime() - 24 * 60 * 60 * 1000), prefs.tz).dateKey;
-    let sleepMin = 0;
-    for (const log of stats.sleep) {
-      if (log.e > log.s && localParts(new Date(log.e), prefs.tz).dateKey === yesterdayKey) {
-        sleepMin += (log.e - log.s) / 60_000;
+  // (d2) Finance account reminders — one-shot, OWNER ONLY.
+  //
+  // Queued here, after the per-child loop, on purpose: the loop's partner
+  // fan-out copies every row queued for a child to active partners, and these
+  // must reach only the child's owner (spec FR-019). Queued after (b) so the
+  // "is it their first birthday yet" check uses the owner's local date.
+  //
+  // Two batched reads for all candidate children (no per-child queries):
+  //   - child_account_status rows (trump / 529) => account already opened
+  //   - ANY prior notifications row for (child_id, finance type), ever, for
+  //     any recipient => already sent once (the DB trigger
+  //     notifications_finance_once is the backstop for overlapping runs)
+  // If either read fails we skip finance for this run rather than risk a
+  // duplicate; the next tick retries.
+  //
+  // Pacing (Constitution I): at most ONE finance reminder per owner per run,
+  // and none if the owner got a finance reminder in the last 20h (20h, not
+  // 24h, so the same 3h-cron tick on the next day qualifies). Matters
+  // mainly at launch, when an existing child can qualify for two at once.
+  //
+  // Suppressed rows (mute / quiet hours / cap in (e)) are not inserted, so
+  // they re-qualify on a later tick — the one-shot contract is keyed on rows
+  // that actually landed.
+  {
+    const financeKids = (children as ChildRow[]).filter((c) => !c.is_expected);
+    const candidates: Array<{ child: ChildRow; type: FinanceReminderType }> = [];
+    for (const child of financeKids) {
+      const todayKey = localParts(now, prefsFor(child.parent_id).tz).dateKey;
+      for (const type of financeReminderTypesFor(child.date_of_birth, todayKey)) {
+        candidates.push({ child, type });
       }
     }
-    sleepMin = Math.round(sleepMin);
-    const feedCount = stats.feeds.filter(
-      (t) => localParts(new Date(t), prefs.tz).dateKey === yesterdayKey,
-    ).length;
 
-    // Brand voice: lead with the most important info, no negative framing —
-    // a no-data day gets a neutral invite, never "you didn't log".
-    const feedPart = `${feedCount} feed${feedCount === 1 ? "" : "s"}`;
-    let message: string;
-    if (sleepMin > 0 && feedCount > 0) {
-      message = `Good morning — ${child.name} slept ${formatSleepDuration(sleepMin)} and had ${feedPart} yesterday. Tap for today's briefing.`;
-    } else if (sleepMin > 0) {
-      message = `Good morning — ${child.name} slept ${formatSleepDuration(sleepMin)} yesterday. Tap for today's briefing.`;
-    } else if (feedCount > 0) {
-      message = `Good morning — ${child.name} had ${feedPart} yesterday. Tap for today's briefing.`;
-    } else {
-      message = `Good morning — today's briefing for ${child.name} is ready. Tap to take a look.`;
+    if (candidates.length > 0) {
+      const ids = [...new Set(candidates.map((c) => c.child.id))];
+      const opened = new Set<string>(); // `${child_id}:${account_key}`
+      const alreadySent = new Set<string>(); // `${child_id}:${type}`
+      const lastFinanceAtByUser = new Map<string, number>();
+      let readFailed = false;
+
+      for (const batch of chunk(ids, 200)) {
+        const [statusRes, sentRes] = await Promise.all([
+          supabase
+            .from("child_account_status")
+            .select("child_id, account_key")
+            .in("child_id", batch)
+            .in("account_key", ["trump", "529"]),
+          supabase
+            .from("notifications")
+            .select("child_id, user_id, type, created_at")
+            .in("child_id", batch)
+            .in("type", [...FINANCE_REMINDER_TYPES]),
+        ]);
+        if (statusRes.error || sentRes.error) {
+          console.error(
+            "finance reminders: read failed, skipping this run",
+            statusRes.error?.code ?? null,
+            sentRes.error?.code ?? null,
+          );
+          readFailed = true;
+          break;
+        }
+        for (const r of (statusRes.data || []) as Array<{ child_id: string; account_key: string }>) {
+          opened.add(`${r.child_id}:${r.account_key}`);
+        }
+        for (const r of (sentRes.data || []) as Array<{
+          child_id: string;
+          user_id: string;
+          type: string;
+          created_at: string;
+        }>) {
+          alreadySent.add(`${r.child_id}:${r.type}`);
+          const t = new Date(r.created_at).getTime();
+          if (t > (lastFinanceAtByUser.get(r.user_id) ?? 0)) lastFinanceAtByUser.set(r.user_id, t);
+        }
+      }
+
+      if (!readFailed) {
+        const pacingCutoff = now.getTime() - 20 * 60 * 60 * 1000;
+        const queuedFor = new Set<string>();
+        for (const { child, type } of candidates) {
+          const ownerId = child.parent_id;
+          if (queuedFor.has(ownerId)) continue;
+          if ((lastFinanceAtByUser.get(ownerId) ?? 0) > pacingCutoff) continue;
+          if (alreadySent.has(`${child.id}:${type}`)) continue;
+          if (opened.has(`${child.id}:${FINANCE_ACCOUNT_KEY[type]}`)) continue;
+          notifications.push({
+            user_id: ownerId,
+            child_id: child.id,
+            message: financeReminderMessage(type, child.name),
+            type,
+          });
+          queuedFor.add(ownerId);
+        }
+      }
     }
-
-    notifications.push({
-      user_id: recipientId,
-      child_id: child.id,
-      message,
-      type: "daily_briefing",
-    });
   }
 
   // (e) Restraint filter — mutes, quiet hours, daily cap. Order per recipient:
@@ -1003,6 +1321,9 @@ Deno.serve(async (req) => {
 
   const toInsert: QueuedNotif[] = [];
   let suppressed = 0;
+  // Recipients inside their quiet hours this tick. Anything they still get
+  // (only appointment_reminder survives) is in-app only: no buzz at 2am.
+  const quietUsers = new Set<string>();
 
   for (const [uid, queued] of byUser) {
     const prefs = prefsFor(uid);
@@ -1015,12 +1336,16 @@ Deno.serve(async (req) => {
     );
 
     let kept = queued.filter((n) => !muted.has(categoryOf(n.type)));
-    if (quiet) kept = kept.filter((n) => n.type === "appointment_reminder");
+    if (quiet) {
+      quietUsers.add(uid);
+      kept = kept.filter((n) => n.type === "appointment_reminder");
+    }
     suppressed += queued.length - kept.length;
 
-    const existingToday = (recentByUser.get(uid) || []).filter(
-      (r) => localParts(new Date(r.created_at), prefs.tz).dateKey === local.dateKey,
-    ).length;
+    const existingToday = countExistingToday(
+      recentByUser.get(uid) || [],
+      (createdAt) => localParts(new Date(createdAt), prefs.tz).dateKey === local.dateKey,
+    );
 
     // Stable priority order: tier first, then original queue position.
     const ordered = kept
@@ -1043,12 +1368,46 @@ Deno.serve(async (req) => {
     }
   }
 
-  // Insert all surviving notifications
+  // Insert all surviving notifications, then push exactly the rows that
+  // landed (so pushes inherit mutes, quiet hours and the cap), minus viewer
+  // copies and quiet-hours survivors, which stay in-app only. Push copy is
+  // fixed per type and never carries the child's name: see _shared/pushNotify.ts.
+  let push: PushFanoutStats | null = null;
   if (toInsert.length > 0) {
-    await supabase.from("notifications").insert(toInsert);
+    const { data: inserted, error: insertErr } = await supabase
+      .from("notifications")
+      .insert(toInsert)
+      .select("id, user_id, child_id, type");
+    if (insertErr) {
+      console.error("notifications insert failed", insertErr.code ?? null);
+    } else {
+      const apnsConfig = readApnsConfig();
+      if (!apnsConfig) console.log("push: APNS_* secrets not set, in-app only");
+      push = await fanOutPushes((inserted ?? []) as InsertedNotification[], {
+        enabled: apnsConfig !== null,
+        pushEnabled: (uid) => prefsFor(uid).push_enabled,
+        holdPush: (row) =>
+          quietUsers.has(row.user_id) || noPushRecipients.has(recipientKey(row.user_id, row.child_id)),
+        loadDevices: async (userIds) => {
+          const { data, error } = await supabase
+            .from("push_devices")
+            .select("user_id, token, environment")
+            .in("user_id", userIds);
+          if (error) throw new Error(error.code ?? "read_failed");
+          return (data ?? []) as PushDevice[];
+        },
+        pruneTokens: async (tokens) => {
+          const { error } = await supabase.from("push_devices").delete().in("token", tokens);
+          if (error) throw new Error(error.code ?? "delete_failed");
+        },
+        send: (token, env: ApnsEnvironment, payload) => sendApns(token, env, payload, { config: apnsConfig }),
+      });
+      // Counts only: never tokens, user ids or copy.
+      console.log("push", JSON.stringify(push));
+    }
   }
 
-  return new Response(JSON.stringify({ processed: toInsert.length, suppressed }), {
+  return new Response(JSON.stringify({ processed: toInsert.length, suppressed, push }), {
     headers: { ...corsHeaders, "Content-Type": "application/json" },
   });
 });

@@ -50,14 +50,14 @@ function SleepStrip({
       to="/dashboard/sleep"
       className={cn(
         "block px-4 py-2 bg-sleep-bg/90 backdrop-blur border-b border-sleep/20",
-        "flex items-center gap-2 text-sm",
+        "flex items-center gap-2 text-sm touch-target",
         subdued && "opacity-80",
       )}
       aria-label={`${label} timer in progress, tap to view`}
     >
       <Moon className="w-4 h-4 text-sleep shrink-0" />
       <span className="font-semibold text-sleep">{label} in progress</span>
-      <span className="font-mono tabular-nums text-foreground">{formatElapsed(elapsed)}</span>
+      <span className="font-sans tabular-nums text-foreground">{formatElapsed(elapsed)}</span>
       {subdued && <span className="text-xs text-muted-foreground">· paused</span>}
       <span className="ml-auto text-xs text-muted-foreground">Tap to view</span>
     </Link>
@@ -95,14 +95,14 @@ function FeedStrip({
       to="/dashboard/feeding"
       className={cn(
         "block px-4 py-2 bg-feeding-bg/90 backdrop-blur border-b border-feeding/20",
-        "flex items-center gap-2 text-sm",
+        "flex items-center gap-2 text-sm touch-target",
         paused && "opacity-80",
       )}
       aria-label={`${label} timer in progress, tap to view`}
     >
       <Milk className="w-4 h-4 text-feeding shrink-0" />
       <span className="font-semibold text-feeding">{label} in progress</span>
-      <span className="font-mono tabular-nums text-foreground">{formatElapsed(elapsedSec)}</span>
+      <span className="font-sans tabular-nums text-foreground">{formatElapsed(elapsedSec)}</span>
       {paused && <span className="text-xs text-muted-foreground">· paused</span>}
       <span className="ml-auto text-xs text-muted-foreground">Tap to view</span>
     </Link>

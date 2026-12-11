@@ -5,8 +5,10 @@ import {
   WAKE_WINDOW_BY_BRACKET,
   NAPS_BY_BRACKET,
   BEDTIME_RANGE_BY_BRACKET,
+  defaultNapDurationMin,
   parseHHmm,
 } from "@/lib/sleepPlan";
+import { atWallClock } from "@/lib/trackingDay";
 
 export type TodoStatus = "done" | "active" | "now" | "upcoming" | "skipped";
 
@@ -42,19 +44,12 @@ export interface SleepTodoPlanLike {
   overrides?: { nap_count?: boolean } | null;
 }
 
-// Typical realized nap duration by bucket (minutes). Mirrors the sample-day
-// numbers in buildSleepPlan so the live plan and the static preview agree.
-function typicalNapDuration(bucket: AgeBucket): number {
-  if (bucket === "3-6mo") return 75;
-  if (bucket === "6-9mo" || bucket === "9-12mo") return 90;
-  return 120;
-}
-
 // Apply an HH:mm clock to the same calendar day as `dayRef` (local time).
+// Clock times go through here; nap lengths, wake windows and the routine
+// lead-in below are real durations, so those stay `addMinutes` (a 2h wake
+// window across the 02:00 jump is still 2h of baby awake).
 function applyClockToDay(dayRef: Date, hhmm: string): Date {
-  const mins = parseHHmm(hhmm);
-  const d = startOfDay(dayRef);
-  return addMinutes(d, mins);
+  return atWallClock(dayRef, parseHHmm(hhmm));
 }
 
 // Minutes-since-midnight for a Date, in local time.
@@ -73,10 +68,15 @@ export const EARLY_MORNING = "06:00";
 // safe failure mode — a 9 PM "Nap 1" anchoring a fresh day is not.
 export const NIGHT_START_FALLBACK = "20:00";
 
+// Priority: the family's own night boundary (Profile → Tracking day) beats the
+// saved plan's bedtime, which beats the age-bracket default. A parent who says
+// "our night starts at 18:30" has told us something no bracket table knows.
 export function resolveNightStartMin(
   plan: Pick<SleepTodoPlanLike, "bedtime_earliest"> | null,
   bucket: AgeBucket,
+  familyNightStartMin?: number | null,
 ): number {
+  if (familyNightStartMin != null) return familyNightStartMin;
   return parseHHmm(
     plan?.bedtime_earliest ??
       BEDTIME_RANGE_BY_BRACKET[bucket].earliest ??
@@ -86,6 +86,19 @@ export function resolveNightStartMin(
 
 export function isNightClockMinutes(min: number, nightStartMin: number): boolean {
   return min >= nightStartMin || min < parseHHmm(EARLY_MORNING);
+}
+
+// The sleep type a Start button should pick at `at`. Every surface that starts
+// a sleep reads this, so the Sleep tab's timer and the coach's quick-start can
+// never disagree about the same moment.
+export function defaultSleepTypeAt(
+  at: Date,
+  plan: Pick<SleepTodoPlanLike, "bedtime_earliest"> | null,
+  ageMonths: number,
+  familyNightStartMin?: number | null,
+): "nap" | "night" {
+  const nightStartMin = resolveNightStartMin(plan, getAgeBucket(ageMonths), familyNightStartMin);
+  return isNightClockMinutes(clockMinutes(at), nightStartMin) ? "night" : "nap";
 }
 
 // A log counts as night sleep if it's typed that way OR started inside the
@@ -108,6 +121,12 @@ export function buildSleepTodo(opts: {
   todayLogs: SleepTodoLog[];
   completedItems: string[];
   overrides?: Record<string, string>;
+  // The family's own night boundary, when they've set one. Minutes since
+  // midnight; null/undefined falls back to plan → age bracket.
+  familyNightStartMin?: number | null;
+  // Realized nap length. Mirrors the sample day in buildSleepPlan: pass the
+  // nap length the plan's sample day used, or omit for the age default.
+  napDurationMin?: number;
 }): { items: SleepTodoItem[]; wakeAnchor: Date; allDone: boolean } {
   const { now, ageMonths, plan, todayLogs, completedItems } = opts;
   const overrides = opts.overrides ?? {};
@@ -121,9 +140,9 @@ export function buildSleepTodo(opts: {
   const bedEarliest = plan?.bedtime_earliest ?? BEDTIME_RANGE_BY_BRACKET[bucket].earliest;
   const bedLatest = plan?.bedtime_latest ?? BEDTIME_RANGE_BY_BRACKET[bucket].latest;
   const wakeClock = plan?.wake_time ?? "07:00";
-  const napDur = typicalNapDuration(bucket);
+  const napDur = opts.napDurationMin ?? defaultNapDurationMin(bucket);
 
-  const nightStartMin = resolveNightStartMin(plan, bucket);
+  const nightStartMin = resolveNightStartMin(plan, bucket, opts.familyNightStartMin);
   const dayStart = startOfDay(now);
   const dayCutoff = applyClockToDay(now, DAY_CUTOFF);
 
@@ -184,7 +203,7 @@ export function buildSleepTodo(opts: {
   // blanket-skip, so a 2 AM night-feed view still shows the day's plan ahead.
   const dayEnd = bedLatest
     ? applyClockToDay(now, bedLatest)
-    : addMinutes(dayStart, nightStartMin);
+    : atWallClock(dayStart, nightStartMin);
   const nowIsEvening = clockMinutes(now) >= nightStartMin;
 
   // Daytime nap slots — adaptive to how the day actually went, not a fixed count.

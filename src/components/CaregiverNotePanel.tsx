@@ -25,23 +25,32 @@ export function CaregiverNotePanel({ childId }: { childId: string }) {
   const send = useMutation({
     mutationFn: async () => {
       if (!user || !body.trim()) return;
-      await supabase.from("caregiver_notes").insert({
+      const { error } = await supabase.from("caregiver_notes").insert({
         child_id: childId,
         author_id: user.id,
         body: body.trim(),
       });
+      if (error) throw error;
     },
     onSuccess: () => {
       setBody("");
       qc.invalidateQueries({ queryKey: ["caregiver-notes", childId] });
       toast({ title: "Note sent to parent" });
     },
+    onError: () => {
+      // Keep the typed note so they can retry.
+      toast({
+        title: "Couldn't send your note",
+        description: "Check your connection and try again.",
+        variant: "destructive",
+      });
+    },
   });
 
   return (
     <Card>
       <CardContent className="p-4 space-y-3">
-        <p className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground">
+        <p className="label-caps text-muted-foreground">
           Notes for parent
         </p>
         <Textarea
@@ -61,7 +70,7 @@ export function CaregiverNotePanel({ childId }: { childId: string }) {
           {notes.map((n) => (
             <li key={n.id} className="text-sm">
               <p>{n.body}</p>
-              <p className="text-[10px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 {new Date(n.created_at).toLocaleString()}
               </p>
             </li>

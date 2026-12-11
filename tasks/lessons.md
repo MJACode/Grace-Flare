@@ -1,0 +1,2 @@
+- 2026-12-10 — Overwrote tasks/todo.md with a heredoc `>` — always append (`>>`) or Read first; check `git diff --stat` after writing shared files.
+- 2026-12-11 — A QA subagent hung for 45 min on an mcp__Supabase__execute_sql call (the approval prompt can't reach the founder in a cloud session) — in cloud sessions, tell QA/review agents not to call Supabase MCP tools; verify schema from supabase/migrations instead.

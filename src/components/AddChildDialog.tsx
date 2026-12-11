@@ -1,3 +1,4 @@
+import { parseISO } from "date-fns";
 import { useState, useEffect } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,7 @@ import { VpcGateMessage } from "@/components/VpcGateMessage";
 import { CoppaDirectNotice } from "@/components/CoppaDirectNotice";
 import { RetroactiveMilestoneCatchUp } from "@/components/onboarding/RetroactiveMilestoneCatchUp";
 import { CHILD_INTERESTS, MAX_INTERESTS, TEMPERAMENTS } from "@/lib/childInterests";
+import { DeleteChildButton } from "@/components/DeleteChildButton";
 
 interface ChildData {
   id: string;
@@ -25,6 +27,7 @@ interface ChildData {
   is_expected?: boolean | null;
   interests?: string[] | null;
   temperament?: string | null;
+  parent_id?: string;
 }
 
 interface AddChildDialogProps {
@@ -125,7 +128,7 @@ export function AddChildDialog({ trigger, child, open: controlledOpen, onOpenCha
     }
 
     // Determine if the entered date is in the future → auto-set is_expected
-    const isDateInFuture = new Date(dob) > new Date();
+    const isDateInFuture = parseISO(dob) > new Date();
     const expectedFlag = isExpected || isDateInFuture;
 
     // Send null (not undefined) so cleared fields actually clear server-side.
@@ -201,7 +204,7 @@ export function AddChildDialog({ trigger, child, open: controlledOpen, onOpenCha
     }
   };
 
-  const isFutureDob = dob ? new Date(dob) > new Date() : false;
+  const isFutureDob = dob ? parseISO(dob) > new Date() : false;
   const hideContextFields = isFutureDob || isExpected;
   const atInterestCap = interests.length >= MAX_INTERESTS;
 
@@ -222,7 +225,6 @@ export function AddChildDialog({ trigger, child, open: controlledOpen, onOpenCha
       </DialogHeader>
       {showDirectNotice ? (
         <CoppaDirectNotice
-          userId={user.id}
           onAcknowledged={() => setDirectNoticeAck(true)}
           onCancel={() => setOpen(false)}
         />
@@ -348,6 +350,11 @@ export function AddChildDialog({ trigger, child, open: controlledOpen, onOpenCha
           </Button>
         </div>
       </form>
+      {isEditMode && child && user && child.parent_id === user.id && (
+        <div className="border-t border-border pt-3">
+          <DeleteChildButton child={child} onDeleted={() => setOpen(false)} />
+        </div>
+      )}
       </>
       )}
     </DialogContent>

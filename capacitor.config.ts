@@ -17,6 +17,15 @@ const config: CapacitorConfig = {
     limitsNavigationsToAppBoundDomains: true,
   },
   plugins: {
+    // Bundle only the providers we offer; the default also links the Facebook SDK.
+    SocialLogin: {
+      providers: {
+        apple: true,
+        google: true,
+        facebook: false,
+        twitter: false,
+      },
+    },
     Keyboard: {
       // Resize the body (not the viewport) when the soft keyboard appears.
       // This keeps the bottom input bar visible instead of pushing it off-screen.

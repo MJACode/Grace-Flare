@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
-import { format, subHours } from "date-fns";
+import { format, parseISO, subHours } from "date-fns";
 
 export interface ChildContext {
   childName: string;
@@ -57,7 +57,7 @@ export function useChildContext(childId?: string) {
       }
 
       // 3. Calculate child age
-      const dob = new Date(child.date_of_birth);
+      const dob = parseISO(child.date_of_birth);
       const now = new Date();
       const ageDays = Math.floor((now.getTime() - dob.getTime()) / (1000 * 60 * 60 * 24));
       const ageWeeks = Math.floor(ageDays / 7);
@@ -95,7 +95,8 @@ export function useChildContext(childId?: string) {
           .from("allergen_introductions")
           .select("status, allergen_id, allergens(name)")
           .eq("child_id", childId)
-          .in("status", ["introduced", "monitoring"]),
+          // "completed" is the parent's sign-off; "safe" is a legacy value for the same thing.
+          .in("status", ["completed", "safe"]),
         supabase
           .from("illness_logs")
           .select("illness_name")
@@ -133,7 +134,7 @@ export function useChildContext(childId?: string) {
 
       // 6. Extract allergens & illnesses
       const confirmedAllergens = (allergenRes.data || [])
-        .map((a: any) => `${a.allergens?.name || "Unknown"} (${a.status})`)
+        .map((a: any) => `${a.allergens?.name || "Unknown"} (Introduced)`)
         .filter(Boolean);
 
       const activeIllnesses = (illnessRes.data || [])

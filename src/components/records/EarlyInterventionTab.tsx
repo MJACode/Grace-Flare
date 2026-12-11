@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Plus, Pencil, Trash2, AlertTriangle, Check } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
-import { format, addYears, differenceInMonths } from "date-fns";
+import { format, addYears, differenceInMonths, parseISO } from "date-fns";
 import type { Tables } from "@/integrations/supabase/types";
 
 type Provider = Tables<"ei_providers">;
@@ -179,7 +179,7 @@ export function EarlyInterventionTab({ childId, parentId, childName, childDob }:
   };
 
   const currentStage = stageIndex(tracker?.status ?? null);
-  const thirdBirthday = childDob ? addYears(new Date(childDob), 3) : null;
+  const thirdBirthday = childDob ? addYears(parseISO(childDob), 3) : null;
   const monthsUntilThird = thirdBirthday ? differenceInMonths(thirdBirthday, new Date()) : null;
 
   type TransitionTier = { level: "info" | "warning" | "urgent"; container: string; iconColor: string; textColor: string; lead: string };
@@ -305,11 +305,11 @@ export function EarlyInterventionTab({ childId, parentId, childName, childDob }:
         <CardContent className="p-4 space-y-1.5">
           <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">IFSP details</p>
           {tracker.ei_program_name && <p className="text-xs"><span className="font-semibold">Program:</span> {tracker.ei_program_name}</p>}
-          {tracker.referral_date && <p className="text-xs"><span className="font-semibold">Referred:</span> {format(new Date(tracker.referral_date), "MMM d, yyyy")}</p>}
-          {tracker.intake_date && <p className="text-xs"><span className="font-semibold">Intake:</span> {format(new Date(tracker.intake_date), "MMM d, yyyy")}</p>}
-          {tracker.eval_date && <p className="text-xs"><span className="font-semibold">Evaluation:</span> {format(new Date(tracker.eval_date), "MMM d, yyyy")}</p>}
-          {tracker.ifsp_start_date && <p className="text-xs"><span className="font-semibold">IFSP start:</span> {format(new Date(tracker.ifsp_start_date), "MMM d, yyyy")}</p>}
-          {tracker.ifsp_review_date && <p className="text-xs"><span className="font-semibold">Next review:</span> {format(new Date(tracker.ifsp_review_date), "MMM d, yyyy")}</p>}
+          {tracker.referral_date && <p className="text-xs"><span className="font-semibold">Referred:</span> {format(parseISO(tracker.referral_date), "MMM d, yyyy")}</p>}
+          {tracker.intake_date && <p className="text-xs"><span className="font-semibold">Intake:</span> {format(parseISO(tracker.intake_date), "MMM d, yyyy")}</p>}
+          {tracker.eval_date && <p className="text-xs"><span className="font-semibold">Evaluation:</span> {format(parseISO(tracker.eval_date), "MMM d, yyyy")}</p>}
+          {tracker.ifsp_start_date && <p className="text-xs"><span className="font-semibold">IFSP start:</span> {format(parseISO(tracker.ifsp_start_date), "MMM d, yyyy")}</p>}
+          {tracker.ifsp_review_date && <p className="text-xs"><span className="font-semibold">Next review:</span> {format(parseISO(tracker.ifsp_review_date), "MMM d, yyyy")}</p>}
           {tracker.services_json && typeof tracker.services_json === "object" && "summary" in tracker.services_json && (
             <div className="pt-1">
               <p className="text-xs font-semibold">Services:</p>
@@ -337,10 +337,10 @@ export function EarlyInterventionTab({ childId, parentId, childName, childDob }:
                   {p.notes && <p className="text-xs text-foreground/80">{p.notes}</p>}
                 </div>
                 <div className="flex flex-col gap-1">
-                  <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openProviderEdit(p)}>
+                  <Button variant="ghost" size="icon" className="shrink-0" onClick={() => openProviderEdit(p)}>
                     <Pencil className="w-4 h-4" />
                   </Button>
-                  <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-destructive" onClick={() => deleteProvider.mutate(p.id)}>
+                  <Button variant="ghost" size="icon" className="shrink-0 text-muted-foreground hover:text-destructive" onClick={() => deleteProvider.mutate(p.id)}>
                     <Trash2 className="w-4 h-4" />
                   </Button>
                 </div>

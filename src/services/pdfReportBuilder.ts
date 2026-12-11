@@ -1,6 +1,28 @@
 import { jsPDF } from "jspdf";
-import { format } from "date-fns";
-import { getAge } from "@/hooks/useChildren";
+import { format, parseISO } from "date-fns";
+import { getAge, getAgeInMonths } from "@/hooks/useChildren";
+import { isAgeCorrected } from "@/lib/childAge";
+import { getVocabBenchmark, benchmarkAgeLabel } from "@/lib/vocabBenchmarks";
+
+/** A Word Journal row. `word_or_sound` is the original column name from the
+ *  2026-03 migration; the journal tracks words only as of 2026-08-29. */
+export interface WordJournalEntry {
+  word_or_sound: string;
+  entry_date: string;
+  context: string | null;
+}
+
+/** One Solids avoid-list entry, resolved for display by fetchReportData. */
+export interface ReportFoodAvoidance {
+  /** Catalog food name, or the parent's own words for an "Other" food. */
+  food: string;
+  /** true when the food isn't from the catalog (custom_food). */
+  isCustom: boolean;
+  reason: "reaction" | "preference";
+  note: string | null;
+  /** created_at (ISO): when the food was added to the list. */
+  addedAt: string;
+}
 
 export interface ReportData {
   child: { name: string; date_of_birth: string; is_premature: boolean | null; due_date: string | null };
@@ -8,12 +30,19 @@ export interface ReportData {
   dateTo: Date;
   milestones: any[];
   categories: any[];
+  words: WordJournalEntry[];
+  /** null when the all-time query failed — the line is omitted rather than shown as 0. */
+  wordsDistinctAllTime: number | null;
   lastExportDate: string | null;
   feedings: any[];
   supplements: any[];
   diapers: any[];
   sleeps: any[];
   allergens: any[];
+  /** Solids avoid list, printed in the allergens section. */
+  foodAvoidances?: ReportFoodAvoidance[];
+  /** The avoid-list read failed: the report says so instead of printing an empty list. */
+  foodAvoidancesError?: boolean;
   illnesses: any[];
   medications: any[];
   temperatures: any[];
@@ -109,7 +138,7 @@ function renderTitleAndDisclaimer(h: PdfHelpers, data: ReportData) {
 function renderChildInfo(h: PdfHelpers, data: ReportData) {
   h.heading("Child Information");
   h.bodyText(`Name: ${data.child.name}`);
-  h.bodyText(`Date of Birth: ${format(new Date(data.child.date_of_birth), "MMMM d, yyyy")}`);
+  h.bodyText(`Date of Birth: ${format(parseISO(data.child.date_of_birth), "MMMM d, yyyy")}`);
   h.bodyText(`Age: ${getAge(data.child.date_of_birth, data.child.is_premature ?? false, data.child.due_date)}`);
   if (data.child.is_premature) h.bodyText(`Premature: Yes (Due date: ${data.child.due_date ?? "N/A"})`);
   h.spacer();
@@ -150,7 +179,7 @@ function renderMilestones(h: PdfHelpers, data: ReportData) {
     sortedDomains.forEach((domain) => {
       h.subheading(domain);
       groups[domain].forEach((m: any) => {
-        h.bodyText(`✓ ${m.speech?.name ?? "Unknown"}${m.achieved_at ? ` — ${format(new Date(m.achieved_at), "MMM d, yyyy")}` : ""}`, 4);
+        h.bodyText(`✓ ${m.speech?.name ?? "Unknown"}${m.achieved_at ? ` — ${format(parseISO(m.achieved_at), "MMM d, yyyy")}` : ""}`, 4);
       });
     });
   } else {
@@ -166,6 +195,68 @@ function renderMilestones(h: PdfHelpers, data: ReportData) {
       h.bodyText(`${domain}: ${groups[domain].map((m: any) => m.speech?.name ?? "Unknown").join(", ")}`, 4);
     });
   }
+  h.spacer();
+}
+
+// ── Word Journal ──
+// Vocabulary the parent logged in the Word Journal. Pediatricians screen
+// expressive language by word count, so the section leads with the counts and
+// the age benchmark, then lists the actual words for the visit conversation.
+
+/** Longest word list we print. A diligent parent over a 12-month range can log
+ *  hundreds of entries, each of which can wrap to several lines once the
+ *  500-char context is filled — uncapped, that is a 15-page appendix stapled to
+ *  a clinical summary. Same treatment as "Last 10 Dirty Diapers". */
+const WORD_LIST_CAP = 50;
+
+function renderWordJournal(h: PdfHelpers, data: ReportData) {
+  const words = data.words ?? [];
+  const distinctAllTime = data.wordsDistinctAllTime;
+  if (!words.length && !distinctAllTime) return;
+
+  h.heading("Word Journal");
+
+  // getAgeInMonths corrects for prematurity, so say so when it did — an
+  // unlabelled number read against a benchmark is the thing to avoid.
+  const ageMonths = getAgeInMonths(
+    data.child.date_of_birth,
+    data.child.is_premature ?? false,
+    data.child.due_date,
+  );
+  const benchmark = getVocabBenchmark(ageMonths);
+  const ageNote = isAgeCorrected(data.child.date_of_birth, data.child.is_premature, data.child.due_date)
+    ? " (corrected age)"
+    : "";
+
+  if (distinctAllTime !== null) {
+    h.bodyText(`Distinct words logged (all time): ${distinctAllTime}`);
+  }
+  h.bodyText(`Entries logged in this period: ${words.length}`);
+  h.bodyText(`Age benchmark${ageNote} at ${benchmarkAgeLabel(ageMonths)}: ${benchmark.label}`);
+  h.bodyText(
+    "Parent-logged vocabulary. Counts reflect what the parent recorded, not a formal language assessment.",
+  );
+
+  if (!words.length) {
+    h.spacer(2);
+    h.bodyText("No new words logged in this period.", 4);
+    h.spacer();
+    return;
+  }
+
+  // `words` arrives newest-first so the cap keeps the most recent entries;
+  // printed oldest-first so the section reads as language emerging.
+  const shown = words.slice(0, WORD_LIST_CAP).reverse();
+
+  h.spacer(2);
+  h.subheading("Words Logged in This Period");
+  if (words.length > WORD_LIST_CAP) {
+    h.bodyText(`Showing the ${WORD_LIST_CAP} most recent of ${words.length} entries.`, 4);
+  }
+  shown.forEach((w) => {
+    const date = format(parseISO(w.entry_date), "MMM d, yyyy");
+    h.bodyText(`"${w.word_or_sound}" — ${date}${w.context ? ` (${w.context})` : ""}`, 4);
+  });
   h.spacer();
 }
 
@@ -215,7 +306,12 @@ function renderFeeding(h: PdfHelpers, data: ReportData) {
 
     const renderSuppList = (names: string[]) => {
       names.forEach((name) => {
-        const supp = supplements.find((s: any) => s.name.toLowerCase() === name.toLowerCase());
+        // A supplement can have several courses (each restart adds one); report the active
+        // one, else the most recently started.
+        const courses: SupplementRow[] = supplements
+          .filter((s: SupplementRow) => s.name.toLowerCase() === name.toLowerCase())
+          .sort((a: SupplementRow, b: SupplementRow) => (b.started_at ?? "").localeCompare(a.started_at ?? ""));
+        const supp = courses.find((s) => s.is_active) ?? courses[0];
         const active = supp?.is_active ? "Yes" : "No";
         const freq = supp?.frequency ?? "—";
         const form = supp?.form ?? "—";
@@ -234,6 +330,8 @@ function renderFeeding(h: PdfHelpers, data: ReportData) {
   }
   h.spacer();
 }
+
+type SupplementRow = { name: string; is_active: boolean; started_at: string | null; frequency: string | null; form: string | null };
 
 // ── Diapers ──
 function renderDiapers(h: PdfHelpers, data: ReportData) {
@@ -383,8 +481,8 @@ function renderIllness(h: PdfHelpers, data: ReportData) {
 
   if (illnesses.length) {
     illnesses.forEach((ill: any) => {
-      const end = ill.end_date ? format(new Date(ill.end_date), "MMM d") : "Ongoing";
-      h.bodyText(`${ill.illness_name}: ${format(new Date(ill.start_date), "MMM d")} — ${end}${ill.notes ? ` (${ill.notes})` : ""}`);
+      const end = ill.end_date ? format(parseISO(ill.end_date), "MMM d") : "Ongoing";
+      h.bodyText(`${ill.illness_name}: ${format(parseISO(ill.start_date), "MMM d")} — ${end}${ill.notes ? ` (${ill.notes})` : ""}`);
       const relatedMeds = medications.filter((m: any) => m.illness_log_id === ill.id);
       relatedMeds.forEach((m: any) => {
         h.bodyText(`Rx: ${m.medication_name}${m.dose ? `, ${m.dose}` : ""}${m.frequency ? `, ${m.frequency}` : ""}`, 6);
@@ -397,8 +495,8 @@ function renderIllness(h: PdfHelpers, data: ReportData) {
   if (standaloneMeds.length) {
     h.subheading("Other Medications");
     standaloneMeds.forEach((m: any) => {
-      const end = m.end_date ? format(new Date(m.end_date), "MMM d") : "Ongoing";
-      h.bodyText(`${m.medication_name}: ${format(new Date(m.start_date), "MMM d")} — ${end}${m.dose ? ` (${m.dose})` : ""}${m.frequency ? `, ${m.frequency}` : ""}`, 4);
+      const end = m.end_date ? format(parseISO(m.end_date), "MMM d") : "Ongoing";
+      h.bodyText(`${m.medication_name}: ${format(parseISO(m.start_date), "MMM d")} — ${end}${m.dose ? ` (${m.dose})` : ""}${m.frequency ? `, ${m.frequency}` : ""}`, 4);
     });
   }
   h.spacer();
@@ -432,27 +530,62 @@ function renderTemperature(h: PdfHelpers, data: ReportData) {
 // ── Allergens ──
 function renderAllergens(h: PdfHelpers, data: ReportData) {
   const allergens = data.allergens ?? [];
-  if (!allergens.length) return;
+  if (allergens.length) renderAllergenIntroductions(h, allergens);
+  renderFoodAvoidances(h, data.foodAvoidances ?? [], allergens.length === 0, !!data.foodAvoidancesError);
+}
 
+// Legal pre-review wording (2026-11-22).
+export const FOOD_AVOIDANCES_LOAD_FAILED =
+  "We couldn't load the foods you're leaving out. Try creating the report again.";
+
+const MAX_FOOD_AVOIDANCES = 40;
+const AVOID_REASON_LABEL: Record<ReportFoodAvoidance["reason"], string> = {
+  reaction: "Reaction noted by parent",
+  preference: "Not a fan yet",
+};
+
+// fetchReportData orders reactions first, then newest, so a cap keeps every
+// reaction ahead of preferences.
+function renderFoodAvoidances(h: PdfHelpers, rows: ReportFoodAvoidance[], ownHeading: boolean, loadFailed: boolean) {
+  if (!rows.length && !loadFailed) return;
+  if (ownHeading) h.heading("Foods you're leaving out");
+  else h.subheading("Foods you're leaving out");
+  if (loadFailed) {
+    h.bodyText(FOOD_AVOIDANCES_LOAD_FAILED, 4);
+    h.spacer();
+    return;
+  }
+  const shown = rows.slice(0, MAX_FOOD_AVOIDANCES);
+  if (rows.length > shown.length) h.bodyText(`Showing ${shown.length} of ${rows.length}.`, 4);
+  for (const row of shown) {
+    const added = format(parseISO(row.addedAt), "MMM d, yyyy");
+    const source = row.isCustom ? " (parent's description)" : "";
+    h.bodyText(`${row.food}${source}: ${AVOID_REASON_LABEL[row.reason]}, added ${added}${row.note ? ` — ${row.note}` : ""}`, 4);
+  }
+  h.spacer();
+}
+
+function renderAllergenIntroductions(h: PdfHelpers, allergens: ReportData["allergens"]) {
   h.heading("Allergen Introductions");
 
   const statusLabel = (s: string) => {
     const map: Record<string, string> = {
       not_started: "Not Started",
       in_progress: "In Progress",
-      completed: "Completed / Safe",
-      safe: "Completed / Safe",
+      // Legacy "safe" rows print the same as a parent's sign-off; the word never reaches the report.
+      completed: "Introduced",
+      safe: "Introduced",
       active: "In Progress",
       reaction_observed: "Reaction Noted",
     };
     return map[s] ?? s;
   };
 
-  const safe = allergens.filter((a: any) => ["completed", "safe"].includes(a.status));
+  const introduced = allergens.filter((a: any) => ["completed", "safe"].includes(a.status));
   const reacted = allergens.filter((a: any) => a.status === "reaction_observed");
   const inProgress = allergens.filter((a: any) => ["in_progress", "active"].includes(a.status));
 
-  h.bodyText(`Total: ${allergens.length}  |  Completed: ${safe.length}  |  Reactions: ${reacted.length}  |  In Progress: ${inProgress.length}`);
+  h.bodyText(`Total: ${allergens.length}  |  Introduced: ${introduced.length}  |  Reactions: ${reacted.length}  |  In Progress: ${inProgress.length}`);
   h.spacer(2);
 
   allergens.forEach((a: any) => {
@@ -489,6 +622,7 @@ export function generatePediatricianReport(data: ReportData, sections: Set<strin
   renderTitleAndDisclaimer(h, data);
   renderChildInfo(h, data);
   if (sections.has("speech")) renderMilestones(h, data);
+  if (sections.has("words")) renderWordJournal(h, data);
   if (sections.has("feeding")) renderFeeding(h, data);
   if (sections.has("diapers")) renderDiapers(h, data);
   if (sections.has("sleep")) renderSleep(h, data);

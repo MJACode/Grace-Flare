@@ -1,7 +1,8 @@
 // src/lib/cryFeatures.ts
 //
 // Rule-based cry classifier. Uses Web Audio AnalyserNode features only —
-// no ML, no upload. Runs entirely on-device.
+// no ML, no network. Runs entirely on-device, whether the samples came from
+// the mic or from a file the parent picked.
 //
 // Output bucket is one of:
 //   "hunger"     — rhythmic, low-pitch, short bursts with pauses
@@ -34,6 +35,9 @@ export type CryBucket =
   | "pain"
   | "gas"
   | "unknown";
+
+/** Longest slice we analyze, in seconds. The live recorder caps at this too. */
+export const ANALYSIS_WINDOW_S = 8;
 
 export interface CryResult {
   bucket: CryBucket;
@@ -215,6 +219,50 @@ export function extractFeatures(samples: Float32Array, sampleRate: number): CryF
   };
 }
 
+/**
+ * Uploaded clips can run minutes long — a whole nap video where baby cries for
+ * six seconds. Scan the buffer for its loudest ANALYSIS_WINDOW_S slice and hand
+ * only that to extractFeatures, so ambient silence doesn't wash out the
+ * features. Buffers already at or under the window come back untouched.
+ */
+export function pickLoudestWindow(
+  samples: Float32Array,
+  sampleRate: number,
+  windowS = ANALYSIS_WINDOW_S
+): Float32Array {
+  const windowLen = Math.floor(windowS * sampleRate);
+  if (!Number.isFinite(windowLen) || windowLen <= 0) return samples;
+  if (samples.length <= windowLen) return samples;
+
+  // Coarse energy envelope at 100ms resolution, then a sliding sum across the
+  // window — O(n) rather than O(n * windowLen).
+  const stepLen = Math.max(1, Math.floor(sampleRate / 10));
+  const stepCount = Math.floor(samples.length / stepLen);
+  const energy = new Float64Array(stepCount);
+  for (let s = 0; s < stepCount; s++) {
+    const start = s * stepLen;
+    let sum = 0;
+    for (let i = start; i < start + stepLen; i++) sum += samples[i] * samples[i];
+    energy[s] = sum;
+  }
+
+  const windowSteps = Math.max(1, Math.min(stepCount, Math.round(windowLen / stepLen)));
+  let running = 0;
+  for (let s = 0; s < windowSteps; s++) running += energy[s];
+  let bestEnergy = running;
+  let bestStep = 0;
+  for (let s = windowSteps; s < stepCount; s++) {
+    running += energy[s] - energy[s - windowSteps];
+    if (running > bestEnergy) {
+      bestEnergy = running;
+      bestStep = s - windowSteps + 1;
+    }
+  }
+
+  const start = Math.min(bestStep * stepLen, samples.length - windowLen);
+  return samples.subarray(start, start + windowLen);
+}
+
 /* -------------------------------------------------------------------------- */
 /* Primitives                                                                  */
 /* -------------------------------------------------------------------------- */
@@ -286,19 +334,23 @@ function computeRhythmScore(rmsFrames: number[], threshold: number): number {
 /* Suggestion copy                                                             */
 /* -------------------------------------------------------------------------- */
 
+/** Shown on every cry result. The classifier is a sound-pattern heuristic, not a diagnosis. */
+export const CRY_RESULT_DISCLAIMER =
+  "Not medical advice. If your baby seems unwell or the crying worries you, call your pediatrician.";
+
 export const BUCKET_LABELS: Record<CryBucket, { title: string; emoji: string; tips: string[]; color: string }> = {
   hunger: {
-    title: "Sounds like hunger",
+    title: "Could be hunger",
     emoji: "🍼",
     color: "feeding",
     tips: [
       "Try offering breast or bottle.",
       "Hunger cries are usually rhythmic and repeat — like a 'neh-neh'.",
-      "If it's been over 2 hours since the last feed, this is most likely.",
+      "If it's been over 2 hours since the last feed, hunger is a good first guess.",
     ],
   },
   tired: {
-    title: "Sounds like tired",
+    title: "Could be tiredness",
     emoji: "😴",
     color: "sleep",
     tips: [
@@ -308,13 +360,13 @@ export const BUCKET_LABELS: Record<CryBucket, { title: string; emoji: string; ti
     ],
   },
   discomfort: {
-    title: "Sounds like discomfort",
+    title: "Could be discomfort",
     emoji: "🤔",
     color: "diapers",
     tips: [
       "Check diaper, temperature, clothing tags, position.",
       "Discomfort cries are irregular and fussy — not a clear pattern.",
-      "If nothing fixes it within ~10 min, try the next likely cause.",
+      "If nothing helps within ~10 min, try the next possible reason.",
     ],
   },
   pain: {
@@ -322,13 +374,13 @@ export const BUCKET_LABELS: Record<CryBucket, { title: string; emoji: string; ti
     emoji: "💢",
     color: "destructive",
     tips: [
-      "Sudden, high-pitched, sustained cries can indicate pain.",
+      "Sudden, high-pitched cries that keep going can be a sign of pain.",
       "Check for hair tourniquets, swallowed objects, fever.",
       "If you can't soothe within 15–20 min or baby seems unwell, call your pediatrician.",
     ],
   },
   gas: {
-    title: "Sounds like gas",
+    title: "Could be gas",
     emoji: "🫧",
     color: "feeding",
     tips: [

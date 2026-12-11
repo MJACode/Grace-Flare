@@ -5,14 +5,14 @@ import { usePreferences } from "@/hooks/usePreferences";
 import { SlidersHorizontal } from "lucide-react";
 import { OnboardingWizard } from "@/components/OnboardingWizard";
 import { SleepCoachCard } from "@/components/SleepCoachCard";
+import { FeedCoachCard } from "@/components/feeding/FeedCoachCard";
 import { LeapCard } from "@/components/LeapCard";
 import { QuickNavGrid } from "@/components/QuickNavGrid";
-import { NextEventBand } from "@/components/NextEventBand";
 import { TodayCard } from "@/components/TodayCard";
-import { ShareWeekCard } from "@/components/ShareWeekCard";
 import { CustomizeHomeSheet } from "@/components/CustomizeHomeSheet";
+import { FamilyNamePrompt } from "@/components/FamilyNamePrompt";
 import { usePartnerLogToast } from "@/hooks/usePartnerLogToast";
-import { VoiceQuickLogButton } from "@/components/VoiceQuickLogButton";
+import { useOnboardingInProgress } from "@/hooks/useOnboardingInProgress";
 
 
 export default function Dashboard() {
@@ -21,9 +21,11 @@ export default function Dashboard() {
   const { prefs, setPrefs } = usePreferences();
   const [customizeOpen, setCustomizeOpen] = useState(false);
 
-  const isNewUser = !childrenLoading && (!children || children.length === 0);
+  const onboardingInProgress = useOnboardingInProgress();
+  const isNewUser = onboardingInProgress || (!childrenLoading && (!children || children.length === 0));
 
   const isVisible = (id: string) => !prefs.hiddenHomeSections.includes(id);
+  const showCoaches = isVisible("sleepCoach") || isVisible("feedCoach");
 
   usePartnerLogToast(activeChild?.id);
 
@@ -50,30 +52,39 @@ export default function Dashboard() {
           "when did she last eat / how long has he been down". */}
       <QuickNavGrid childId={activeChild?.id} prefs={prefs} />
 
-      {/* "What's next" glance strip — predicted nap/feed from recent patterns.
-          Renders nothing until there's enough log history to predict from. */}
-      <NextEventBand childId={activeChild?.id} />
+      <FamilyNamePrompt />
 
-      {/* One "Today" card: AI briefing headline → ranked Next steps → condensed
-          this-week line. The briefing and this-week regions gate on their
-          Customize-Home toggles; Next steps always shows. */}
+      {/* Your coaches — Sleep then Feed, free guidance with the Flare+ predicted
+          window blurred inside each card. Replaced NextEventBand on Home;
+          CaregiverHome still uses the band. "Your", not "AI": both are
+          on-device math, no model call. Sleep Coach can still render nothing
+          (data loading, a stale timer in the banner), so the section hides
+          itself when the heading is all that's left in it. */}
+      {activeChild && showCoaches && (
+        <section
+          aria-labelledby="home-coaches-heading"
+          className="space-y-3 [&:not(:has(>:not(h2)))]:hidden"
+        >
+          <h2 id="home-coaches-heading" className="font-display font-bold text-base">
+            Your coaches
+          </h2>
+          {isVisible("sleepCoach") && <SleepCoachCard activeChild={activeChild} />}
+          {isVisible("feedCoach") && <FeedCoachCard activeChild={activeChild} />}
+        </section>
+      )}
+
+      {/* "Today" card: this-week development line, then the Sign Language
+          promo/nudge (both ride on the What to Expect toggle), then the
+          allergen "keep it on the menu" nudge, which shows regardless. */}
       <TodayCard
         activeChild={activeChild}
-        showBriefing={isVisible("briefing")}
         showWhatToExpect={isVisible("whatToExpect")}
+        prefs={prefs}
+        setPrefs={setPrefs}
       />
-
-      {/* Voice-first quick log — free mic entry into VoiceQuickLog */}
-      <VoiceQuickLogButton />
-
-      {/* Sleep Coach (Flare+) */}
-      {isVisible("sleepCoach") && <SleepCoachCard activeChild={activeChild} />}
 
       {/* Developmental Leaps */}
       {isVisible("leaps") && <LeapCard activeChild={activeChild} />}
-
-      {/* Share the week with family — weekly, dismissible nudge into the AI chat */}
-      {isVisible("shareWeek") && <ShareWeekCard activeChild={activeChild} />}
 
       <button
         type="button"

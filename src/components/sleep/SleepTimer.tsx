@@ -1,48 +1,123 @@
-import { useState } from "react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { Play, Pause, Square, Sun, Moon, ChevronDown, Clock, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Play, Pause, Square, Sun, Moon, History, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "@/hooks/use-toast";
 import { useActiveSleep, useElapsedSeconds, type SleepType } from "@/hooks/useActiveSleep";
 import { getErrorMessage } from "@/lib/handleRlsError";
-import { MobileDateTimePicker } from "@/components/MobileDateTimePicker";
+import { PastSessionSheet, type PastSessionValue } from "@/components/logging/PastSessionSheet";
+import { SleepDurationHint } from "@/components/sleep/SleepDurationHint";
+import { useChildren } from "@/hooks/useChildren";
+import { useSleepPlan } from "@/hooks/useSleepPlan";
+import { useTrackingSchedule } from "@/hooks/useTrackingSchedule";
+import { sleepAgeMonths } from "@/hooks/useSleepCoach";
+import { defaultSleepTypeAt } from "@/lib/sleepTodo";
+import { formatDurationShort } from "@/lib/sessionAnchor";
 
 interface SleepTimerProps {
   childId: string | undefined;
-  onManualSubmit: (durationMinutes: number, sleepType: SleepType, endedAt: Date) => Promise<void> | void;
+  onManualSubmit: (
+    startedAt: Date,
+    endedAt: Date,
+    sleepType: SleepType,
+    notes: string,
+  ) => Promise<void>;
   isSavingManual?: boolean;
+  checkOverlap?: (start: Date, end: Date) => { start: Date; end: Date } | null;
 }
 
-export default function SleepTimer({ childId, onManualSubmit, isSavingManual }: SleepTimerProps) {
+// Under a minute, a discard is almost always a mis-tap on Start — no confirm.
+const CONFIRM_DISCARD_AFTER_SEC = 60;
+
+const NAP_PRESETS = [20, 30, 45, 60, 90, 120];
+const NIGHT_PRESETS = [240, 360, 480, 600, 660, 720];
+
+export default function SleepTimer({ childId, onManualSubmit, isSavingManual, checkOverlap }: SleepTimerProps) {
   const { active, start, pause, resume, stop, cancel, isStale } = useActiveSleep(childId);
   const elapsedSeconds = useElapsedSeconds(active);
 
-  const [pendingSleepType, setPendingSleepType] = useState<SleepType>("nap");
+  const { children } = useChildren();
+  const child = children.find((c) => c.id === childId);
+  const { data: plan } = useSleepPlan(childId ?? null);
+  const schedule = useTrackingSchedule(child);
+  const ageMonths = child ? sleepAgeMonths(child) : 0;
+
+  // Null until the parent taps Nap or Night. Until then the toggle follows the
+  // same night boundary the coach's Start button uses, re-read every minute and
+  // on return to the app so a screen left open past bedtime flips to Night.
+  const [pickedType, setPickedType] = useState<SleepType | null>(null);
+  const [clock, setClock] = useState(() => new Date());
+  const defaultTypeAt = (at: Date): SleepType =>
+    defaultSleepTypeAt(at, plan ?? null, ageMonths, schedule.nightStartMin);
+  const pendingSleepType: SleepType = pickedType ?? defaultTypeAt(clock);
+  const setPendingSleepType = (type: SleepType) => setPickedType(type);
+  // Read at the moment of the tap too, so both Start buttons agree even if a
+  // tick is late (a throttled background tab).
+  const sleepTypeToStart = (): SleepType => pickedType ?? defaultTypeAt(new Date());
+
+  useEffect(() => {
+    setPickedType(null);
+  }, [childId]);
+
+  const [discardOpen, setDiscardOpen] = useState(false);
   const [startOffsetMin, setStartOffsetMin] = useState(0);
-  const [manualOpen, setManualOpen] = useState(false);
-  const [manualHours, setManualHours] = useState("");
-  const [manualMinutes, setManualMinutes] = useState("");
-  const [manualEndedAt, setManualEndedAt] = useState<Date>(new Date());
+  const [pastOpen, setPastOpen] = useState(false);
 
   const offsetChips: { label: string; value: number }[] = [
     { label: "Now", value: 0 },
-    { label: "−5m", value: 5 },
-    { label: "−10m", value: 10 },
-    { label: "−15m", value: 15 },
-    { label: "−30m", value: 30 },
+    { label: "10m ago", value: 10 },
+    { label: "30m ago", value: 30 },
   ];
 
   const sleepType: SleepType = (active?.sleep_type as SleepType | undefined) ?? pendingSleepType;
   const isRunning = !!active && !active.paused_at;
   const timerActive = !!active;
 
+  // Radix doesn't call onOpenChange when `open` is forced false, so a session
+  // ended elsewhere would leave the flag set and re-open the confirm on the next sleep.
+  useEffect(() => {
+    if (!timerActive) setDiscardOpen(false);
+  }, [timerActive]);
+
+  useEffect(() => {
+    // Frozen while the past-sleep sheet is open so its nap/night framing
+    // doesn't flip under the parent mid-entry.
+    if (timerActive || pickedType || pastOpen) return;
+    // Ticks land on the minute, where every night boundary sits, so the label
+    // never shows Nap while a tap would start a night.
+    let id: number | undefined;
+    const tick = () => {
+      const now = new Date();
+      setClock(now);
+      window.clearTimeout(id);
+      id = window.setTimeout(tick, 60_000 - (now.getTime() % 60_000));
+    };
+    tick();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") tick();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearTimeout(id);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [timerActive, pickedType, pastOpen]);
+
   const handleStart = async () => {
     try {
-      await start.mutateAsync({ sleep_type: pendingSleepType, startedMinutesAgo: startOffsetMin });
+      await start.mutateAsync({ sleep_type: sleepTypeToStart(), startedMinutesAgo: startOffsetMin });
       setStartOffsetMin(0);
+      setPickedType(null);
     } catch (err) {
       // Partial unique index rejects a concurrent start from another device.
       const msg = getErrorMessage(err);
@@ -78,22 +153,44 @@ export default function SleepTimer({ childId, onManualSubmit, isSavingManual }: 
     }
   };
 
-  const handleManualApply = async () => {
-    const hrs = Number(manualHours) || 0;
-    const mins = Number(manualMinutes) || 0;
-    const totalMins = hrs * 60 + mins;
-    if (totalMins > 0) {
-      await onManualSubmit(totalMins, pendingSleepType, manualEndedAt);
-      setManualOpen(false);
-      setManualHours("");
-      setManualMinutes("");
-      setManualEndedAt(new Date());
+  const handleDiscardTap = () => {
+    if (elapsedSeconds >= CONFIRM_DISCARD_AFTER_SEC) setDiscardOpen(true);
+    else void handleCancel();
+  };
+
+  const handlePastSave = async ({ startAt, endAt, notes }: PastSessionValue) => {
+    await onManualSubmit(startAt, endAt, pendingSleepType, notes);
+  };
+
+  // Still asleep, just never hit Start: run the live timer from the moment they
+  // went down instead of asking for an end time that hasn't happened yet.
+  const handleInProgressSave = async (startAt: Date) => {
+    try {
+      await start.mutateAsync({ sleep_type: pendingSleepType, startedAt: startAt });
+    } catch (err) {
+      const msg = getErrorMessage(err);
+      throw new Error(
+        msg.includes("one_active_sleep_per_child")
+          ? "A sleep is already running on another device."
+          : msg || "Please try again.",
+      );
     }
+    setStartOffsetMin(0);
+    setPickedType(null);
+    toast({
+      title: pendingSleepType === "nap" ? "Nap timer running ☀️" : "Sleep timer running 🌙",
+      description: `Started ${startAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`,
+    });
   };
 
   const hours = Math.floor(elapsedSeconds / 3600);
   const mins = Math.floor((elapsedSeconds % 3600) / 60);
   const secs = elapsedSeconds % 60;
+  const startLabel = pendingSleepType === "nap" ? "Start Nap" : "Start Sleep";
+  // Covers both halves of the sheet: one that began earlier and is still going,
+  // and one that's already over.
+  const pastLabel = pendingSleepType === "nap" ? "Log earlier nap" : "Log earlier sleep";
+
   const display = hours > 0
     ? `${String(hours).padStart(2, "0")}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`
     : `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
@@ -132,8 +229,8 @@ export default function SleepTimer({ childId, onManualSubmit, isSavingManual }: 
       <div className="flex flex-col items-center gap-2 py-4">
         <div
           className={cn(
-            "relative flex items-center justify-center w-56 h-56 rounded-full mx-auto bg-sleep-bg/60 ring-1 ring-inset ring-sleep/15",
-            isRunning && "before:pointer-events-none before:absolute before:inset-0 before:rounded-full before:bg-sleep/10 before:animate-ping",
+            "relative flex select-none items-center justify-center w-56 h-56 rounded-full mx-auto bg-sleep-bg/60 ring-1 ring-inset ring-sleep/15",
+            isRunning && "before:pointer-events-none before:absolute before:inset-0 before:rounded-full before:bg-sleep/10 motion-safe:before:animate-ping",
           )}
         >
           <div
@@ -191,24 +288,34 @@ export default function SleepTimer({ childId, onManualSubmit, isSavingManual }: 
       )}
 
       {/* Controls */}
-      <div className="flex gap-2 justify-center">
-        {!timerActive ? (
+      {!timerActive ? (
+        <div className="grid grid-cols-2 gap-2">
           <Button
             type="button"
-            size="lg"
-            className="flex-1 max-w-[260px] touch-target gap-2 font-bold bg-sleep hover:bg-sleep/90 text-lg py-6"
+            className="touch-target h-14 gap-2 font-bold text-base bg-sleep hover:bg-sleep/90"
             onClick={handleStart}
             disabled={!childId || start.isPending}
           >
-            <Play className="w-6 h-6" />
-            {sleepType === "nap" ? "Start Nap" : "Start Sleep"}
+            <Play className="w-5 h-5" />
+            {startLabel}
             {startOffsetMin > 0 && (
-              <span className="font-semibold opacity-90">· {startOffsetMin}m ago</span>
+              <span className="font-semibold opacity-90">· {startOffsetMin}m</span>
             )}
           </Button>
-        ) : (
-          <>
-            {isRunning ? (
+          <Button
+            type="button"
+            variant="outline"
+            className="touch-target h-14 gap-2 font-bold text-base border-sleep/40 text-sleep hover:bg-sleep-bg"
+            onClick={() => setPastOpen(true)}
+            disabled={!childId}
+          >
+            <History className="w-5 h-5" />
+            {pastLabel}
+          </Button>
+        </div>
+      ) : (
+        <div className="flex gap-2 justify-center">
+          {isRunning ? (
               <Button
                 type="button"
                 variant="outline"
@@ -219,31 +326,30 @@ export default function SleepTimer({ childId, onManualSubmit, isSavingManual }: 
               >
                 <Pause className="w-5 h-5" /> Pause
               </Button>
-            ) : (
-              <Button
-                type="button"
-                variant="outline"
-                size="lg"
-                className="flex-1 max-w-[140px] touch-target gap-2 font-bold"
-                onClick={() => resume.mutate()}
-                disabled={resume.isPending}
-              >
-                <Play className="w-5 h-5" /> Resume
-              </Button>
-            )}
+          ) : (
             <Button
               type="button"
+              variant="outline"
               size="lg"
-              className="flex-1 max-w-[140px] touch-target gap-2 font-bold bg-sleep hover:bg-sleep/90"
-              onClick={handleStop}
-              disabled={stop.isPending}
+              className="flex-1 max-w-[140px] touch-target gap-2 font-bold"
+              onClick={() => resume.mutate()}
+              disabled={resume.isPending}
             >
-              <Square className="w-5 h-5" />
-              {stop.isPending ? "Saving..." : "Stop & Save"}
+              <Play className="w-5 h-5" /> Resume
             </Button>
-          </>
-        )}
-      </div>
+          )}
+          <Button
+            type="button"
+            size="lg"
+            className="flex-1 max-w-[140px] touch-target gap-2 font-bold bg-sleep hover:bg-sleep/90"
+            onClick={handleStop}
+            disabled={stop.isPending}
+          >
+            <Square className="w-5 h-5" />
+            {stop.isPending ? "Saving..." : "Stop & Save"}
+          </Button>
+        </div>
+      )}
 
       {/* Cancel — only when active, to delete the session without logging */}
       {timerActive && (
@@ -253,7 +359,7 @@ export default function SleepTimer({ childId, onManualSubmit, isSavingManual }: 
             variant="ghost"
             size="sm"
             className="text-muted-foreground gap-1.5 touch-target"
-            onClick={handleCancel}
+            onClick={handleDiscardTap}
             disabled={cancel.isPending}
           >
             <X className="w-4 h-4" /> Discard
@@ -261,74 +367,52 @@ export default function SleepTimer({ childId, onManualSubmit, isSavingManual }: 
         </div>
       )}
 
-      {/* Manual duration entry — only when no active session */}
-      {!timerActive && (
-        <Collapsible open={manualOpen} onOpenChange={setManualOpen}>
-          <CollapsibleTrigger asChild>
-            <button
-              type="button"
-              className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors mx-auto"
+      <AlertDialog open={discardOpen && timerActive} onOpenChange={setDiscardOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="font-display">Discard this sleep?</AlertDialogTitle>
+            <AlertDialogDescription>
+              The timer has been running {formatDurationShort(Math.floor(elapsedSeconds / 60))}. Discarding
+              removes it without saving.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="min-h-[48px]">Keep timing</AlertDialogCancel>
+            <AlertDialogAction
+              className={cn(buttonVariants({ variant: "destructive" }), "min-h-[48px]")}
+              onClick={() => void handleCancel()}
+              disabled={cancel.isPending}
             >
-              <Clock className="w-3 h-3" />
-              Enter duration manually
-              <ChevronDown className={cn("w-3 h-3 transition-transform", manualOpen && "rotate-180")} />
-            </button>
-          </CollapsibleTrigger>
-          <CollapsibleContent className="pt-3 space-y-3">
-            <MobileDateTimePicker
-              value={manualEndedAt}
-              onChange={setManualEndedAt}
-              maxDate={new Date()}
-              label="When did it end?"
-            />
-            <div className="flex items-end gap-2">
-              <div className="flex-1 space-y-1">
-                <Label className="text-xs">Hours</Label>
-                <Input
-                  type="number"
-                  value={manualHours}
-                  onChange={(e) => setManualHours(e.target.value)}
-                  placeholder="0"
-                  className="h-8 text-sm"
-                  min="0"
-                  max="24"
-                />
-              </div>
-              <div className="flex-1 space-y-1">
-                <Label className="text-xs">Minutes</Label>
-                <Input
-                  type="number"
-                  value={manualMinutes}
-                  onChange={(e) => setManualMinutes(e.target.value)}
-                  placeholder="30"
-                  className="h-8 text-sm"
-                  min="0"
-                  max="59"
-                />
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                className="h-8 bg-sleep hover:bg-sleep/90 text-xs"
-                onClick={handleManualApply}
-                disabled={
-                  isSavingManual ||
-                  ((Number(manualHours) || 0) * 60 + (Number(manualMinutes) || 0)) <= 0
-                }
-              >
-                {isSavingManual ? "..." : "Save"}
-              </Button>
-            </div>
-          </CollapsibleContent>
-        </Collapsible>
-      )}
+              Discard
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
-      {/* Hint */}
-      {!timerActive && !manualOpen && (
-        <p className="text-xs text-center text-muted-foreground">
-          Tap Start to time, or enter duration manually. Timer keeps running if you close the app.
-        </p>
-      )}
+      <PastSessionSheet
+        open={pastOpen}
+        onOpenChange={setPastOpen}
+        title={pastLabel}
+        saveLabel={pendingSleepType === "nap" ? "Save nap" : "Save sleep"}
+        accentClass="bg-sleep"
+        durationPresets={pendingSleepType === "nap" ? NAP_PRESETS : NIGHT_PRESETS}
+        defaultDurationMin={pendingSleepType === "nap" ? 45 : 600}
+        softMaxMin={14 * 60}
+        hardMaxMin={24 * 60}
+        checkOverlap={checkOverlap}
+        durationHint={(startAt, endAt) => (
+          <SleepDurationHint startAt={startAt} endAt={endAt} sleepType={pendingSleepType} />
+        )}
+        onSave={handlePastSave}
+        inProgress={{
+          optionLabel: pendingSleepType === "nap" ? "Still napping" : "Still asleep",
+          endedOptionLabel: "Already woke up",
+          elapsedLabel: pendingSleepType === "nap" ? "Napping for" : "Asleep for",
+          saveLabel: pendingSleepType === "nap" ? "Start nap timer" : "Start sleep timer",
+          onSave: handleInProgressSave,
+        }}
+        isSaving={isSavingManual || start.isPending}
+      />
     </div>
   );
 }

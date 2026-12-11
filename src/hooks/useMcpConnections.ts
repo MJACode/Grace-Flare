@@ -33,11 +33,11 @@ export function useMcpConnections() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["mcp_connections"] });
-      toast({ title: "Connection revoked. Claude can no longer access your data." });
+      toast({ title: "Disconnected. That assistant can no longer read your data." });
     },
     onError: (err: unknown) => {
       const message = err instanceof Error ? err.message : "Please try again.";
-      toast({ title: "Couldn't revoke that connection", description: message, variant: "destructive" });
+      toast({ title: "Couldn't disconnect that assistant", description: message, variant: "destructive" });
     },
   });
 

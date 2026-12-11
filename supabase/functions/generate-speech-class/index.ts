@@ -25,7 +25,7 @@ const corsHeaders = {
 // return ONLY the SpeechClassPlan JSON (no code fences).
 const PLAN_INSTRUCTION = `You are now building a one-week guided speech-practice plan ("Speech Class") for this child, in the spirit of a short, repeatable daily drill. The plan must be doable solo by one parent, anchored to normal daily routines, warm, ASHA-aligned, and celebratory — never prescriptive medicine, never a diagnosis.
 
-Do the age check first: compare the child's age (use corrected age if premature) to the typical ASHA window for the targeted communication skill. Pick verdict "too_early", "in_window", or "past_window". If past window, the escalation section must point the parent to the relevant chat persona.
+Do the age check first: compare the child's age (use corrected age if premature) to the typical ASHA window for the targeted communication skill. Pick verdict "too_early", "in_window", or "past_window". If past window, the escalation section must point the parent to the relevant professional (a speech-language pathologist or their pediatrician).
 
 Return ONLY this JSON object — no prose, no code fences:
 {
@@ -45,13 +45,13 @@ Return ONLY this JSON object — no prose, no code fences:
   "dailyPlan": [ { "anchor": "routine anchor e.g. 'post-feed'", "rep": "what to do then" } ],
   "weekProgression": [ { "days": "Days 1-2", "focus": "..." }, { "days": "Days 3-4", "focus": "..." }, { "days": "Days 5-7", "focus": "..." } ],
   "escalation": [ { "redFlag": "a specific observation that means stop and ask an expert", "persona": "slp" | "pediatrician" } ],
-  "howToLog": "tell the parent to voice-log via Quick Log or log a custom milestone (source: drill) — keep to one or two sentences",
+  "howToLog": "tell the parent to log a custom milestone on the Milestones tab (source: drill) — keep to one or two sentences",
   "disclaimer": "General educational information, not medical advice or a diagnosis. Consult a speech-language pathologist for professional assessment."
 }
 
 Rules:
 - dailyPlan: 3-5 items. weekProgression: exactly the 3 buckets above. escalation: 2-3 items.
-- Tailor the activity to the child's recent logged words/sounds when provided.
+- Tailor the activity to the child's recent logged words when provided.
 - Never diagnose, dose, or imply a delay. If too early, offer a gentler precursor activity in oneRep and set verdict "too_early".
 - Never state or imply that the child is delayed, behind, at risk, or that earlier use of this feature would have changed an outcome. "past_window" means only "past the typical age range" — frame it as a neutral prompt to check in with an expert, never as a concern about this child specifically.
 - This plan is general educational information, not a diagnosis, screening result, treatment, or medical advice, and is not a substitute for evaluation by a licensed speech-language pathologist. Always return the "disclaimer" field exactly as shown above.`;
@@ -134,7 +134,7 @@ serve(async (req) => {
       isPremature && typeof correctedAgeMonths === "number"
         ? `Premature — corrected age ${correctedAgeMonths} months; use the corrected age for the age check.`
         : "",
-      `Recent words/sounds logged: ${wordList}.`,
+      `Recent words logged: ${wordList}.`,
       targetMilestone
         ? `Focus the plan on: ${targetMilestone}.`
         : "Choose the most age-appropriate communication skill to target.",

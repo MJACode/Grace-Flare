@@ -8,6 +8,8 @@ import { formatDistanceToNow } from "date-fns";
 import { cn } from "@/lib/utils";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { routeForNotificationType } from "@/lib/notificationRoutes";
+import { PushSoftAsk } from "@/components/PushSoftAsk";
 
 interface Notification {
   id: string;
@@ -67,16 +69,18 @@ export function NotificationBell() {
     appointment_reminder: "📋",
     pumping_reminder: "🧴",
     reactivation: "👋",
+    partner_access: "👥",
     sleep_plan_winddown: "🌙",
     sleep_window_15min: "⏰",
     sleep_window_exceeded: "🚨",
     sleep_off_plan: "🧭",
     weekly_development: "📚",
     daily_briefing: "🌅",
-  };
-
-  const typeRoute: Record<string, string> = {
-    daily_briefing: "/dashboard",
+    finance_trump_claim: "🏦",
+    finance_529_newborn: "🏦",
+    finance_529_birthday: "🎂",
+    allergen_maintenance: "🍽️",
+    caregiver_note: "📝",
   };
 
   return (
@@ -85,7 +89,7 @@ export function NotificationBell() {
         <Button variant="ghost" size="icon" className="relative touch-target text-muted-foreground">
           <Bell className="w-5 h-5" />
           {unreadCount > 0 && (
-            <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-destructive text-destructive-foreground text-[10px] font-bold flex items-center justify-center">
+            <span className="absolute -top-0.5 -right-0.5 h-5 min-w-5 px-1 rounded-full bg-destructive text-destructive-foreground text-xs font-bold flex items-center justify-center">
               {unreadCount > 9 ? "9+" : unreadCount}
             </span>
           )}
@@ -96,6 +100,7 @@ export function NotificationBell() {
           <SheetTitle className="text-sm">Notifications</SheetTitle>
         </SheetHeader>
         <div className="overflow-y-auto">
+          <PushSoftAsk />
           {notifications.length === 0 ? (
             <div className="p-6 text-center text-muted-foreground text-sm">
               No notifications yet ✨
@@ -103,7 +108,7 @@ export function NotificationBell() {
           ) : (
             <div className="divide-y divide-border">
               {notifications.map((n) => {
-                const route = typeRoute[n.type];
+                const route = routeForNotificationType(n.type);
                 const body = (
                   <>
                     <p className="leading-snug">

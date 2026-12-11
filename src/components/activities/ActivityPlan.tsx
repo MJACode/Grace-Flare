@@ -1,3 +1,5 @@
+import { useIsOnline } from "@/hooks/useOfflineSync";
+import { OfflineAiNotice } from "@/components/OfflineAiNotice";
 import { differenceInDays, parseISO } from "date-fns";
 import {
   Check,
@@ -33,6 +35,8 @@ interface ActivityPlanProps {
   childName: string;
   ageMonths: number; // already corrected for prematurity by getAgeInMonths
   isPremature: boolean;
+  // True only while ageMonths is counted from the due date (see isAgeCorrected).
+  ageCorrected: boolean;
   interests: string[];
   temperament: string | null;
 }
@@ -52,11 +56,13 @@ export function ActivityPlan({
   childName,
   ageMonths,
   isPremature,
+  ageCorrected,
   interests,
   temperament,
 }: ActivityPlanProps) {
   const { user } = useAuth();
   const { data: row, isLoading } = useActivityPlan(childId);
+  const online = useIsOnline();
   const generate = useGenerateActivityPlan();
   const toggleDay = useToggleActivityPlanDay();
   const { data: triedSlugs } = useActivityCompletions(childId);
@@ -78,7 +84,7 @@ export function ActivityPlan({
         childName,
         ageMonths,
         isPremature,
-        correctedAgeMonths: isPremature ? ageMonths : undefined,
+        correctedAgeMonths: ageCorrected ? ageMonths : undefined,
         interests,
         temperament,
         recentlyTried,
@@ -124,7 +130,7 @@ export function ActivityPlan({
     <div className="flex items-center gap-2">
       <ToyBrick className="w-5 h-5 text-milestones" />
       <h2 className="font-display font-bold text-lg">Weekly Play Plan</h2>
-      <Badge variant="secondary" className="text-[10px] uppercase tracking-wider font-mono">
+      <Badge variant="secondary" className="label-caps">
         <Sparkles className="w-3 h-3 mr-1" />
         Flare+
       </Badge>
@@ -137,7 +143,13 @@ export function ActivityPlan({
         {header}
         <Card className="border-0 bg-milestones-bg">
           <CardContent className="p-4 flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 className="w-4 h-4 animate-spin" /> Loading {childName}'s plan…
+            {online ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" /> Loading {childName}'s plan…
+              </>
+            ) : (
+              <OfflineAiNotice />
+            )}
           </CardContent>
         </Card>
       </div>
@@ -154,21 +166,25 @@ export function ActivityPlan({
               Seven days of tiny play moments picked for {childName} — one idea a day,
               matched to their age, interests, and what you've already tried together.
             </p>
-            <Button
-              className="touch-target bg-milestones hover:bg-milestones/90 text-white"
-              onClick={handleGenerate}
-              disabled={generate.isPending}
-            >
-              {generate.isPending ? (
-                <>
-                  <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> Building…
-                </>
-              ) : (
-                <>
-                  <Sparkles className="w-4 h-4 mr-1.5" /> Build this week's play plan
-                </>
-              )}
-            </Button>
+            {!online ? (
+              <OfflineAiNotice />
+            ) : (
+              <Button
+                className="touch-target bg-milestones hover:bg-milestones/90 text-white"
+                onClick={handleGenerate}
+                disabled={generate.isPending}
+              >
+                {generate.isPending ? (
+                  <>
+                    <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> Building…
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="w-4 h-4 mr-1.5" /> Build this week's play plan
+                  </>
+                )}
+              </Button>
+            )}
           </CardContent>
         </Card>
       </div>
@@ -179,20 +195,22 @@ export function ActivityPlan({
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
         {header}
-        <Button
-          size="sm"
-          variant="ghost"
-          className="touch-target text-muted-foreground"
-          onClick={handleGenerate}
-          disabled={generate.isPending}
-          aria-label="Regenerate plan"
-        >
-          {generate.isPending ? (
-            <Loader2 className="w-4 h-4 animate-spin" />
-          ) : (
-            <RefreshCw className="w-4 h-4" />
-          )}
-        </Button>
+        {online && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="touch-target text-muted-foreground"
+            onClick={handleGenerate}
+            disabled={generate.isPending}
+            aria-label="Regenerate plan"
+          >
+            {generate.isPending ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <RefreshCw className="w-4 h-4" />
+            )}
+          </Button>
+        )}
       </div>
 
       {weekIsStale && (
@@ -201,14 +219,18 @@ export function ActivityPlan({
             <p className="text-xs text-muted-foreground">
               This plan is over a week old. Ready for a fresh one?
             </p>
-            <Button
-              size="sm"
-              className="touch-target bg-milestones hover:bg-milestones/90 text-white shrink-0"
-              onClick={handleGenerate}
-              disabled={generate.isPending}
-            >
-              Start next week
-            </Button>
+            {online ? (
+              <Button
+                size="sm"
+                className="touch-target bg-milestones hover:bg-milestones/90 text-white shrink-0"
+                onClick={handleGenerate}
+                disabled={generate.isPending}
+              >
+                Start next week
+              </Button>
+            ) : (
+              <OfflineAiNotice className="shrink-0" />
+            )}
           </CardContent>
         </Card>
       )}
@@ -226,7 +248,7 @@ export function ActivityPlan({
                 {VERDICT_COPY[plan.ageCheck.verdict] ?? "Age check"}
               </Badge>
               <span className="text-xs text-muted-foreground">
-                {ageMonths}mo{isPremature ? " (adjusted)" : ""} · typical {plan.ageCheck.typicalWindow}
+                {ageMonths}mo{ageCorrected ? " (adjusted)" : ""} · typical {plan.ageCheck.typicalWindow}
               </span>
             </div>
           </div>
@@ -249,7 +271,7 @@ export function ActivityPlan({
                     }`}
                   >
                     {done ? <Check className="w-4 h-4" /> : d.day}
-                    <span className="text-[10px] font-normal mt-0.5">Day</span>
+                    <span className="text-xs font-normal mt-0.5">Day</span>
                   </button>
                   <div className="min-w-0 space-y-1">
                     <p className="text-sm font-semibold leading-snug">{d.title}</p>
@@ -279,11 +301,11 @@ export function ActivityPlan({
               <ul className="space-y-1">
                 {plan.escalation.map((e, i) => (
                   <li key={i} className="text-xs text-muted-foreground leading-snug">
-                    {e.redFlag} — ask the{" "}
+                    {e.redFlag} — worth raising with{" "}
                     <span className="font-semibold text-foreground">
-                      {e.persona === "developmental" ? "development" : e.persona}
-                    </span>{" "}
-                    chat.
+                      {e.persona === "developmental" ? "your pediatrician or an OT" : "your pediatrician"}
+                    </span>
+                    .
                   </li>
                 ))}
               </ul>

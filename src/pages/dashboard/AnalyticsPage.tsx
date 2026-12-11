@@ -3,7 +3,6 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import {
   BarChart3,
-  Moon,
   Utensils,
   Baby,
 } from "lucide-react";
@@ -11,25 +10,27 @@ import {
   addDays,
   endOfMonth,
   format,
-  startOfDay,
   startOfMonth,
   subDays,
 } from "date-fns";
-import {
-  Bar,
-  BarChart,
-  ResponsiveContainer,
-  Tooltip as RechartsTooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
 
 import { supabase } from "@/integrations/supabase/client";
 import { useChildren, getAge } from "@/hooks/useChildren";
+import { useTrackingSchedule } from "@/hooks/useTrackingSchedule";
+import {
+  trackingDayKey,
+  trackingWindowStart,
+  type TrackingSchedule,
+} from "@/lib/trackingDay";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { buttonVariants } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { SevenDayChart } from "@/components/charts/SevenDayChart";
+import {
+  EmptyChartCard,
+  SleepNapNightChart,
+} from "@/components/charts/SleepNapNightChart";
+import { lastSevenDayBuckets } from "@/lib/chartBuckets";
 import { AddChildDialog } from "@/components/AddChildDialog";
 import { cn } from "@/lib/utils";
 
@@ -63,10 +64,16 @@ type AnalyticsData = {
   diapers: DiaperRow[];
 };
 
-const dayKey = (d: Date | string) => format(typeof d === "string" ? new Date(d) : d, "yyyy-MM-dd");
+// Two keying functions, one key space. A calendar cell or a bucket already IS
+// a day, so it keys by its own date; a log keys by the tracking day that
+// contains its timestamp, which under a 07:00 day start files a 3 AM feed
+// under the previous date. Both land on "the date the tracking day started".
+const dayKey = (d: Date) => format(d, "yyyy-MM-dd");
+const logDayKey = (at: string, schedule: TrackingSchedule) => trackingDayKey(at, schedule);
 
 export default function AnalyticsPage() {
   const { activeChild } = useChildren();
+  const schedule = useTrackingSchedule();
   const navigate = useNavigate();
   const [visibleMonth, setVisibleMonth] = useState<Date>(() => startOfMonth(new Date()));
 
@@ -115,16 +122,18 @@ export default function AnalyticsPage() {
 
   const dotsByDay = useMemo(() => {
     const map = new Map<string, Set<Category>>();
-    const add = (key: string, cat: Category) => {
+    const add = (at: string, cat: Category) => {
+      const key = logDayKey(at, schedule);
+      if (!key) return;
       const set = map.get(key) ?? new Set<Category>();
       set.add(cat);
       map.set(key, set);
     };
-    data?.sleep.forEach((l) => add(dayKey(l.started_at), "sleep"));
-    data?.feeding.forEach((l) => add(dayKey(l.logged_at), "feeding"));
-    data?.diapers.forEach((l) => add(dayKey(l.logged_at), "diapers"));
+    data?.sleep.forEach((l) => add(l.started_at, "sleep"));
+    data?.feeding.forEach((l) => add(l.logged_at, "feeding"));
+    data?.diapers.forEach((l) => add(l.logged_at, "diapers"));
     return map;
-  }, [data]);
+  }, [data, schedule]);
 
   if (!activeChild) {
     return (
@@ -204,7 +213,7 @@ export default function AnalyticsPage() {
         </CardContent>
       </Card>
 
-      <div className="flex items-center gap-3 px-1 text-[11px] text-muted-foreground">
+      <div className="flex items-center gap-3 px-1 text-xs text-muted-foreground">
         <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-sleep" /> Sleep</span>
         <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-feeding" /> Feeding</span>
         <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-diapers" /> Diapers</span>
@@ -212,7 +221,7 @@ export default function AnalyticsPage() {
 
       <div className="space-y-1 pt-2">
         <h2 className="font-display font-bold text-sm">7-Day Trends</h2>
-        <p className="text-[11px] text-muted-foreground">Last 7 days, regardless of calendar selection.</p>
+        <p className="text-xs text-muted-foreground">Last 7 days, regardless of calendar selection.</p>
       </div>
 
       <SleepNapNightChart sleep={data?.sleep ?? []} />
@@ -227,7 +236,7 @@ export default function AnalyticsPage() {
         <p className="text-center text-xs text-muted-foreground py-2">Loading…</p>
       )}
 
-      <p className="text-center text-[11px] text-muted-foreground pt-2">
+      <p className="text-center text-xs text-muted-foreground pt-2">
         Want a written summary?{" "}
         <Link to="/dashboard/weekly" className="underline underline-offset-2">
           Weekly Insights
@@ -237,136 +246,19 @@ export default function AnalyticsPage() {
   );
 }
 
-function lastSevenDayBuckets() {
-  return Array.from({ length: 7 }, (_, i) => {
-    const d = subDays(startOfDay(new Date()), 6 - i);
-    return { date: d, key: dayKey(d), day: format(d, "EEE") };
-  });
-}
-
-function EmptyChartCard({
-  title,
-  message,
-  Icon,
-  colorClass,
-}: {
-  title: string;
-  message: string;
-  Icon: typeof Moon;
-  colorClass: string;
-}) {
-  return (
-    <Card className="border-0 bg-card/60">
-      <CardHeader className="pb-1 pt-3 px-4">
-        <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
-          {title}
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="px-4 pb-4 flex flex-col items-center justify-center py-8 gap-2">
-        <Icon className={cn("w-10 h-10", colorClass)} />
-        <p className="text-sm text-muted-foreground text-center">{message}</p>
-      </CardContent>
-    </Card>
-  );
-}
-
-function SleepNapNightChart({ sleep }: { sleep: SleepRow[] }) {
-  const chartData = useMemo(() => {
-    const buckets = lastSevenDayBuckets().map((b) => ({ ...b, nap: 0, night: 0 }));
-    const sevenAgo = subDays(startOfDay(new Date()), 6);
-    sleep
-      .filter((l) => new Date(l.started_at) >= sevenAgo)
-      .forEach((l) => {
-        const entry = buckets.find((b) => b.key === dayKey(l.started_at));
-        if (!entry) return;
-        const hours = (l.duration_minutes ?? 0) / 60;
-        if (l.sleep_type === "nap") entry.nap += hours;
-        else entry.night += hours;
-      });
-    return buckets.map((b) => ({
-      day: b.day,
-      nap: Math.round(b.nap * 10) / 10,
-      night: Math.round(b.night * 10) / 10,
-    }));
-  }, [sleep]);
-
-  const hasData = chartData.some((d) => d.nap > 0 || d.night > 0);
-  if (!hasData) {
-    return (
-      <EmptyChartCard
-        title="7-Day Sleep (Nap vs Night)"
-        message="No sleep logged this week"
-        Icon={Moon}
-        colorClass="text-sleep/40"
-      />
-    );
-  }
-
-  return (
-    <Card className="border-0 bg-card/60">
-      <CardHeader className="pb-1 pt-3 px-4">
-        <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
-          7-Day Sleep (Nap vs Night)
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="px-2 pb-3">
-        <div className="flex justify-end gap-3 px-2 pb-1 text-[10px] text-muted-foreground">
-          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-sleep/50" /> Nap</span>
-          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-sleep" /> Night</span>
-        </div>
-        <ResponsiveContainer width="100%" height={160}>
-          <BarChart data={chartData} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
-            <XAxis
-              dataKey="day"
-              tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
-              axisLine={false}
-              tickLine={false}
-            />
-            <YAxis
-              tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
-              axisLine={false}
-              tickLine={false}
-              allowDecimals={false}
-              label={{
-                value: "Hours",
-                angle: -90,
-                position: "insideLeft",
-                offset: 20,
-                style: { fontSize: 10, fill: "hsl(var(--muted-foreground))" },
-              }}
-            />
-            <RechartsTooltip
-              cursor={{ fill: "hsl(var(--muted) / 0.4)" }}
-              contentStyle={{
-                borderRadius: "0.75rem",
-                border: "none",
-                background: "hsl(var(--card))",
-                boxShadow: "0 4px 12px hsl(var(--foreground) / 0.08)",
-                fontSize: 12,
-              }}
-              formatter={(value: number, name: string) => [`${value} h`, name === "nap" ? "Nap" : "Night"]}
-            />
-            <Bar dataKey="nap" stackId="s" fill="hsl(var(--sleep) / 0.5)" radius={[0, 0, 0, 0]} maxBarSize={32} />
-            <Bar dataKey="night" stackId="s" fill="hsl(var(--sleep))" radius={[6, 6, 0, 0]} maxBarSize={32} />
-          </BarChart>
-        </ResponsiveContainer>
-      </CardContent>
-    </Card>
-  );
-}
-
 function FeedingFrequencyChart({ feeding }: { feeding: FeedingRow[] }) {
+  const schedule = useTrackingSchedule();
   const data = useMemo(() => {
-    const buckets = lastSevenDayBuckets().map((b) => ({ ...b, value: 0 }));
-    const sevenAgo = subDays(startOfDay(new Date()), 6);
+    const buckets = lastSevenDayBuckets(schedule).map((b) => ({ ...b, value: 0 }));
+    const sevenAgo = trackingWindowStart(7, schedule);
     feeding
       .filter((l) => new Date(l.logged_at) >= sevenAgo)
       .forEach((l) => {
-        const entry = buckets.find((b) => b.key === dayKey(l.logged_at));
+        const entry = buckets.find((b) => b.key === logDayKey(l.logged_at, schedule));
         if (entry) entry.value += 1;
       });
     return buckets.map((b) => ({ day: b.day, value: b.value }));
-  }, [feeding]);
+  }, [feeding, schedule]);
 
   if (!data.some((d) => d.value > 0)) {
     return (
@@ -390,17 +282,18 @@ function FeedingFrequencyChart({ feeding }: { feeding: FeedingRow[] }) {
 }
 
 function FeedingVolumeChart({ feeding }: { feeding: FeedingRow[] }) {
+  const schedule = useTrackingSchedule();
   const data = useMemo(() => {
-    const buckets = lastSevenDayBuckets().map((b) => ({ ...b, value: 0 }));
-    const sevenAgo = subDays(startOfDay(new Date()), 6);
+    const buckets = lastSevenDayBuckets(schedule).map((b) => ({ ...b, value: 0 }));
+    const sevenAgo = trackingWindowStart(7, schedule);
     feeding
       .filter((l) => new Date(l.logged_at) >= sevenAgo)
       .forEach((l) => {
-        const entry = buckets.find((b) => b.key === dayKey(l.logged_at));
+        const entry = buckets.find((b) => b.key === logDayKey(l.logged_at, schedule));
         if (entry) entry.value += l.amount_oz ?? 0;
       });
     return buckets.map((b) => ({ day: b.day, value: Math.round(b.value * 10) / 10 }));
-  }, [feeding]);
+  }, [feeding, schedule]);
 
   if (!data.some((d) => d.value > 0)) {
     return (
@@ -425,17 +318,18 @@ function FeedingVolumeChart({ feeding }: { feeding: FeedingRow[] }) {
 }
 
 function DiaperCountChart({ diapers }: { diapers: DiaperRow[] }) {
-  const sevenAgo = subDays(startOfDay(new Date()), 6);
+  const schedule = useTrackingSchedule();
+  const sevenAgo = trackingWindowStart(7, schedule);
   const recent = diapers.filter((l) => new Date(l.logged_at) >= sevenAgo);
 
   const data = useMemo(() => {
-    const buckets = lastSevenDayBuckets().map((b) => ({ ...b, value: 0 }));
+    const buckets = lastSevenDayBuckets(schedule).map((b) => ({ ...b, value: 0 }));
     recent.forEach((l) => {
-      const entry = buckets.find((b) => b.key === dayKey(l.logged_at));
+      const entry = buckets.find((b) => b.key === logDayKey(l.logged_at, schedule));
       if (entry) entry.value += 1;
     });
     return buckets.map((b) => ({ day: b.day, value: b.value }));
-  }, [recent]);
+  }, [recent, schedule]);
 
   const flagged = recent.filter((l) => l.flag_for_attention).length;
 

@@ -3,6 +3,7 @@ import { ChevronDown } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/hooks/useAuth";
+import { isAgeCorrected } from "@/hooks/useChildren";
 import { usePremium } from "@/hooks/usePremium";
 import { PremiumGate } from "@/components/PremiumGate";
 import { useActivityCompletions, useToggleActivityTried } from "@/hooks/useActivityCompletions";
@@ -80,6 +81,7 @@ export function ActivitiesSection({
     childName: child.name,
     ageMonths,
     isPremature: child.is_premature ?? false,
+    ageCorrected: isAgeCorrected(child.date_of_birth, child.is_premature, child.due_date),
     interests: child.interests ?? [],
     temperament: child.temperament ?? null,
   };
@@ -136,7 +138,6 @@ export function ActivitiesSection({
       <div className="space-y-5">
         <PremiumGate
           feature="activity-library"
-          variant="replace"
           label="Weekly Play Plan"
           description="Unlock with Flare+ — a 7-day play plan built around your baby's age, interests, and temperament."
         >
@@ -150,7 +151,6 @@ export function ActivitiesSection({
             {remaining > 0 && (
               <PremiumGate
                 feature="activity-library"
-                variant="replace"
                 label={`${remaining} more activities for this age`}
                 description="Unlock with Flare+ — the full library of age-matched play ideas across all five domains."
               >
@@ -194,7 +194,6 @@ export function ActivitiesSection({
     <div className="space-y-5">
       <PremiumGate
         feature="activity-library"
-        variant="replace"
         label="Weekly Play Plan"
         description="Unlock with Flare+ — a 7-day play plan built around your baby's age, interests, and temperament."
       >

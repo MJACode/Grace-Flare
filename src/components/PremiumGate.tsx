@@ -1,123 +1,86 @@
-import { ReactNode, useState } from "react";
-import { Lock, Sparkles } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
-import { usePremium, type PremiumFeature, PREMIUM_FEATURES } from "@/hooks/usePremium";
-import { UpgradeSheet } from "@/components/UpgradeSheet";
+import { ReactNode } from "react";
+import { Link } from "react-router-dom";
+import { Sparkles } from "lucide-react";
+import {
+  usePremium,
+  useChildOwnerPremium,
+  type PremiumFeature,
+  PREMIUM_FEATURES,
+  FEATURE_HOOK,
+  FLARE_PLUS_CTA,
+} from "@/hooks/usePremium";
+import { useChildren } from "@/hooks/useChildren";
+import { useCurrentRoleQuery } from "@/hooks/useCurrentRole";
 
 interface PremiumGateProps {
   feature: PremiumFeature;
   children: ReactNode;
-  /** Render style for non-premium users. */
-  variant?: "blur" | "replace" | "inline";
   /** Optional label override (defaults to PREMIUM_FEATURES[feature]). */
   label?: string;
-  /** Optional body copy override for the replace-variant teaser card. */
+  /** Optional teaser body override (defaults to FEATURE_HOOK[feature].sub). */
   description?: string;
   /** Hide entirely on free tier (used for inline rows we don't want to tease). */
   hideOnFree?: boolean;
 }
 
 /**
- * Wraps premium content. On free tier, blurs the children and overlays an
- * "Unlock with Flare+" CTA. On premium, renders children unchanged.
- *
- * Variants:
- *   blur     — show preview blurred + overlay CTA (best for cards)
- *   replace  — replace with a compact teaser card
- *   inline   — small "PRO" badge + click opens UpgradeSheet
+ * Wraps premium content. On premium, renders children unchanged. On free tier,
+ * replaces them with a compact teaser card that links to /upgrade — the
+ * children are never rendered, blurred or otherwise.
  */
 export function PremiumGate({
   feature,
   children,
-  variant = "blur",
   label,
   description,
   hideOnFree = false,
 }: PremiumGateProps) {
   const { isPremium, isLoading } = usePremium();
-  const [open, setOpen] = useState(false);
+  const { activeChild } = useChildren();
+  const { role, isResolved, caregiverCoach } = useCurrentRoleQuery(activeChild?.id);
+  // Only predictions inherit the family's plan: they're local math. Every other
+  // feature calls an AI edge function billed against the caller's own sub.
+  const inheritsFamilyPlan = feature === "predictions";
+  // For a caregiver, predictions are the "sleep & feed coach": the owner turns
+  // it on per seat and it runs on the owner's Flare+. The caregiver's own sub
+  // doesn't count, so a parent who chose "Log only" gets log only.
+  const caregiverCoachGate = inheritsFamilyPlan && isResolved && role === "caregiver";
+  const { isChildOwnerPremium, isLoading: familyLoading } = useChildOwnerPremium(activeChild?.id, {
+    enabled: inheritsFamilyPlan && (caregiverCoachGate ? caregiverCoach : !isLoading && !isPremium),
+  });
 
-  if (isLoading) return <>{children}</>;
-  if (isPremium) return <>{children}</>;
-  if (hideOnFree) return null;
-
-  const featureLabel = label ?? PREMIUM_FEATURES[feature];
-
-  if (variant === "inline") {
-    return (
-      <>
-        <button
-          onClick={() => setOpen(true)}
-          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-foreground/90 text-[10px] font-bold tracking-wider text-warning uppercase font-mono"
-        >
-          <Lock className="w-2.5 h-2.5" strokeWidth={2.5} />
-          Pro
-        </button>
-        <UpgradeSheet open={open} onOpenChange={setOpen} feature={feature} />
-      </>
-    );
+  if (caregiverCoachGate) {
+    // Never pitched to a caregiver: no upsell, and nothing while the owner's plan loads.
+    return caregiverCoach && isChildOwnerPremium ? <>{children}</> : null;
   }
 
-  if (variant === "replace") {
-    return (
-      <>
-        <button
-          onClick={() => setOpen(true)}
-          className="w-full text-left rounded-2xl border border-primary/20 bg-primary/5 p-4 active:scale-[0.99] transition-transform"
-        >
-          <div className="flex items-center gap-2 mb-1">
-            <Sparkles className="w-4 h-4 text-primary" />
-            <span className="text-xs font-bold uppercase tracking-wide text-primary">
-              {featureLabel}
-            </span>
-          </div>
-          <p className="text-sm text-foreground/80 leading-snug">
-            {description ?? "Unlock with Flare+ — predictive insights tailored to your baby."}
-          </p>
-          <div className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-primary">
-            Try free for 7 days <span aria-hidden>→</span>
-          </div>
-        </button>
-        <UpgradeSheet open={open} onOpenChange={setOpen} feature={feature} />
-      </>
-    );
-  }
+  // Nothing while the plan loads. Rendering children here would show a free
+  // account the Flare+ content for a beat before the teaser replaces it. On
+  // native the plan is in the persisted offline cache, so this only blanks on
+  // first launch; on web it blanks briefly on every page load.
+  if (isLoading || familyLoading) return null;
+  if (isPremium || (inheritsFamilyPlan && isChildOwnerPremium)) return <>{children}</>;
+  // A caregiver isn't the one who'd pay for Flare+, so never pitch it to them.
+  if (hideOnFree || (isResolved && role === "caregiver")) return null;
 
-  // blur variant
   return (
-    <>
-      <div className="relative rounded-2xl overflow-hidden">
-        <div
-          aria-hidden
-          className={cn(
-            "pointer-events-none select-none",
-            "[&_*]:!cursor-default"
-          )}
-          style={{ filter: "blur(6px) saturate(0.85)", opacity: 0.7 }}
-        >
-          {children}
-        </div>
-        <div className="absolute inset-0 flex items-center justify-center p-4 bg-background/40 backdrop-blur-[2px]">
-          <div className="text-center">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-foreground text-warning text-[10px] font-bold uppercase tracking-wider font-mono mb-2">
-              <Lock className="w-3 h-3" strokeWidth={2.5} />
-              Flare+
-            </div>
-            <p className="font-display text-base font-semibold mb-2">
-              {featureLabel}
-            </p>
-            <Button
-              size="sm"
-              onClick={() => setOpen(true)}
-              className="rounded-full"
-            >
-              Try free for 7 days
-            </Button>
-          </div>
-        </div>
-      </div>
-      <UpgradeSheet open={open} onOpenChange={setOpen} feature={feature} />
-    </>
+    <Link
+      to="/upgrade"
+      state={{ feature }}
+      className="touch-target block w-full rounded-2xl border border-primary/20 bg-primary/5 p-4 text-left active:scale-[0.99] transition-transform"
+    >
+      <span className="flex items-center gap-2 mb-1">
+        <Sparkles className="w-4 h-4 text-primary shrink-0" aria-hidden />
+        <span className="text-xs font-bold uppercase tracking-wide text-primary">
+          {label ?? PREMIUM_FEATURES[feature]}
+        </span>
+      </span>
+      <span className="block text-sm text-foreground/80 leading-snug">
+        {description ?? FEATURE_HOOK[feature].sub}
+      </span>
+      <span className="mt-3 inline-flex items-center gap-1.5 text-sm font-semibold text-primary">
+        {FLARE_PLUS_CTA} <span aria-hidden>→</span>
+      </span>
+    </Link>
   );
 }

@@ -28,6 +28,7 @@ import {
   headPercentile,
   formatPercentile,
 } from "@/lib/growthPercentiles";
+import { isInBirthWeightRecoveryWindow } from "@/lib/childAge";
 
 // ── weight unit helpers ───────────────────────────────────────────────────────
 
@@ -312,6 +313,10 @@ export default function GrowthPage() {
   const dischargeOzVal = child?.discharge_weight_oz ?? null;
 
   const vsbirthPct = currentOz != null && birthOzVal ? pctChange(currentOz, birthOzVal) : null;
+  const inRecoveryWindow = isInBirthWeightRecoveryWindow(
+    activeChild?.date_of_birth,
+    activeChild?.is_expected,
+  );
   const goalReached = vsbirthPct != null && vsbirthPct >= 0;
 
   // Last pediatrician visit weight (most recent is_pediatrician_visit = true that has a weight)
@@ -442,7 +447,7 @@ export default function GrowthPage() {
   return (
     <div className="space-y-5 pb-24">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-display text-2xl font-bold flex items-center gap-2">
             <Scale className="w-6 h-6 text-primary" /> Growth
@@ -450,11 +455,11 @@ export default function GrowthPage() {
           <p className="text-sm text-muted-foreground mt-0.5">{activeChild.name}</p>
         </div>
         <div className="flex gap-2">
-          <Button variant="outline" size="sm" onClick={openSetup}>
+          <Button variant="outline" size="sm" className="touch-target" onClick={openSetup}>
             <Pencil className="w-3.5 h-3.5 mr-1.5" />
             Baseline
           </Button>
-          <Button size="sm" onClick={() => setLogOpen(true)}>
+          <Button size="sm" className="touch-target" onClick={() => setLogOpen(true)}>
             <Plus className="w-4 h-4 mr-1.5" />
             Log measurement
           </Button>
@@ -469,7 +474,9 @@ export default function GrowthPage() {
             <div className="flex-1 min-w-0">
               <p className="text-sm font-medium">Set birth &amp; discharge weights</p>
               <p className="text-xs text-muted-foreground">
-                Add baseline weights to track progress back to birth weight
+                {inRecoveryWindow
+                  ? "Add baseline weights to track progress back to birth weight"
+                  : "Add baseline weights to see growth since birth"}
               </p>
             </div>
             <Button size="sm" variant="outline" onClick={openSetup}>
@@ -541,11 +548,13 @@ export default function GrowthPage() {
                   : "—"
               }
               sub={
-                vsbirthPct != null
-                  ? goalReached
-                    ? "Back to birth weight"
-                    : `${displayWeight(birthOzVal)} goal`
-                  : displayWeight(birthOzVal)
+                vsbirthPct == null
+                  ? displayWeight(birthOzVal)
+                  : !inRecoveryWindow
+                    ? "Since birth"
+                    : goalReached
+                      ? "Back to birth weight"
+                      : `${displayWeight(birthOzVal)} goal`
               }
               delta={vsbirthPct}
               icon={<TrendingUp className="w-3.5 h-3.5" />}
@@ -567,8 +576,8 @@ export default function GrowthPage() {
         </div>
       )}
 
-      {/* Goal banner */}
-      {birthOzVal && currentOz && !goalReached && (
+      {/* Birth-weight recovery — first 4 weeks only */}
+      {inRecoveryWindow && birthOzVal && currentOz && !goalReached && (
         <Card className="border-0 bg-blue-50 dark:bg-blue-950/30">
           <CardContent className="p-4 space-y-2">
             <div className="flex justify-between items-center">
@@ -600,7 +609,7 @@ export default function GrowthPage() {
         </Card>
       )}
 
-      {goalReached && birthOzVal && (
+      {inRecoveryWindow && goalReached && birthOzVal && (
         <Card className="border-0 bg-green-50 dark:bg-green-950/30">
           <CardContent className="p-4 flex items-center gap-3">
             <TrendingUp className="w-5 h-5 text-green-600 shrink-0" />
@@ -621,15 +630,15 @@ export default function GrowthPage() {
           </CardHeader>
           <CardContent className="px-2 pb-3">
             <ResponsiveContainer width="100%" height={160}>
-              <LineChart data={chartData} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
+              <LineChart data={chartData} margin={{ top: 8, right: 34, left: -16, bottom: 0 }}>
                 <XAxis
                   dataKey="date"
-                  tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
+                  tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }}
                   axisLine={false}
                   tickLine={false}
                 />
                 <YAxis
-                  tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
+                  tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }}
                   axisLine={false}
                   tickLine={false}
                   tickFormatter={(v) => `${v.toFixed(1)}`}
@@ -656,7 +665,7 @@ export default function GrowthPage() {
                     label={{
                       value: "Birth",
                       position: "right",
-                      fontSize: 10,
+                      fontSize: 12,
                       fill: "hsl(var(--primary))",
                     }}
                   />
@@ -719,17 +728,17 @@ export default function GrowthPage() {
               </p>
             ) : (
               <ResponsiveContainer width="100%" height={160}>
-                <LineChart data={percentileSeries} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
+                <LineChart data={percentileSeries} margin={{ top: 8, right: 34, left: -16, bottom: 0 }}>
                   <XAxis
                     dataKey="date"
-                    tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
+                    tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }}
                     axisLine={false}
                     tickLine={false}
                   />
                   <YAxis
                     domain={[0, 100]}
                     ticks={[0, 25, 50, 75, 100]}
-                    tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
+                    tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }}
                     axisLine={false}
                     tickLine={false}
                   />
@@ -750,7 +759,7 @@ export default function GrowthPage() {
                     label={{
                       value: "50th",
                       position: "right",
-                      fontSize: 10,
+                      fontSize: 12,
                       fill: "hsl(var(--muted-foreground))",
                     }}
                   />
@@ -848,7 +857,7 @@ export default function GrowthPage() {
                         </span>
                       ))}
                       {log.is_pediatrician_visit && (
-                        <Badge variant="secondary" className="text-[10px] py-0 h-4">
+                        <Badge variant="secondary" className="py-0 h-5">
                           <Stethoscope className="w-2.5 h-2.5 mr-1" />
                           Peds
                         </Badge>

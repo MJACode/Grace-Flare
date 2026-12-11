@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useSubmitOfflineLog } from "@/hooks/useOfflineSync";
+import { newLogId, optimisticRow } from "@/lib/offlineLogs";
+import { ongoingSleepElapsedSeconds } from "@/lib/sleepPatterns";
 import {
   scheduleSessionNotification,
   cancelSessionNotification,
@@ -25,28 +28,25 @@ type ActiveSleepRow = {
 
 const STALE_AFTER_MS = 12 * 60 * 60 * 1000;
 
-// Server-truth elapsed seconds for an in-progress session.
-// Returns: total wall-clock since start, minus accumulated paused seconds,
-// minus the current pause segment if currently paused. Never trusts the
-// client wall clock for the start moment — only for "now".
+// Server-truth elapsed seconds for an in-progress session: total wall-clock
+// since start, minus accumulated paused seconds, minus the current pause
+// segment if currently paused. Never trusts the client wall clock for the
+// start moment — only for "now".
+//
+// One engine, shared with the rhythm band: `segmentSleepForDay` sizes an
+// in-progress block with the same call, so the timer face and the band can't
+// print different lengths for the same session.
 export function computeElapsedSeconds(row: ActiveSleepRow): number {
-  const startedMs = new Date(row.started_at).getTime();
-  const now = Date.now();
-  let elapsed = Math.max(0, Math.floor((now - startedMs) / 1000));
-  elapsed -= row.paused_accumulated_seconds;
-  if (row.paused_at) {
-    const pausedMs = new Date(row.paused_at).getTime();
-    elapsed -= Math.max(0, Math.floor((now - pausedMs) / 1000));
-  }
-  return Math.max(0, elapsed);
+  return ongoingSleepElapsedSeconds(row, new Date());
 }
 
 export function useActiveSleep(childId: string | undefined) {
   const { user } = useAuth();
-  const queryClient = useQueryClient();
+
+  const activeKey = ["sleep-logs", "active", childId];
 
   const { data: active, isLoading } = useQuery({
-    queryKey: ["sleep-logs", "active", childId],
+    queryKey: activeKey,
     enabled: !!childId && !!user,
     staleTime: 0,
     refetchOnWindowFocus: true,
@@ -70,86 +70,79 @@ export function useActiveSleep(childId: string | undefined) {
     },
   });
 
-  const invalidate = () => {
-    queryClient.invalidateQueries({ queryKey: ["sleep-logs", "active", childId] });
-    queryClient.invalidateQueries({ queryKey: ["sleep-logs"] });
-    queryClient.invalidateQueries({ queryKey: ["sleep-today-logs"] });
-    queryClient.invalidateQueries({ queryKey: ["activity-feed"] });
-  };
+  const submit = useSubmitOfflineLog();
 
+  // Every write goes through the offline queue: it resolves once saved, or as
+  // soon as it's queued with no signal. Timestamps are taken here, at the tap,
+  // and lock-screen / notification side effects run here too — never in the
+  // replayed write, so they work offline and can't fire twice on replay.
+  // networkMode "always": this wrapper only computes and submits; pausing it
+  // offline would stop the tap from registering at all.
   const start = useMutation({
-    mutationFn: async (input: { sleep_type: SleepType; startedMinutesAgo?: number }) => {
+    networkMode: "always",
+    mutationFn: async (input: {
+      sleep_type: SleepType;
+      startedMinutesAgo?: number;
+      // Exact start for "they've been asleep since 3:40 and I forgot to hit
+      // Start" — the offset chips can't reach an arbitrary time.
+      startedAt?: Date;
+    }) => {
       const offsetMs = (input.startedMinutesAgo ?? 0) * 60_000;
-      const startedAt = new Date(Date.now() - offsetMs).toISOString();
-      const { data, error } = await supabase
-        .from("sleep_logs")
-        .insert({
-          child_id: childId!,
-          parent_id: user!.id,
-          started_at: startedAt,
-          sleep_type: input.sleep_type,
-          source: "timer",
-        })
-        .select()
-        .single();
-      if (error) throw error;
-      const row = data as ActiveSleepRow;
+      const startedAt = (input.startedAt ?? new Date(Date.now() - offsetMs)).toISOString();
+      const row = {
+        id: newLogId(),
+        child_id: childId!,
+        parent_id: user!.id,
+        started_at: startedAt,
+        sleep_type: input.sleep_type,
+        source: "timer",
+      };
+      await submit({ action: "insert", table: "sleep_logs", rowId: row.id, childId: row.child_id, row });
       void scheduleSessionNotification({
         kind: "sleep",
         startedAt: row.started_at,
         sessionId: row.id,
         label: input.sleep_type === "nap" ? "Nap" : "Night sleep",
       });
-      return row;
+      return optimisticRow("sleep_logs", row) as unknown as ActiveSleepRow;
     },
-    onSuccess: invalidate,
   });
 
+  const update = (row: ActiveSleepRow, patch: Record<string, unknown>) =>
+    submit({ action: "update", table: "sleep_logs", rowId: row.id, childId: row.child_id, patch });
+
   const pause = useMutation({
+    networkMode: "always",
     mutationFn: async () => {
       if (!active || active.paused_at) return;
-      const { error } = await supabase
-        .from("sleep_logs")
-        .update({ paused_at: new Date().toISOString() })
-        .eq("id", active.id);
-      if (error) throw error;
+      const elapsedSeconds = computeElapsedSeconds(active);
+      await update(active, { paused_at: new Date().toISOString() });
       // Freeze the lock-screen timer at the pause-adjusted elapsed.
-      void updateTimerLiveActivity({
-        sessionId: active.id,
-        running: false,
-        elapsedSeconds: computeElapsedSeconds(active),
-      });
+      void updateTimerLiveActivity({ sessionId: active.id, running: false, elapsedSeconds });
     },
-    onSuccess: invalidate,
   });
 
   const resume = useMutation({
+    networkMode: "always",
     mutationFn: async () => {
       if (!active || !active.paused_at) return;
       const pausedSeconds = Math.max(
         0,
         Math.floor((Date.now() - new Date(active.paused_at).getTime()) / 1000),
       );
-      const { error } = await supabase
-        .from("sleep_logs")
-        .update({
-          paused_at: null,
-          paused_accumulated_seconds: active.paused_accumulated_seconds + pausedSeconds,
-        })
-        .eq("id", active.id);
-      if (error) throw error;
       // While paused, computeElapsedSeconds already excludes the current pause
       // segment — it equals the frozen elapsed the timer resumes from.
-      void updateTimerLiveActivity({
-        sessionId: active.id,
-        running: true,
-        elapsedSeconds: computeElapsedSeconds(active),
+      const elapsedSeconds = computeElapsedSeconds(active);
+      await update(active, {
+        paused_at: null,
+        paused_accumulated_seconds: active.paused_accumulated_seconds + pausedSeconds,
       });
+      void updateTimerLiveActivity({ sessionId: active.id, running: true, elapsedSeconds });
     },
-    onSuccess: invalidate,
   });
 
   const stop = useMutation({
+    networkMode: "always",
     mutationFn: async () => {
       if (!active) return;
       const elapsed = computeElapsedSeconds(active);
@@ -161,45 +154,32 @@ export function useActiveSleep(childId: string | undefined) {
       const endedAt = new Date(
         new Date(active.started_at).getTime() + elapsed * 1000,
       ).toISOString();
-      const { error } = await supabase
-        .from("sleep_logs")
-        .update({
-          ended_at: endedAt,
-          paused_at: null,
-        })
-        .eq("id", active.id);
-      if (error) throw error;
+      await update(active, { ended_at: endedAt, paused_at: null });
       void cancelSessionNotification(active.id);
       return durationMinutes;
     },
-    onSuccess: invalidate,
   });
 
   const cancel = useMutation({
+    networkMode: "always",
     mutationFn: async () => {
       if (!active) return;
-      const { error } = await supabase.from("sleep_logs").delete().eq("id", active.id);
-      if (error) throw error;
+      await submit({ action: "delete", table: "sleep_logs", rowId: active.id, childId: active.child_id });
       void cancelSessionNotification(active.id);
     },
-    onSuccess: invalidate,
   });
 
   const editStart = useMutation({
+    networkMode: "always",
     mutationFn: async (when: Date) => {
       if (!active) return;
-      const { error } = await supabase
-        .from("sleep_logs")
-        .update({ started_at: when.toISOString() })
-        .eq("id", active.id);
-      if (error) throw error;
+      await update(active, { started_at: when.toISOString() });
       void updateTimerLiveActivity({
         sessionId: active.id,
         running: !active.paused_at,
         elapsedSeconds: computeElapsedSeconds({ ...active, started_at: when.toISOString() }),
       });
     },
-    onSuccess: invalidate,
   });
 
   const isStale = !!active && Date.now() - new Date(active.started_at).getTime() > STALE_AFTER_MS;
