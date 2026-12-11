@@ -39,6 +39,19 @@ workflows:
         XCODE_SCHEME: App
         # --- Codemagic UI → Environment variables (Secure unless noted) ---
         # VITE_APP_URL              https://graceflare.com  (Plain text)
+        # VITE_SOCIAL_AUTH_ENABLED  "true" shows Continue with Apple/Google
+        #                           (Plain text). Unset = hidden (ships dark).
+        # VITE_GOOGLE_IOS_CLIENT_ID iOS OAuth client ID (Plain text). Unset =
+        #                           "Continue with Google" hidden on iOS.
+        # VITE_GOOGLE_WEB_CLIENT_ID Web OAuth client ID, the one in Supabase's
+        #                           Google provider (Plain text)
+        # GOOGLE_IOS_URL_SCHEME     Reversed iOS client ID, e.g.
+        #                           com.googleusercontent.apps.1234-abcd
+        #                           (Plain text). Google Sign-In returns via it.
+        # APPLE_SIGN_IN_ENABLED     "true" once Sign in with Apple is enabled on
+        #                           com.graceflare.app in the Apple Developer
+        #                           portal (Plain text). Adds the entitlement;
+        #                           signing fails if it's set before that.
         # CERTIFICATE_PRIVATE_KEY   RSA priv key Codemagic uses to encrypt
         #                           fetched signing certs. Generate with:
         #                             ssh-keygen -t rsa -b 2048 -m PEM \
@@ -159,6 +172,8 @@ workflows:
       - name: Register deep link URL scheme (graceflare://)
         # Supabase auth redirects (password reset, email confirmation) open via this scheme.
         # Add graceflare://localhost to your Supabase Auth → Redirect URLs list.
+        # Entry 1 is Google Sign-In's callback (the reversed iOS client ID); the
+        # template's AppDelegate/SceneDelegate already forward URL opens to it.
         script: |
           PLIST="ios/App/App/Info.plist"
 
@@ -170,6 +185,13 @@ workflows:
           /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLName string $BUNDLE_ID" "$PLIST"
           /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" "$PLIST"
           /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string graceflare" "$PLIST"
+
+          if [ -n "${GOOGLE_IOS_URL_SCHEME:-}" ]; then
+            /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:1 dict" "$PLIST"
+            /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:1:CFBundleURLName string google-sign-in" "$PLIST"
+            /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:1:CFBundleURLSchemes array" "$PLIST"
+            /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:1:CFBundleURLSchemes:0 string $GOOGLE_IOS_URL_SCHEME" "$PLIST"
+          fi
 
       - name: Declare WKAppBoundDomains
         # capacitor.config.ts sets limitsNavigationsToAppBoundDomains: true.
@@ -339,7 +361,7 @@ workflows:
           ruby watch/project/inject_watch_target.rb
           ruby widgets/project/inject_widgets_target.rb
 
-      - name: Add Push Notifications capability
+      - name: Add Push Notifications + Sign in with Apple capabilities
         # Alert pushes via APNs (@capacitor/push-notifications). Adds
         # ios-push-glue/AppDelegate+Push.swift (forwards the device token to
         # the plugin) and, when the App Store profile allows it, the
@@ -354,8 +376,19 @@ workflows:
         # Until then the build still ships, just without push (a warning is
         # logged). No UIBackgroundModes / remote-notification: alert pushes
         # don't need it, and declaring it invites App Review questions.
+        #
+        # Sign in with Apple (com.apple.developer.applesignin) goes into the
+        # same App.entitlements, gated on APPLE_SIGN_IN_ENABLED="true" for the
+        # same reason: archive fails until the capability is enabled on the App
+        # ID and the profile regenerated.
         script: |
           set -e
+          SIWA_FLAG=""
+          if [ "${APPLE_SIGN_IN_ENABLED:-}" = "true" ]; then
+            SIWA_FLAG="--apple-sign-in"
+          else
+            echo "NOTE: APPLE_SIGN_IN_ENABLED is not \"true\"; building without the Sign in with Apple entitlement."
+          fi
           APS_ENV=$(python3 - "${IOS_PROFILE_UUID:-}" <<'PY'
           import glob, os, plistlib, subprocess, sys
           uuid = sys.argv[1]
@@ -376,12 +409,12 @@ workflows:
           )
           echo "App Store profile ${IOS_PROFILE_UUID:-<unresolved>} aps-environment: '${APS_ENV}'"
           if [ "$APS_ENV" = "production" ]; then
-            ruby ios-push-glue/inject_push_capability.rb --entitlement
+            ruby ios-push-glue/inject_push_capability.rb --entitlement $SIWA_FLAG
           else
             echo "WARNING: provisioning profile has no production aps-environment."
             echo "         Enable Push Notifications on ${BUNDLE_ID} in the Apple Developer"
             echo "         portal and regenerate the App Store profile. Building without push."
-            ruby ios-push-glue/inject_push_capability.rb
+            ruby ios-push-glue/inject_push_capability.rb $SIWA_FLAG
           fi
 
       - name: Bump CFBundleVersion (all targets)

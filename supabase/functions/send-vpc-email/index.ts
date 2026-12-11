@@ -6,6 +6,8 @@
 //   2. We verify the user, look up their profile, and require:
 //        - vpc_first_confirmation_at IS NOT NULL
 //        - vpc_completed_at IS NULL
+//        - for a Google / Apple account: data_consent_given_at IS NOT NULL
+//          (see the consent_required check below)
 //      No minimum dwell is enforced — the regulation does not specify one.
 //   3. We mint a token, store only its sha256 hash on profiles.vpc_second_token,
 //      and email the raw token to {APP_URL}/vpc-confirm?token=...
@@ -18,7 +20,7 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { vpcConsentEmailHtml } from "../_shared/emailTemplates.ts";
+import { VPC_WITHDRAW_CONSENT, vpcConsentEmailHtml } from "../_shared/emailTemplates.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -27,6 +29,10 @@ const corsHeaders = {
 };
 
 const TOKEN_TTL_HOURS = 72;
+
+// Accounts that must have recorded signup consent before email #2 goes out.
+const SOCIAL_PROVIDERS = new Set(["google", "apple"]);
+const SOCIAL_VPC_SOURCES = new Set(["google_oidc", "apple_oidc"]);
 
 function generateToken(): string {
   const bytes = new Uint8Array(32);
@@ -65,6 +71,8 @@ function emailText(confirmUrl: string): string {
     "",
     `Confirm here: ${confirmUrl}`,
     "",
+    VPC_WITHDRAW_CONSENT,
+    "",
     `This link expires in ${TOKEN_TTL_HOURS} hours. If you didn't sign up for Grace Flare or didn't request this, ignore this email and we'll delete the pending account after 30 days.`,
     "",
     "Grace Flare LLC — children's-privacy questions: coppa@graceflare.com",
@@ -102,7 +110,7 @@ serve(async (req) => {
 
     const { data: profile, error: profileErr } = await admin
       .from("profiles")
-      .select("vpc_first_confirmation_at, vpc_completed_at")
+      .select("vpc_first_confirmation_at, vpc_first_confirmation_source, vpc_completed_at, data_consent_given_at")
       .eq("id", userId)
       .single();
 
@@ -113,6 +121,28 @@ serve(async (req) => {
     }
     if (!profile.vpc_first_confirmation_at) {
       return jsonResponse({ error: "first_confirmation_required" }, 409);
+    }
+
+    // Google / Apple sign-ups can't carry the Terms/Privacy consent in signup
+    // metadata; the client records it with record_signup_consent once signed
+    // in. Don't send consent email #2 until that stamp exists.
+    // Social = the account was CREATED with Google/Apple (app_metadata.provider
+    // is the first provider and stays "email" after an email account links
+    // Google), or step 1 came from a provider. Email accounts are never gated
+    // here: pre-2026-10-13 profiles have NULL consent and must not be locked
+    // out.
+    const provider = String(userData.user.app_metadata?.provider ?? "");
+    const isSocial =
+      SOCIAL_PROVIDERS.has(provider) ||
+      SOCIAL_VPC_SOURCES.has(String(profile.vpc_first_confirmation_source ?? ""));
+    if (isSocial && !profile.data_consent_given_at) {
+      return jsonResponse(
+        {
+          error: "consent_required",
+          message: "Accept the Terms and Privacy Policy first, then try adding your child again.",
+        },
+        409,
+      );
     }
 
     // No dwell check: 16 CFR § 312.5(b)(2)(ii) does not specify a minimum

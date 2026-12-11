@@ -118,6 +118,7 @@ describe("vpcConsentEmailHtml", () => {
       "Confirm parental consent",
       "Before you can add a child profile to Grace Flare, U.S. children's-privacy law (COPPA) asks us to confirm a second time, on a separate click, that you are the parent or legal guardian.",
       "This link expires in 72 hours. If you didn't sign up for Grace Flare or didn't request this, ignore this email and we'll delete the pending account after 30 days.",
+      "You can withdraw this consent at any time by deleting your child's profile or your account in Grace Flare, or by emailing coppa@graceflare.com.",
       "Grace Flare LLC · 8 The Green, Suite A, Dover, DE 19901",
       "Children's-privacy questions: coppa@graceflare.com",
     ]) {

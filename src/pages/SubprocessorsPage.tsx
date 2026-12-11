@@ -59,7 +59,7 @@ export default function SubprocessorsPage() {
       <div className="space-y-1 mb-6">
         <h1 className="font-display text-2xl font-bold">Subprocessors</h1>
         <p className="text-xs text-muted-foreground">
-          Effective: May 8, 2026 · Last reviewed: December 10, 2026
+          Effective: May 8, 2026 · Last reviewed: December 11, 2026
         </p>
       </div>
 
@@ -122,6 +122,17 @@ export default function SubprocessorsPage() {
             (OpenAI) or Grok (xAI), can read your child's tracked logs ({MCP_CATEGORY_LIST}) over a read-only
             connection you approve. That provider acts for you under your own agreement and settings with it,
             including any model-training setting, not for Grace Flare, so it is not listed above. See Privacy Policy § 4.
+          </p>
+        </section>
+
+        {/* LEGAL: sign-in providers are not subprocessors (2026-12-11) */}
+        <section>
+          <h2 className="font-semibold text-foreground mb-2">Sign-in providers you choose (not subprocessors)</h2>
+          <p>
+            If you sign in with Google or Apple, that provider confirms who you are under your own account with it and
+            sends us your name (Apple, only if you choose), email address and a unique account ID. It acts for you, not
+            for Grace Flare, and receives no child records from us, so it is not listed above. If you use Apple's
+            "Hide My Email", our emails to you reach your inbox through Apple's relay. See Privacy Policy § 2 and § 5.
           </p>
         </section>
 

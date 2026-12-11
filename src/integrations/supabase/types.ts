@@ -2806,6 +2806,7 @@ export type Database = {
           updated_at: string
           vpc_completed_at: string | null
           vpc_first_confirmation_at: string | null
+          vpc_first_confirmation_source: string | null
           vpc_method: string | null
           vpc_second_confirmation_at: string | null
           vpc_second_token: string | null
@@ -2832,6 +2833,7 @@ export type Database = {
           updated_at?: string
           vpc_completed_at?: string | null
           vpc_first_confirmation_at?: string | null
+          vpc_first_confirmation_source?: string | null
           vpc_method?: string | null
           vpc_second_confirmation_at?: string | null
           vpc_second_token?: string | null
@@ -2858,6 +2860,7 @@ export type Database = {
           updated_at?: string
           vpc_completed_at?: string | null
           vpc_first_confirmation_at?: string | null
+          vpc_first_confirmation_source?: string | null
           vpc_method?: string | null
           vpc_second_confirmation_at?: string | null
           vpc_second_token?: string | null
@@ -3901,6 +3904,7 @@ export type Database = {
         Args: { _target_uid: string }
         Returns: undefined
       }
+      record_signup_consent: { Args: { p_version: string }; Returns: boolean }
       revoke_my_mcp_connection: { Args: { _id: string }; Returns: boolean }
       sign_coppa_direct_notice: {
         Args: { p_notice_version: string; p_signed_name: string }
