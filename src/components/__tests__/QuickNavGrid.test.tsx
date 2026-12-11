@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
   start: vi.fn(),
   stop: vi.fn(),
   active: null as null | Record<string, unknown>,
+  isStale: false,
   hookOptions: [] as { childId?: string }[],
   sleepType: vi.fn(),
   plan: { id: "plan-1" },
@@ -28,6 +29,7 @@ vi.mock("@/hooks/useDiaperQuickLog", () => ({
 vi.mock("@/hooks/useActiveSleep", () => ({
   useActiveSleep: () => ({
     active: h.active,
+    isStale: h.isStale,
     start: { mutateAsync: h.start, isPending: false },
     stop: { mutateAsync: h.stop, isPending: false },
   }),
@@ -79,6 +81,7 @@ beforeEach(() => {
   h.start.mockReset().mockResolvedValue({});
   h.stop.mockReset().mockResolvedValue(12);
   h.active = null;
+  h.isStale = false;
   h.hookOptions = [];
   h.sleepType.mockReset().mockReturnValue("nap");
 });
@@ -170,5 +173,25 @@ describe("QuickNavGrid quick actions", () => {
     renderGrid();
     expect(screen.getByRole("button", { name: "Log wet diaper" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Start sleep timer" })).toBeInTheDocument();
+  });
+
+  it("sends a forgotten (stale) timer to the Sleep page instead of stopping it", () => {
+    h.active = { id: "s1", sleep_type: "night", paused_at: null };
+    h.isStale = true;
+    renderGrid();
+    expect(screen.queryByRole("button", { name: "Stop sleep timer" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Review the long-running sleep timer" }));
+    expect(h.stop).not.toHaveBeenCalled();
+    expect(screen.getByText("sleep page")).toBeInTheDocument();
+  });
+
+  it("offers no quick actions before a child is loaded", () => {
+    h.role = { role: "owner", isResolved: false, caregiverCoach: false };
+    render(
+      <MemoryRouter initialEntries={["/dashboard"]}>
+        <QuickNavGrid childId={undefined} prefs={prefs} />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole("button")).toBeNull();
   });
 });

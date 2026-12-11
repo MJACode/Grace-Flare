@@ -85,7 +85,8 @@ function DiaperQuickActions({ childId }: { childId: string | undefined }) {
 type ActiveSleepApi = ReturnType<typeof useActiveSleep>;
 
 function SleepQuickAction({ childId, sleep }: { childId: string | undefined; sleep: ActiveSleepApi }) {
-  const { active, start, stop } = sleep;
+  const { active, start, stop, isStale } = sleep;
+  const navigate = useNavigate();
   const { children } = useChildren();
   const child = children.find((c) => c.id === childId);
   const { data: plan } = useSleepPlan(childId ?? null);
@@ -134,6 +135,22 @@ function SleepQuickAction({ childId, sleep }: { childId: string | undefined; sle
     }
   };
 
+  // A timer left running past 12h is probably forgotten: one tap here would
+  // log the whole stretch, so send the parent to the Sleep page, where
+  // SleepTimer asks "Still sleeping? Confirm or discard."
+  if (active && isStale) {
+    return (
+      <Button
+        type="button"
+        size="sm"
+        onClick={() => navigate("/dashboard/sleep")}
+        aria-label="Review the long-running sleep timer"
+        className="touch-target w-full bg-sleep/15 hover:bg-sleep/25 text-sleep font-bold"
+      >
+        Still sleeping?
+      </Button>
+    );
+  }
   if (active) {
     return (
       <Button
@@ -253,7 +270,7 @@ export function QuickNavGrid({ childId, prefs }: { childId: string | undefined; 
   // refetch (the cached role stays) so an offline owner can still queue logs.
   const roleSettledFor = useRef<string | undefined>(undefined);
   if (isResolved) roleSettledFor.current = childId;
-  const canLog = (isResolved || roleSettledFor.current === childId) && role !== "viewer";
+  const canLog = !!childId && (isResolved || roleSettledFor.current === childId) && role !== "viewer";
 
   const tiles = prefs.homeQuickTiles
     .map((id) => QUICK_TILES.find((t) => t.id === id))
