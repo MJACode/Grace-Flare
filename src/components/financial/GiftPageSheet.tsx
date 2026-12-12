@@ -28,6 +28,8 @@ import {
   type GiftWayType,
 } from "@/lib/giftWays";
 import { copyGiftLink, shareGiftPage } from "@/lib/giftShare";
+import { describedBy, focusField } from "@/components/financial/formErrors";
+import { cn } from "@/lib/utils";
 
 type GiftPageApi = ReturnType<typeof useGiftPage>;
 
@@ -52,11 +54,11 @@ function draftFrom(ways: GiftWay[]): WayDraft {
 const NOTE_MAX = 280;
 
 const VALUE_INPUT: Record<Exclude<GiftWayType, "ask">, { label: string; placeholder: string }> = {
-  ugift: { label: "529 gift code", placeholder: "Gift code" },
+  ugift: { label: "Gift code", placeholder: "From your plan, for example Ugift" },
   venmo: { label: "Venmo username", placeholder: "@username" },
   paypal: { label: "PayPal.Me name", placeholder: "name" },
   cashapp: { label: "Cash App $cashtag", placeholder: "$cashtag" },
-  zelle: { label: "Email or phone for Zelle", placeholder: "Email or phone for Zelle" },
+  zelle: { label: "Email or phone for Zelle", placeholder: "" },
 };
 
 export function GiftPageSheet({ open, onOpenChange, api, childFirstName }: GiftPageSheetProps) {
@@ -86,11 +88,23 @@ export function GiftPageSheet({ open, onOpenChange, api, childFirstName }: GiftP
     displayName.trim().length === 0 ? "Add the name relatives will see." : displayName.trim().length > 40 ? "Keep the name to 40 characters." : null;
   const waysError = chosen.length === 0 ? "Choose at least one way to give." : null;
   const wayErrors = Object.fromEntries(chosen.map((w) => [w.type, giftWayError(w)])) as Partial<Record<GiftWayType, string | null>>;
-  const hasError = !!nameError || !!waysError || Object.values(wayErrors).some(Boolean);
+  const badWay = chosen.find((w) => wayErrors[w.type]);
+  // A 529 way has two fields; the plan name is the problem only once the code is fine.
+  const planNameAtFault = (w: GiftWay) => w.type === "ugift" && giftWayError({ ...w, label: "ok" }) === null;
+  const firstProblem = nameError
+    ? { fieldId: "gift-display-name", summary: "Add a name for the page to finish." }
+    : waysError
+      ? { fieldId: `way-${GIFT_WAY_ORDER[0]}`, summary: "Choose a way to give to finish." }
+      : badWay
+        ? planNameAtFault(badWay)
+          ? { fieldId: "way-ugift-plan", summary: "Add your 529 plan name to finish." }
+          : { fieldId: `way-${badWay.type}-value`, summary: `Check your ${GIFT_WAY_LABELS[badWay.type]} details to finish.` }
+        : null;
 
   const handleSave = () => {
-    if (hasError) {
+    if (firstProblem) {
       setShowErrors(true);
+      focusField(firstProblem.fieldId);
       return;
     }
     // useGiftPage.save runs toWaysPayload, which applies normalizeWayValue
@@ -99,8 +113,11 @@ export function GiftPageSheet({ open, onOpenChange, api, childFirstName }: GiftP
       { displayName, note, ways: chosen },
       {
         onSuccess: () => {
-          toast({ title: page ? "Gift page saved" : "Your gift page is ready", description: page ? undefined : "Share the link with family." });
-          if (page) onOpenChange(false);
+          toast({
+            title: page ? "Gift page saved" : "Your gift page is ready",
+            description: page ? undefined : "Tap Send an invite to share it.",
+          });
+          onOpenChange(false);
         },
       },
     );
@@ -156,8 +173,11 @@ export function GiftPageSheet({ open, onOpenChange, api, childFirstName }: GiftP
                 <Copy className="w-4 h-4 mr-2" /> Copy link
               </Button>
             </div>
-            <div className="flex items-center justify-between gap-3 pt-1">
-              <Label htmlFor="gift-page-active" className="text-sm">
+            <div className="flex items-center justify-between gap-3 touch-target">
+              <Label
+                htmlFor="gift-page-active"
+                className={cn("text-sm flex-1 self-stretch flex flex-col justify-center", !api.setActive.isPending && "cursor-pointer")}
+              >
                 <span className="font-semibold block">Page is {page.is_active ? "on" : "off"}</span>
                 <span className="text-xs text-muted-foreground font-normal">
                   {page.is_active ? "Anyone with the link can leave a gift." : "The link shows the page as closed."}
@@ -191,11 +211,12 @@ export function GiftPageSheet({ open, onOpenChange, api, childFirstName }: GiftP
               maxLength={40}
               onChange={(e) => setDisplayName(e.target.value)}
               aria-invalid={showErrors && !!nameError}
+              aria-describedby={describedBy("gift-display-name-hint", showErrors && nameError && "gift-display-name-error")}
             />
-            <p className="text-xs text-muted-foreground">
+            <p id="gift-display-name-hint" className="text-xs text-muted-foreground">
               Anyone with the link sees this. A first name or nickname is enough.
             </p>
-            {showErrors && nameError && <p className="text-xs text-destructive">{nameError}</p>}
+            {showErrors && nameError && <p id="gift-display-name-error" className="text-sm text-destructive">{nameError}</p>}
           </div>
 
           <div className="space-y-1.5">
@@ -216,42 +237,59 @@ export function GiftPageSheet({ open, onOpenChange, api, childFirstName }: GiftP
             {GIFT_WAY_ORDER.map((type) => {
               const draft = ways[type];
               const err = showErrors ? wayErrors[type] : null;
+              const planAtFault = !!err && planNameAtFault({ type, value: draft.value, label: draft.label });
+              const errorId = err ? `way-${type}-error` : undefined;
               return (
-                <div key={type} className="rounded-2xl border border-border p-3 space-y-2">
-                  <div className="flex items-center justify-between gap-3">
-                    <Label htmlFor={`way-${type}`} className="text-sm font-semibold">
+                <div key={type} className="rounded-2xl border border-border px-3 pb-3 pt-1 space-y-2">
+                  <div className="flex items-center justify-between gap-3 touch-target">
+                    <Label htmlFor={`way-${type}`} className="text-sm font-semibold flex-1 self-stretch flex items-center cursor-pointer">
                       {GIFT_WAY_LABELS[type]}
                     </Label>
-                    <Switch id={`way-${type}`} checked={draft.on} onCheckedChange={(on) => setWay(type, { on })} />
+                    <Switch
+                      id={`way-${type}`}
+                      checked={draft.on}
+                      onCheckedChange={(on) => setWay(type, { on })}
+                      aria-describedby={showErrors && waysError ? "gift-ways-error" : undefined}
+                    />
                   </div>
                   <p className="text-xs text-muted-foreground">{GIFT_WAY_HINTS[type]}</p>
                   {draft.on && type !== "ask" && (
                     <div className="space-y-2">
                       {type === "ugift" && (
-                        <Input
-                          aria-label="529 plan name"
-                          placeholder="Plan name, like NY 529 Direct Plan"
-                          value={draft.label}
-                          maxLength={60}
-                          onChange={(e) => setWay(type, { label: e.target.value })}
-                        />
+                        <div className="space-y-1.5">
+                          <Label htmlFor="way-ugift-plan">Plan name</Label>
+                          <Input
+                            id="way-ugift-plan"
+                            placeholder="Like NY 529 Direct Plan"
+                            value={draft.label}
+                            maxLength={60}
+                            aria-invalid={planAtFault}
+                            aria-describedby={planAtFault ? errorId : undefined}
+                            onChange={(e) => setWay(type, { label: e.target.value })}
+                          />
+                        </div>
                       )}
-                      <Input
-                        aria-label={VALUE_INPUT[type].label}
-                        placeholder={VALUE_INPUT[type].placeholder}
-                        value={draft.value}
-                        inputMode={type === "zelle" ? "email" : undefined}
-                        autoCapitalize="none"
-                        autoCorrect="off"
-                        onChange={(e) => setWay(type, { value: e.target.value })}
-                      />
-                      {err && <p className="text-xs text-destructive">{err}</p>}
+                      <div className="space-y-1.5">
+                        <Label htmlFor={`way-${type}-value`}>{VALUE_INPUT[type].label}</Label>
+                        <Input
+                          id={`way-${type}-value`}
+                          placeholder={VALUE_INPUT[type].placeholder || undefined}
+                          value={draft.value}
+                          inputMode={type === "zelle" ? "email" : undefined}
+                          autoCapitalize="none"
+                          autoCorrect="off"
+                          aria-invalid={!!err && !planAtFault}
+                          aria-describedby={err && !planAtFault ? errorId : undefined}
+                          onChange={(e) => setWay(type, { value: e.target.value })}
+                        />
+                      </div>
+                      {err && <p id={errorId} className="text-sm text-destructive">{err}</p>}
                     </div>
                   )}
                 </div>
               );
             })}
-            {showErrors && waysError && <p className="text-xs text-destructive">{waysError}</p>}
+            {showErrors && waysError && <p id="gift-ways-error" className="text-sm text-destructive">{waysError}</p>}
           </fieldset>
 
           {showsPublicHandle(chosen) && (
@@ -264,6 +302,7 @@ export function GiftPageSheet({ open, onOpenChange, api, childFirstName }: GiftP
             </div>
           )}
 
+          {showErrors && firstProblem && <p role="alert" className="text-sm text-destructive">{firstProblem.summary}</p>}
           <Button className="w-full touch-target" onClick={handleSave} disabled={api.save.isPending}>
             {api.save.isPending ? "Saving…" : page ? "Save changes" : "Create gift page"}
           </Button>

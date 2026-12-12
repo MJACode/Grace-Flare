@@ -5,6 +5,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { DollarInput } from "@/components/financial/DollarInput";
+import { describedBy, focusField } from "@/components/financial/formErrors";
 import type { GiftPatch, useGifts } from "@/hooks/useGifts";
 import { isOccasion, OCCASION_LABELS, parseDollars, type Gift, type GiftOccasion } from "@/lib/gifts";
 import { eventOccasion, type GiftEvent } from "@/lib/giftEvents";
@@ -61,6 +63,7 @@ export function AddGiftDialog({ open, onOpenChange, api, ownerId, gift, events =
   const submit = () => {
     if (nameError || "error" in parsed) {
       setShowErrors(true);
+      focusField(nameError ? "gift-from" : "gift-amount");
       return;
     }
     const occasionValue = occasion === NONE ? null : (occasion as GiftOccasion);
@@ -100,14 +103,29 @@ export function AddGiftDialog({ open, onOpenChange, api, ownerId, gift, events =
           {!giverWordsLocked && (
             <div className="space-y-1.5">
               <Label htmlFor="gift-from">From</Label>
-              <Input id="gift-from" value={giverName} maxLength={60} placeholder="Grandma Rose" onChange={(e) => setGiverName(e.target.value)} />
-              {showErrors && nameError && <p className="text-xs text-destructive">{nameError}</p>}
+              <Input
+                id="gift-from"
+                value={giverName}
+                maxLength={60}
+                placeholder="Grandma Rose"
+                aria-invalid={showErrors && !!nameError}
+                aria-describedby={describedBy(showErrors && nameError && "gift-from-error")}
+                onChange={(e) => setGiverName(e.target.value)}
+              />
+              {showErrors && nameError && <p id="gift-from-error" className="text-sm text-destructive">{nameError}</p>}
             </div>
           )}
           <div className="space-y-1.5">
             <Label htmlFor="gift-amount">Amount (optional)</Label>
-            <Input id="gift-amount" inputMode="decimal" value={amount} placeholder="$50" onChange={(e) => setAmount(e.target.value)} />
-            {showErrors && amountError && <p className="text-xs text-destructive">{amountError}</p>}
+            <DollarInput
+              id="gift-amount"
+              value={amount}
+              placeholder="50"
+              aria-invalid={showErrors && !!amountError}
+              aria-describedby={describedBy(showErrors && amountError && "gift-amount-error")}
+              onChange={(e) => setAmount(e.target.value)}
+            />
+            {showErrors && amountError && <p id="gift-amount-error" className="text-sm text-destructive">{amountError}</p>}
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="gift-occasion">Occasion (optional)</Label>
@@ -151,6 +169,11 @@ export function AddGiftDialog({ open, onOpenChange, api, ownerId, gift, events =
               <Label htmlFor="gift-note-manual">Note (optional)</Label>
               <Textarea id="gift-note-manual" rows={2} maxLength={1000} value={message} onChange={(e) => setMessage(e.target.value)} />
             </div>
+          )}
+          {showErrors && (nameError || amountError) && (
+            <p role="alert" className="text-sm text-destructive">
+              {nameError ? "Add who it's from to save." : "Check the amount to save."}
+            </p>
           )}
           <Button className="w-full touch-target" onClick={submit} disabled={pending}>
             {pending ? "Saving…" : editing ? "Save changes" : "Add gift"}

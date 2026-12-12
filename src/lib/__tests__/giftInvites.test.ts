@@ -3,9 +3,13 @@ import {
   cardHeadline,
   formatEventDate,
   INVITE_OCCASIONS,
+  inviteLinkLine,
   inviteMailto,
   inviteShareText,
+  inviteSubject,
   inviteTemplate,
+  MAX_EVENT_NAME,
+  MAX_INVITE_MESSAGE,
   inviteUrl,
 } from "@/lib/giftInvites";
 import { eventIdFromQuery, occasionFromQuery } from "@/lib/giftPageApi";
@@ -57,6 +61,18 @@ describe("inviteTemplate", () => {
       expect(t).not.toMatch(/\$\d/);
       expect(t).not.toMatch(/undefined|null/);
       expect(t).toMatch(/the link below/);
+      expect(t).toContain("The link opens Ava's gift page on Grace Flare. Gifts go straight to us, never through the app.");
+      expect(t.endsWith("No gift needed. Your love means the most.")).toBe(true);
+    }
+  });
+
+  it("fits the message cap with the longest name, event name and date", () => {
+    const name = "W".repeat(40);
+    const eventName = "W".repeat(MAX_EVENT_NAME);
+    for (const occasion of INVITE_OCCASIONS) {
+      // The longest weekday and month names.
+      expect(inviteTemplate({ name, occasion, eventName, eventDate: "2027-09-22" }).length).toBeLessThanOrEqual(MAX_INVITE_MESSAGE);
+      expect(inviteTemplate({ name, occasion, eventDate: "2027-09-22" }).length).toBeLessThanOrEqual(MAX_INVITE_MESSAGE);
     }
   });
 
@@ -72,6 +88,17 @@ describe("inviteTemplate", () => {
     expect(inviteTemplate({ name: "Ava", occasion: "baby_shower", eventDate: "2027-03-14" })).toMatch(
       /The shower is on Sunday, March 14\./,
     );
+  });
+});
+
+describe("inviteSubject", () => {
+  it("leads with the event when there is one, else a note from the family", () => {
+    expect(inviteSubject({ name: "Ava", eventName: "  Ava's 1st   birthday " })).toBe("Ava's 1st birthday");
+    expect(inviteSubject({ name: "Ava", eventName: "  " })).toBe("A note from Ava's family");
+    expect(inviteSubject({ name: "Ava" })).toBe("A note from Ava's family");
+  });
+  it("says what the link is and where the money goes", () => {
+    expect(inviteLinkLine(" Ava ")).toBe("The link opens Ava's gift page on Grace Flare. Gifts go straight to us, never through the app.");
   });
 });
 

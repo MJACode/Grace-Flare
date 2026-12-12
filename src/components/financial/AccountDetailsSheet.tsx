@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { AccountKey } from "@/lib/accountOptions";
 import type { AccountDetails } from "@/hooks/useFinanceAccounts";
+import { describedBy, focusField } from "@/components/financial/formErrors";
 
 // Mirror the child_account_status CHECKs (20261210120000) so the form can
 // explain a problem before the save round-trip.
@@ -29,6 +30,12 @@ function validateDetails(
     errors,
   };
 }
+
+const FIELDS: { key: keyof AccountDetails; id: string; summary: string }[] = [
+  { key: "planName", id: "account-plan-name", summary: "Check the plan name to save." },
+  { key: "giftCode", id: "account-gift-code", summary: "Check the gift code to save." },
+  { key: "contributionUrl", id: "account-contribution-url", summary: "Check the contribution link to save." },
+];
 
 interface AccountDetailsSheetProps {
   accountKey: AccountKey | null;
@@ -60,9 +67,12 @@ export function AccountDetailsSheet({ accountKey, accountName, initial, saving, 
   const { details, errors } = validateDetails({ planName, giftCode, contributionUrl }, accountKey);
   const err = (k: keyof AccountDetails) => (showErrors ? errors[k] : undefined);
 
+  const firstProblem = FIELDS.find((f) => errors[f.key]) ?? null;
+
   const handleSave = () => {
-    if (Object.keys(errors).length) {
+    if (firstProblem) {
       setShowErrors(true);
+      focusField(firstProblem.id);
       return;
     }
     onSave(details);
@@ -88,8 +98,10 @@ export function AccountDetailsSheet({ accountKey, accountName, initial, saving, 
               maxLength={60}
               placeholder={accountKey === "529" ? "Like NY 529 Direct Plan" : "Like the bank or firm's name"}
               onChange={(e) => setPlanName(e.target.value)}
+              aria-invalid={!!err("planName")}
+              aria-describedby={describedBy(err("planName") && "account-plan-name-error")}
             />
-            {err("planName") && <p className="text-xs text-destructive">{err("planName")}</p>}
+            {err("planName") && <p id="account-plan-name-error" className="text-sm text-destructive">{err("planName")}</p>}
           </div>
 
           {accountKey === "529" && (
@@ -104,8 +116,9 @@ export function AccountDetailsSheet({ accountKey, accountName, initial, saving, 
                 placeholder="From your plan, for example Ugift"
                 onChange={(e) => setGiftCode(e.target.value)}
                 aria-invalid={!!err("giftCode")}
+                aria-describedby={describedBy(err("giftCode") && "account-gift-code-error")}
               />
-              {err("giftCode") && <p className="text-xs text-destructive">{err("giftCode")}</p>}
+              {err("giftCode") && <p id="account-gift-code-error" className="text-sm text-destructive">{err("giftCode")}</p>}
             </div>
           )}
 
@@ -122,11 +135,17 @@ export function AccountDetailsSheet({ accountKey, accountName, initial, saving, 
               placeholder="https://"
               onChange={(e) => setContributionUrl(e.target.value)}
               aria-invalid={!!err("contributionUrl")}
+              aria-describedby={describedBy("account-contribution-url-hint", err("contributionUrl") && "account-contribution-url-error")}
             />
-            <p className="text-xs text-muted-foreground">The page on your plan's site where money can be added.</p>
-            {err("contributionUrl") && <p className="text-xs text-destructive">{err("contributionUrl")}</p>}
+            <p id="account-contribution-url-hint" className="text-xs text-muted-foreground">
+              The page on your plan's site where money can be added.
+            </p>
+            {err("contributionUrl") && (
+              <p id="account-contribution-url-error" className="text-sm text-destructive">{err("contributionUrl")}</p>
+            )}
           </div>
 
+          {showErrors && firstProblem && <p role="alert" className="text-sm text-destructive">{firstProblem.summary}</p>}
           <div className="grid grid-cols-2 gap-2">
             <Button variant="ghost" className="touch-target" onClick={() => onOpenChange(false)}>
               Skip

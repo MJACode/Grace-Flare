@@ -74,12 +74,61 @@ it("shows the page name, note and ways to give, and marks the page noindex", asy
   expect(api.load).toHaveBeenCalledWith(TOKEN, null);
 });
 
+it("says on the first screen who set the page up and that Grace Flare never handles the money", async () => {
+  renderAt(`/gift/${TOKEN}`);
+  await screen.findByRole("heading", { name: "A gift for Rosie" });
+  expect(
+    screen.getByText(
+      "Rosie's family set up this page for gifts toward Rosie's future. You give straight to them with the options below. Grace Flare never handles the money.",
+    ),
+  ).toBeInTheDocument();
+});
+
+it("names the tab for the gift and puts the app's title back on leaving", async () => {
+  document.title = "Grace Flare";
+  const { unmount } = renderAt(`/gift/${TOKEN}`);
+  expect(document.title).toBe("Gift page");
+  await screen.findByRole("heading", { name: "A gift for Rosie" });
+  expect(document.title).toBe("A gift for Rosie");
+  unmount();
+  expect(document.title).toBe("Grace Flare");
+});
+
 it("asks for the amount first, then how to send it, then the note", async () => {
   renderAt(`/gift/${TOKEN}`);
   const headings = (await screen.findAllByRole("heading", { level: 2 })).map((h) => h.textContent);
   expect(headings).toEqual(["How much would you like to give?", "Send it", "Tell the family"]);
   expect(screen.getByText("The family confirms when it arrives.")).toBeInTheDocument();
   expect(screen.getByText(/Grace Flare never handles the money/)).toBeInTheDocument();
+  expect(screen.getByText("After you send, come back to this page to add your name and a note.")).toBeInTheDocument();
+});
+
+it("labels the amount field and shows a dollar sign beside it", async () => {
+  renderAt(`/gift/${TOKEN}`);
+  const field = await screen.findByLabelText("Amount");
+  expect(screen.getByText("Amount", { selector: "label" })).not.toHaveClass("sr-only");
+  expect(field.parentElement).toHaveTextContent("$");
+  fireEvent.click(screen.getByRole("button", { name: "$50" }));
+  expect(field).toHaveValue("50");
+});
+
+it("flags a mistyped amount on leaving the field, not while typing, and clears it once it reads", async () => {
+  renderAt(`/gift/${TOKEN}`);
+  const field = await screen.findByLabelText("Amount");
+  fireEvent.change(field, { target: { value: "25." } });
+  expect(screen.queryByText(/Enter an amount like/)).not.toBeInTheDocument();
+  fireEvent.blur(field);
+  expect(screen.getByText("Enter an amount like 50 or 25.50.")).toBeInTheDocument();
+  expect(field).toHaveAttribute("aria-invalid", "true");
+  fireEvent.change(field, { target: { value: "25.5" } });
+  expect(screen.queryByText(/Enter an amount like/)).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Pay $25.50 with Venmo" })).toBeInTheDocument();
+
+  fireEvent.change(field, { target: { value: "50 dollars" } });
+  fireEvent.blur(field);
+  expect(screen.getByText("Enter an amount like 50 or 25.50.")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "$100" }));
+  expect(screen.queryByText(/Enter an amount like/)).not.toBeInTheDocument();
 });
 
 it("fills the amount and occasion note into the Venmo link and shows the 529 amount", async () => {
@@ -93,7 +142,7 @@ it("fills the amount and occasion note into the Venmo link and shows the 529 amo
   expect(venmo).toHaveAttribute("rel", "noopener noreferrer");
   expect(screen.getByText("Amount: $50")).toBeInTheDocument();
 
-  fireEvent.change(screen.getByLabelText("Other amount"), { target: { value: "25.50" } });
+  fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "25.50" } });
   expect(screen.getByRole("link", { name: "Pay $25.50 with Venmo" }).getAttribute("href")).toContain("amount=25.50");
 });
 
@@ -159,7 +208,7 @@ it("refuses a bad email and amount without calling the server", async () => {
   renderAt(`/gift/${TOKEN}`);
   fireEvent.change(await screen.findByLabelText("Your name"), { target: { value: "Nana" } });
   fireEvent.change(screen.getByLabelText("Your email (optional)"), { target: { value: "nana@" } });
-  fireEvent.change(screen.getByLabelText("Other amount"), { target: { value: "12.345" } });
+  fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "12.345" } });
   fireEvent.click(screen.getByRole("checkbox"));
   fireEvent.click(screen.getByRole("button", { name: SUBMIT }));
   expect(await screen.findByText("That email doesn't look right.")).toBeInTheDocument();
@@ -318,13 +367,27 @@ describe("a saved event from ?e=", () => {
     await screen.findByRole("heading", { name: "Thank you!" });
   };
 
-  it("asks the server for the event, shows its name and date, and picks its occasion", async () => {
+  it("asks the server for the event, shows its name and date, and leaves out the occasion question", async () => {
     api.load.mockResolvedValue(withEvent({}));
     renderAt(`/gift/${TOKEN}?e=${EVENT_ID}`);
     expect(await screen.findByRole("heading", { level: 1, name: "Rosie's 1st birthday" })).toBeInTheDocument();
-    expect(screen.getByText("A gift for Rosie · Sunday, March 14")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Birthday" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText(/^A gift for Rosie · /)).toBeInTheDocument();
+    expect(screen.queryByText("Occasion (optional)")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Birthday" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open Venmo" }).getAttribute("href")).toContain("note=Birthday%20gift%20for%20Rosie");
     expect(api.load).toHaveBeenCalledWith(TOKEN, EVENT_ID);
+  });
+
+  it("shows the event's year only when it isn't this year", async () => {
+    const thisYear = new Date().getFullYear();
+    api.load.mockResolvedValue(withEvent({ event_date: `${thisYear}-03-14` }));
+    const { unmount } = renderAt(`/gift/${TOKEN}?e=${EVENT_ID}`);
+    expect(await screen.findByText(/^A gift for Rosie · \w+, March 14$/)).toBeInTheDocument();
+    unmount();
+
+    api.load.mockResolvedValue(withEvent({ event_date: `${thisYear + 1}-03-14` }));
+    renderAt(`/gift/${TOKEN}?e=${EVENT_ID}`);
+    expect(await screen.findByText(new RegExp(`^A gift for Rosie · \\w+, March 14, ${thisYear + 1}$`))).toBeInTheDocument();
   });
 
   it("shows amounts only when the parent turned progress on", async () => {
@@ -341,11 +404,25 @@ describe("a saved event from ?e=", () => {
     expect(screen.getByRole("progressbar")).toBeInTheDocument();
   });
 
-  it("keeps ?for= over the event's occasion", async () => {
+  it("saves an open event's occasion even when the link carries ?for=", async () => {
     api.load.mockResolvedValue(withEvent({}));
+    api.submit.mockResolvedValue({ giftId: "g1", upload: null });
+    renderAt(`/gift/${TOKEN}?e=${EVENT_ID}&for=holiday`);
+    await screen.findByRole("heading", { level: 1, name: "Rosie's 1st birthday" });
+    expect(screen.queryByRole("button", { name: "Holiday" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open Venmo" }).getAttribute("href")).toContain("note=Birthday%20gift%20for%20Rosie");
+    await fillAndSend();
+    expect(api.submit).toHaveBeenCalledWith(TOKEN, expect.objectContaining({ event_id: EVENT_ID, occasion: "birthday" }));
+  });
+
+  it("keeps ?for= on an ended event, where the giver can still change it", async () => {
+    api.load.mockResolvedValue(withEvent({ is_open: false }));
+    api.submit.mockResolvedValue({ giftId: "g1", upload: null });
     renderAt(`/gift/${TOKEN}?e=${EVENT_ID}&for=holiday`);
     expect(await screen.findByRole("button", { name: "Holiday" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: "Birthday" })).toHaveAttribute("aria-pressed", "false");
+    await fillAndSend();
+    expect(api.submit.mock.calls[0][1]).toMatchObject({ occasion: "holiday" });
+    expect(api.submit.mock.calls[0][1]).not.toHaveProperty("event_id");
   });
 
   it("sends the event with the gift while it's open", async () => {
@@ -361,6 +438,7 @@ describe("a saved event from ?e=", () => {
     api.submit.mockResolvedValue({ giftId: "g1", upload: null });
     renderAt(`/gift/${TOKEN}?e=${EVENT_ID}`);
     expect(await screen.findByText("This event has ended. You can still leave a gift for Rosie.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Birthday" })).toHaveAttribute("aria-pressed", "true");
     await fillAndSend();
     expect(api.submit.mock.calls[0][1]).not.toHaveProperty("event_id");
   });

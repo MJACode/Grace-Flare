@@ -6,6 +6,8 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
+import { DollarInput } from "@/components/financial/DollarInput";
+import { describedBy, focusField } from "@/components/financial/formErrors";
 import { OCCASION_ICONS } from "@/components/financial/occasionIcons";
 import type { useGiftEvents } from "@/hooks/useGiftEvents";
 import { useFinanceAccounts } from "@/hooks/useFinanceAccounts";
@@ -87,6 +89,7 @@ export function EventSheet({ open, onOpenChange, api, child, event, pageReady, h
   const submit = () => {
     if (nameError || goalError) {
       setShowErrors(true);
+      focusField(nameError ? "event-name" : "event-goal");
       return;
     }
     const input = {
@@ -165,12 +168,14 @@ export function EventSheet({ open, onOpenChange, api, child, event, pageReady, h
                 id="event-name"
                 value={shownName}
                 maxLength={MAX_EVENT_NAME}
+                aria-invalid={showErrors && !!nameError}
+                aria-describedby={describedBy(showErrors && nameError && "event-name-error")}
                 onChange={(e) => {
                   setName(e.target.value);
                   setNameEdited(true);
                 }}
               />
-              {showErrors && nameError && <p className="text-xs text-destructive">{nameError}</p>}
+              {showErrors && nameError && <p id="event-name-error" className="text-sm text-destructive">{nameError}</p>}
             </div>
 
             <div className="space-y-1.5">
@@ -187,19 +192,29 @@ export function EventSheet({ open, onOpenChange, api, child, event, pageReady, h
 
             <div className="space-y-1.5">
               <Label htmlFor="event-goal">Goal (optional)</Label>
-              <Input id="event-goal" inputMode="decimal" value={goal} placeholder="$500" onChange={(e) => setGoal(e.target.value)} />
-              {showErrors && goalError && <p className="text-xs text-destructive">{goalError}</p>}
+              <DollarInput
+                id="event-goal"
+                value={goal}
+                placeholder="500"
+                aria-invalid={showErrors && !!goalError}
+                aria-describedby={describedBy(showErrors && goalError && "event-goal-error")}
+                onChange={(e) => setGoal(e.target.value)}
+              />
+              {showErrors && goalError && <p id="event-goal-error" className="text-sm text-destructive">{goalError}</p>}
             </div>
 
-            <div className="flex items-start justify-between gap-3 touch-target">
-              <div className="space-y-0.5">
-                <Label htmlFor="event-progress" className="text-sm font-semibold">Show progress to family</Label>
-                <p className="text-xs text-muted-foreground">
+            <div className="flex items-center justify-between gap-3 touch-target">
+              <Label
+                htmlFor="event-progress"
+                className={cn("flex-1 self-stretch flex flex-col justify-center gap-0.5", goalCents && "cursor-pointer")}
+              >
+                <span className="text-sm font-semibold">Show progress to family</span>
+                <span className="text-xs text-muted-foreground font-normal">
                   {goalCents
                     ? "Family sees how close you are to the goal. Off by default."
                     : "Add a goal to turn this on. Off by default."}
-                </p>
-              </div>
+                </span>
+              </Label>
               <Switch
                 id="event-progress"
                 checked={showProgress && !!goalCents}
@@ -233,6 +248,11 @@ export function EventSheet({ open, onOpenChange, api, child, event, pageReady, h
               )}
             </div>
 
+            {showErrors && (nameError || goalError) && (
+              <p role="alert" className="text-sm text-destructive">
+                {nameError ? "Add a name for the event to save." : "Check the goal to save."}
+              </p>
+            )}
             <Button className="w-full touch-target" onClick={submit} disabled={pending}>
               {pending ? "Saving…" : editing ? "Save changes" : "Save event"}
             </Button>

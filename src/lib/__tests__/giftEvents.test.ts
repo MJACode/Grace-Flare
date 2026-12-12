@@ -1,6 +1,8 @@
 import {
   defaultClosesOn,
   eventProgress,
+  formatEventWeekday,
+  formatGiftDay,
   isEventOpen,
   reopenClosesOn,
   suggestEventName,
@@ -76,6 +78,13 @@ describe("eventProgress", () => {
       pct: 35,
     });
   });
+  it("keeps a thanked page gift in the waiting sum until it's received", () => {
+    const gifts = [
+      gift({ id: "a", amount_cents: 5000, source: "page" }),
+      gift({ id: "b", amount_cents: 4000, source: "page", thanked: true }),
+    ];
+    expect(eventProgress({ id: "e1", goal_cents: null }, gifts)).toMatchObject({ receivedCents: 0, pendingCents: 9000, count: 2 });
+  });
   it("caps the ring at 100% and rounds down", () => {
     expect(eventProgress({ id: "e1", goal_cents: 1000 }, [gift({ amount_cents: 5000, received: true })]).pct).toBe(100);
     expect(eventProgress({ id: "e1", goal_cents: 3000 }, [gift({ amount_cents: 1999, received: true })]).pct).toBe(66);
@@ -119,5 +128,42 @@ describe("closesBeforeToday", () => {
     expect(closesBeforeToday("2026-11-01", "2026-12-10")).toBe(true);
     expect(closesBeforeToday("2026-11-10", "2026-12-10")).toBe(false);
     expect(closesBeforeToday(null, "2026-12-10")).toBe(false);
+  });
+});
+
+describe("formatEventWeekday", () => {
+  const now = new Date(2026, 11, 11);
+
+  it("leaves the year off in the current year", () => {
+    expect(formatEventWeekday("2026-12-25", now)).toBe("Friday, December 25");
+  });
+
+  it("adds the year for any other year", () => {
+    expect(formatEventWeekday("2027-03-14", now)).toBe("Sunday, March 14, 2027");
+    expect(formatEventWeekday("2025-03-14", now)).toBe("Friday, March 14, 2025");
+  });
+
+  it("returns null without a real date", () => {
+    expect(formatEventWeekday(null, now)).toBeNull();
+    expect(formatEventWeekday(undefined, now)).toBeNull();
+    expect(formatEventWeekday("March 14", now)).toBeNull();
+    expect(formatEventWeekday("2027-02-30", now)).toBeNull();
+  });
+});
+
+describe("formatGiftDay", () => {
+  const now = new Date(2026, 11, 11);
+
+  it("leaves the year off in the current year", () => {
+    expect(formatGiftDay("2026-12-03T12:00:00Z", now)).toBe("Dec 3");
+    expect(formatGiftDay(new Date(2026, 0, 9), now)).toBe("Jan 9");
+  });
+
+  it("adds the year for any other year", () => {
+    expect(formatGiftDay("2025-12-03T12:00:00Z", now)).toBe("Dec 3, 2025");
+  });
+
+  it("returns an empty string for a timestamp it can't read", () => {
+    expect(formatGiftDay("not a date", now)).toBe("");
   });
 });

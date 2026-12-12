@@ -29,18 +29,21 @@ function open() {
   return render(<InviteComposer open onOpenChange={vi.fn()} displayName="Ava" pageUrl={PAGE} />);
 }
 
-it("starts from the birthday template and shares the card with the tagged link", async () => {
+it("starts from the just-because template and shares the card with the tagged link", async () => {
   open();
+  expect(screen.getByRole("button", { name: "Just because" })).toHaveAttribute("aria-pressed", "true");
   const message = screen.getByLabelText("Message") as HTMLTextAreaElement;
-  expect(message.value).toMatch(/^We're celebrating Ava's birthday!/);
+  expect(message.value).toMatch(/^We've been thinking about how lucky Ava is to have you\./);
+  expect(message.value).toContain("The link opens Ava's gift page on Grace Flare. Gifts go straight to us, never through the app.");
   await screen.findByAltText(/Invite card preview/);
   fireEvent.click(screen.getByRole("button", { name: /Share invite/ }));
   await waitFor(() => expect(mocks.share).toHaveBeenCalled());
   const arg = mocks.share.mock.calls[0][0];
-  expect(arg.text).toContain(`${PAGE}?for=birthday`);
+  expect(arg.text).toContain(`${PAGE}?for=just_because`);
+  expect(arg.title).toBe("A note from Ava's family");
   expect(arg.text.startsWith(message.value)).toBe(true);
   expect(arg.card).toBeInstanceOf(Blob);
-  expect(mocks.render).toHaveBeenCalledWith(expect.objectContaining({ name: "Ava", occasion: "birthday", design: "garden" }));
+  expect(mocks.render).toHaveBeenCalledWith(expect.objectContaining({ name: "Ava", occasion: "just_because", design: "garden" }));
 });
 
 it("switches template and link tag with the occasion until the parent edits", async () => {
@@ -58,6 +61,29 @@ it("switches template and link tag with the occasion until the parent edits", as
   await waitFor(() => expect(mocks.share).toHaveBeenCalled());
   expect(mocks.share.mock.calls[0][0].text).toContain("?for=baby_shower");
   expect(mocks.share.mock.calls[0][0].card).toBeNull();
+});
+
+it("uses a saved event's own occasion and offers no occasion picker", async () => {
+  render(
+    <InviteComposer
+      open
+      onOpenChange={vi.fn()}
+      displayName="Ava"
+      pageUrl={PAGE}
+      event={{ id: "ev-1", occasion: "baby_shower", name: "Ava's shower", event_date: null }}
+    />,
+  );
+  expect(screen.queryByRole("group", { name: "Occasion" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Just because" })).not.toBeInTheDocument();
+  expect(screen.getByText("To change these, edit the event.")).toBeInTheDocument();
+  expect((screen.getByLabelText("Message") as HTMLTextAreaElement).value).toMatch(/welcome Ava/);
+  await screen.findByAltText(/Invite card preview/);
+  expect(mocks.render).toHaveBeenCalledWith(expect.objectContaining({ occasion: "baby_shower", eventName: "Ava's shower" }));
+  fireEvent.click(screen.getByRole("button", { name: /Share invite/ }));
+  await waitFor(() => expect(mocks.share).toHaveBeenCalled());
+  const link = new URL(mocks.share.mock.calls[0][0].text.match(/https:\/\/\S+/)![0]);
+  expect(link.searchParams.get("e")).toBe("ev-1");
+  expect(link.searchParams.get("for")).toBe("baby_shower");
 });
 
 it("explains the copy fallback, including the downloaded card", async () => {
@@ -85,7 +111,18 @@ it("refuses a non-image file as the photo", async () => {
 it("offers an email draft with the message and link", () => {
   open();
   const email = screen.getByRole("link", { name: /Email/ });
-  expect(email.getAttribute("href")).toMatch(/^mailto:\?subject=A%20gift%20for%20Ava&body=.*for%3Dbirthday/);
+  expect(email.getAttribute("href")).toMatch(/^mailto:\?subject=A%20note%20from%20Ava's%20family&body=.*for%3Djust_because/);
+  fireEvent.change(screen.getByLabelText("Event name (optional)"), { target: { value: "Ava's 1st birthday" } });
+  expect(screen.getByRole("link", { name: /Email/ }).getAttribute("href")).toMatch(/^mailto:\?subject=Ava's%201st%20birthday&body=/);
+});
+
+it("keeps the copied note's live region mounted so it's announced", async () => {
+  mocks.copy.mockResolvedValue(undefined);
+  open();
+  const region = document.querySelector("[aria-live='polite']") as HTMLElement;
+  expect(region).toBeEmptyDOMElement();
+  fireEvent.click(screen.getByRole("button", { name: /Copy message/ }));
+  await waitFor(() => expect(region).toHaveTextContent("Message and link copied."));
 });
 
 it("holds Share while a photo is opening, then draws the card with it", async () => {

@@ -89,7 +89,10 @@ export function EventDetailSheet({
                 </p>
               )}
               {progress.pendingCents > 0 && (
-                <p className="text-xs font-semibold text-accent">{formatCents(progress.pendingCents)} waiting for you to confirm</p>
+                <p className="text-xs font-semibold text-foreground">
+                  <span className="inline-block w-2 h-2 mr-1 rounded-full bg-accent" aria-hidden />
+                  {formatCents(progress.pendingCents)} waiting for you to confirm
+                </p>
               )}
               <p className="text-xs text-muted-foreground">{statusLine(event, open)}</p>
               {account && <p className="text-xs text-muted-foreground">For: {getAccountOption(account).name}</p>}
