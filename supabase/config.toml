@@ -6,6 +6,12 @@ project_id = "ieuznbvvwdvhtirzwkly"
 # auth.getUser, or a service-role check for cron/internal callers).
 # A new function defaults to verify_jwt = true unless listed here.
 
+# Sign in with Apple: stores the refresh token used to revoke the Apple link on
+# account deletion. Called from the iOS app with the user's JWT; the handler
+# also checks it with auth.getUser.
+[functions.apple-siwa-token]
+verify_jwt = true
+
 [functions.briefing]
 verify_jwt = false
 

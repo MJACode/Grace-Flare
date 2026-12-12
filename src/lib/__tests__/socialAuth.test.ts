@@ -5,6 +5,7 @@ const h = vi.hoisted(() => ({
   signInWithOAuth: vi.fn(async (..._args: unknown[]) => ({ data: {}, error: null as Error | null })),
   signInWithIdToken: vi.fn(async (..._args: unknown[]) => ({ data: {}, error: null as Error | null })),
   initialize: vi.fn(async (..._args: unknown[]) => {}),
+  invoke: vi.fn(async (..._args: unknown[]) => ({ data: { stored: true }, error: null as { message: string } | null })),
   login: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({
     provider: "apple",
     result: { idToken: "apple-id-token" },
@@ -20,7 +21,10 @@ vi.mock("@capgo/capacitor-social-login", () => ({
 }));
 
 vi.mock("@/integrations/supabase/client", () => ({
-  supabase: { auth: { signInWithOAuth: h.signInWithOAuth, signInWithIdToken: h.signInWithIdToken } },
+  supabase: {
+    auth: { signInWithOAuth: h.signInWithOAuth, signInWithIdToken: h.signInWithIdToken },
+    functions: { invoke: h.invoke },
+  },
 }));
 
 import {
@@ -95,6 +99,77 @@ describe("signInWithProvider on iOS", () => {
     const idTokenArgs = h.signInWithIdToken.mock.calls[0][0] as { provider: string; token: string; nonce: string };
     expect(idTokenArgs).toMatchObject({ provider: "google", token: "google-id-token" });
     expect(loginArgs.options.nonce).toBe(sha256Hex(idTokenArgs.nonce));
+  });
+
+  it("Apple: sends the one-time authorization code to apple-siwa-token so deletion can revoke the link", async () => {
+    h.login.mockResolvedValueOnce({
+      provider: "apple",
+      result: { idToken: "apple-id-token", accessToken: { token: "apple-auth-code" } },
+    });
+
+    await expect(signInWithProvider("apple")).resolves.toBe("signed_in");
+
+    await vi.waitFor(() =>
+      expect(h.invoke).toHaveBeenCalledWith("apple-siwa-token", {
+        method: "POST",
+        body: { authorizationCode: "apple-auth-code" },
+      }),
+    );
+  });
+
+  it("Apple: prefers an explicit authorizationCode when the plugin returns one", async () => {
+    h.login.mockResolvedValueOnce({
+      provider: "apple",
+      result: { idToken: "apple-id-token", accessToken: { token: "real-access-token" }, authorizationCode: "the-code" },
+    });
+
+    await signInWithProvider("apple");
+
+    await vi.waitFor(() =>
+      expect(h.invoke).toHaveBeenCalledWith("apple-siwa-token", {
+        method: "POST",
+        body: { authorizationCode: "the-code" },
+      }),
+    );
+  });
+
+  it("Apple: stays signed in when storing the code fails or throws", async () => {
+    const appleWithCode = {
+      provider: "apple",
+      result: { idToken: "apple-id-token", accessToken: { token: "apple-auth-code" } },
+    };
+    h.login.mockResolvedValueOnce(appleWithCode).mockResolvedValueOnce(appleWithCode);
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    h.invoke.mockResolvedValueOnce({ data: null, error: { message: "function down" } });
+    await expect(signInWithProvider("apple")).resolves.toBe("signed_in");
+    await vi.waitFor(() => expect(logged).toHaveBeenCalledTimes(1));
+
+    h.invoke.mockRejectedValueOnce(new Error("offline"));
+    await expect(signInWithProvider("apple")).resolves.toBe("signed_in");
+    await vi.waitFor(() => expect(logged).toHaveBeenCalledTimes(2));
+
+    logged.mockRestore();
+  });
+
+  it("does not store anything when Apple sends no code, or for Google, or when sign-in fails", async () => {
+    await signInWithProvider("apple");
+
+    vi.stubEnv("VITE_GOOGLE_IOS_CLIENT_ID", "ios-client");
+    h.login.mockResolvedValueOnce({
+      provider: "google",
+      result: { responseType: "online", idToken: "google-id-token", accessToken: { token: "google-access" } },
+    });
+    await signInWithProvider("google");
+
+    h.login.mockResolvedValueOnce({
+      provider: "apple",
+      result: { idToken: "apple-id-token", accessToken: { token: "apple-auth-code" } },
+    });
+    h.signInWithIdToken.mockResolvedValueOnce({ data: {}, error: new Error("bad token") });
+    await expect(signInWithProvider("apple")).rejects.toThrow("bad token");
+
+    expect(h.invoke).not.toHaveBeenCalled();
   });
 
   it("returns cancelled, without touching Supabase, when the parent closes the sheet", async () => {

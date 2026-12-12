@@ -78,6 +78,7 @@ export async function signInWithProvider(provider: SocialProvider): Promise<Soci
   const hashedNonce = await sha256Hex(rawNonce);
 
   let idToken: string | null;
+  let appleAuthorizationCode: string | null = null;
   try {
     if (provider === "apple") {
       const { result } = await SocialLogin.login({
@@ -85,6 +86,7 @@ export async function signInWithProvider(provider: SocialProvider): Promise<Soci
         options: { scopes: ["email", "name"], nonce: hashedNonce },
       });
       idToken = result.idToken;
+      appleAuthorizationCode = appleCodeFromResult(result);
     } else {
       const { result } = await SocialLogin.login({
         provider: "google",
@@ -103,7 +105,41 @@ export async function signInWithProvider(provider: SocialProvider): Promise<Soci
 
   const { error } = await supabase.auth.signInWithIdToken({ provider, token: idToken, nonce: rawNonce });
   if (error) throw error;
+  if (appleAuthorizationCode) {
+    // Not awaited: signing in must not wait on, or fail because of, this.
+    void storeAppleAuthorizationCode(appleAuthorizationCode);
+  }
   return "signed_in";
+}
+
+/**
+ * Apple's one-time authorization code from the native sheet. With the plugin's
+ * default (legacy) token handling it arrives as accessToken.token; newer
+ * plugin modes put it in authorizationCode.
+ */
+function appleCodeFromResult(result: unknown): string | null {
+  const r = result as { authorizationCode?: unknown; accessToken?: { token?: unknown } | null } | null;
+  const code = r?.authorizationCode ?? r?.accessToken?.token;
+  return typeof code === "string" && code ? code : null;
+}
+
+/**
+ * Hands Apple's authorization code to the server, which exchanges it and keeps
+ * the refresh token so deleting the account can revoke the Sign in with Apple
+ * link (App Store Review Guideline 5.1.1(v)). Best effort: the code is single
+ * use and expires in minutes, so a failure is logged and not retried, and
+ * never surfaces to the user.
+ */
+export async function storeAppleAuthorizationCode(authorizationCode: string): Promise<void> {
+  try {
+    const { error } = await supabase.functions.invoke("apple-siwa-token", {
+      method: "POST",
+      body: { authorizationCode },
+    });
+    if (error) console.error("Couldn't store the Apple sign-in token", error.message);
+  } catch (err) {
+    console.error("Couldn't store the Apple sign-in token", err instanceof Error ? err.message : err);
+  }
 }
 
 let nativeInit: Promise<void> | null = null;
