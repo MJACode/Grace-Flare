@@ -127,10 +127,12 @@ describe("AllergenTracker", () => {
     })));
   });
 
-  it("opens the emergency list by default during the 2-hour window", async () => {
+  it("keeps the emergency list collapsed during the 2-hour window, one tap away", async () => {
     db.introductions = [intro([{ id: "e1", logged_at: minutesAgo(30), exposure_number: 1, reaction_observed: false }])];
     await renderOpenPeanuts();
     expect(screen.getByText(/Watching until/)).toBeInTheDocument();
+    expect(screen.queryByText("Get emergency help now — call 911 if you see")).not.toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: /What to watch for/ })[0]);
     expect(screen.getByText("Get emergency help now — call 911 if you see")).toBeInTheDocument();
   });
 
@@ -413,6 +415,7 @@ describe("AllergenTracker", () => {
     expect(line.textContent).toContain(format(storedEnd, "h:mm a"));
     const step3 = screen.getByText("Second Exposure").closest("div.flex-1") as HTMLElement;
     expect(within(step3).getByText(/Watching until/)).toBeInTheDocument();
+    fireEvent.click(within(step3).getByRole("button", { name: /What to watch for/ }));
     expect(within(step3).getByText("Get emergency help now — call 911 if you see")).toBeInTheDocument();
     const step1 = screen.getByText("First Exposure").closest("div.flex-1") as HTMLElement;
     expect(within(step1).queryByText(/Watching until/)).not.toBeInTheDocument();

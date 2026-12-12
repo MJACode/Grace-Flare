@@ -54,8 +54,10 @@ import {
 
 const REACTION_INPUT_HINT = "Pick how strong it is or what you see to save.";
 
-function WatchForSection({ defaultOpen, children }: { defaultOpen: boolean; children: ReactNode }) {
-  const [open, setOpen] = useState(defaultOpen);
+// Collapsed by default, including during the 2-hour watch window: the list is
+// long and pushed the rest of the card off-screen. "Log a reaction" stays visible.
+function WatchForSection({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="mt-2">
       <CollapsibleTrigger asChild>
@@ -91,7 +93,7 @@ function ExposureWatch({ exposure, sectionKey, action }: {
         </p>
       )}
       {action}
-      <WatchForSection key={`${sectionKey}-${inWindow}`} defaultOpen={inWindow}>
+      <WatchForSection key={sectionKey}>
         <GuidanceBlock section={CALL_911} tone="destructive" />
         <GuidanceBlock section={CALL_PEDIATRICIAN} tone="warning" />
         <GuidanceBlock section={USUALLY_NOT_A_REACTION} tone="muted" />
@@ -644,7 +646,7 @@ export default function AllergenTracker() {
                       {secondExposureNudge(spokenAllergenName(selectedAllergen.name))}
                     </p>
                   )}
-                  <WatchForSection key={selectedAllergen.id} defaultOpen={false}>
+                  <WatchForSection key={selectedAllergen.id}>
                     <GuidanceBlock section={NEXT_FEW_DAYS} tone="warning" />
                     <GuidanceBlock section={LATER_SAME_DAY} tone="warning" />
                   </WatchForSection>
@@ -814,7 +816,7 @@ export default function AllergenTracker() {
                   Time for another taste of {selectedAllergen.name}. Regular servings help keep it on the menu.
                 </p>
                 <p className="text-xs text-muted-foreground">{FIRST_EXPOSURE_HELPER}</p>
-                <WatchForSection key={`${selectedAllergen.id}-lapsed`} defaultOpen={false}>
+                <WatchForSection key={`${selectedAllergen.id}-lapsed`}>
                   <GuidanceBlock section={CALL_911} tone="destructive" />
                   <GuidanceBlock section={CALL_PEDIATRICIAN} tone="warning" />
                   <GuidanceBlock section={USUALLY_NOT_A_REACTION} tone="muted" />
