@@ -35,6 +35,11 @@ export function isNewGift(gift: Pick<Gift, "source" | "viewed_at">): boolean {
   return gift.source === "page" && !gift.viewed_at;
 }
 
+/** A giver tapped "I sent it" on the gift page and the parent hasn't marked it Received. */
+export function isAwaitingConfirm(gift: Pick<Gift, "source" | "received" | "moved">): boolean {
+  return gift.source === "page" && !gift.received && !gift.moved;
+}
+
 export interface GiftSummary {
   /** Sum of received gifts this calendar year (local time). */
   yearTotalCents: number;
@@ -58,7 +63,7 @@ export function summarizeGifts(gifts: readonly Gift[], now = new Date()): GiftSu
     const cents = g.received ? g.amount_cents ?? 0 : 0;
     if (new Date(g.created_at).getFullYear() === year) yearTotalCents += cents;
     if (!g.moved) unmovedCents += cents;
-    if (g.source === "page" && !g.received && !g.moved) pendingCents += g.amount_cents ?? 0;
+    if (isAwaitingConfirm(g)) pendingCents += g.amount_cents ?? 0;
     if (isNewGift(g)) newCount += 1;
   }
   return { yearTotalCents, unmovedCents, pendingCents, newCount, year };
@@ -69,7 +74,7 @@ export type GiftToDoKind = "confirm" | "thank" | "move";
 
 export const GIFT_TODO_MATCH: Record<GiftToDoKind, (g: Gift) => boolean> = {
   // A giver tapped "I sent it"; only the parent can say the money arrived.
-  confirm: (g) => g.source === "page" && !g.received && !g.moved,
+  confirm: isAwaitingConfirm,
   thank: (g) => g.received && !g.thanked,
   // The gifts behind summarizeGifts' unmovedCents.
   move: (g) => g.received && !g.moved && (g.amount_cents ?? 0) > 0,
@@ -89,6 +94,23 @@ export function giftToDoCounts(gifts: readonly Gift[], unmovedCents: number): Gi
     thank: thankNames.size,
     moveCents: unmovedCents,
   };
+}
+
+export type GiftStatusKey = "received" | "thanked" | "moved";
+
+/**
+ * The change to save when a Track it box is ticked or cleared. Money that's in
+ * the account has arrived, so Moved brings Received with it, and clearing
+ * Received clears Moved.
+ */
+export function giftStatusPatch(
+  gift: Pick<Gift, "received" | "moved">,
+  key: GiftStatusKey,
+  checked: boolean,
+): Partial<Record<GiftStatusKey, boolean>> {
+  if (key === "moved" && checked && !gift.received) return { moved: true, received: true };
+  if (key === "received" && !checked && gift.moved) return { received: false, moved: false };
+  return { [key]: checked };
 }
 
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });

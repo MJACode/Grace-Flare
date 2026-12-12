@@ -13,6 +13,17 @@ const state = vi.hoisted(() => ({
   events: [] as GiftEvent[],
   inserts: [] as { table: string; row: Record<string, unknown> }[],
   deletes: [] as string[],
+  rpcs: [] as { name: string; args: Record<string, unknown> }[],
+  userId: "owner-1",
+  toast: vi.fn(),
+}));
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: { id: state.userId }, session: null, loading: false, signOut: async () => {} }),
+}));
+vi.mock("@/hooks/use-toast", async (orig) => ({
+  ...(await orig<typeof import("@/hooks/use-toast")>()),
+  toast: state.toast,
 }));
 
 vi.mock("@/hooks/usePremium", () => ({
@@ -57,6 +68,15 @@ vi.mock("@/integrations/supabase/client", () => ({
                 : { data: [], error: null },
         );
       return self;
+    },
+    rpc: async (name: string, args: Record<string, unknown>) => {
+      state.rpcs.push({ name, args });
+      state.page = {
+        id: "p1", child_id: "c1", parent_id: "owner-1", token: "t".repeat(43), display_name: args.p_display_name,
+        note: null, ways_to_give: args.p_ways_to_give, is_active: true,
+        created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+      };
+      return { data: state.page, error: null };
     },
     storage: { from: () => ({}) },
   },
@@ -108,6 +128,9 @@ beforeEach(() => {
   state.events = [];
   state.inserts = [];
   state.deletes = [];
+  state.rpcs = [];
+  state.userId = "owner-1";
+  state.toast.mockReset();
 });
 
 function page(overrides: Record<string, unknown> = {}) {
@@ -129,7 +152,7 @@ describe("GiftSection", () => {
     renderSection();
     expect(await screen.findByText(`Confirmed gifts in ${new Date().getFullYear()}`)).toBeInTheDocument();
     expect(screen.getByText("$75", { selector: "p" })).toBeInTheDocument();
-    expect(screen.getByText("$50 not moved to an account yet")).toBeInTheDocument();
+    expect(screen.getByText("$50 ready to move to an account")).toBeInTheDocument();
     expect(screen.queryByText(/waiting for you to confirm/)).not.toBeInTheDocument();
     const log = screen.getByRole("list", { name: "Gifts" });
     expect(within(log).getByText("Rose")).toBeInTheDocument();
@@ -148,7 +171,7 @@ describe("GiftSection", () => {
     expect(screen.getByText("$10", { selector: "p" })).toBeInTheDocument();
     const log = screen.getByRole("list", { name: "Gifts" });
     expect(within(log).getByRole("button", { name: /Rose/ })).toHaveTextContent("To confirm");
-    expect(within(log).getByRole("button", { name: /Sam/ })).toHaveTextContent("Not received yet");
+    expect(within(log).getByRole("button", { name: /Sam/ })).toHaveTextContent("Expected");
     expect(within(log).getByRole("button", { name: /Lee/ })).toHaveTextContent("Received");
   });
 
@@ -172,6 +195,17 @@ describe("GiftSection", () => {
     renderSection();
     expect(await screen.findByTestId("premium-gate")).toHaveTextContent(/Share one link with family/);
     expect(screen.queryByRole("button", { name: /Add/ })).not.toBeInTheDocument();
+  });
+
+  it("tells a free co-parent whose plan turns gifting on, with no upgrade card", async () => {
+    state.hasPlus = false;
+    state.userId = "co-parent-1";
+    renderSection();
+    expect(
+      await screen.findByText("Gifts for Ada are part of Flare+. They turn on when the parent who added Ada has Flare+."),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("premium-gate")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 
   it("keeps the log readable after Flare+ lapses, without Add or tracking changes", async () => {
@@ -200,6 +234,125 @@ describe("GiftSection", () => {
     fireEvent.click(screen.getByRole("button", { name: /Rose/ }));
     await waitFor(() => expect(state.updates).toHaveLength(1));
     expect(state.updates[0]).toHaveProperty("viewed_at");
+  });
+});
+
+describe("Track it", () => {
+  it("marks a gift Received too when Moved is ticked first", async () => {
+    state.gifts = [gift({ id: "a", giver_name: "Rose", amount_cents: 20000 })];
+    renderSection();
+    fireEvent.click(await screen.findByRole("button", { name: /Rose/ }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Moved/ }));
+    await waitFor(() => expect(state.updates).toEqual([{ moved: true, received: true }]));
+  });
+
+  it("clears Moved when Received is unticked on a moved gift", async () => {
+    state.gifts = [gift({ id: "a", giver_name: "Rose", amount_cents: 20000, received: true, moved: true })];
+    renderSection();
+    fireEvent.click(await screen.findByRole("button", { name: /Rose/ }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Received/ }));
+    await waitFor(() => expect(state.updates).toEqual([{ received: false, moved: false }]));
+  });
+
+  it("ticks a box once when its words are tapped", async () => {
+    state.gifts = [gift({ id: "a", giver_name: "Rose", amount_cents: 20000, received: true })];
+    renderSection();
+    fireEvent.click(await screen.findByRole("button", { name: /Rose/ }));
+    fireEvent.click(await screen.findByText(/You've said thank you/));
+    await waitFor(() => expect(state.updates).toEqual([{ thanked: true }]));
+  });
+
+  it("says what a waiting page gift needs, and keeps it To confirm after Thanked", async () => {
+    state.gifts = [gift({ id: "a", giver_name: "Jo", source: "page", viewed_at: "2026-01-01T00:00:00Z" })];
+    const { unmount } = renderSection();
+    expect(await screen.findByRole("button", { name: /Confirm 1 gift/ })).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole("list", { name: "Gifts" })).getByRole("button", { name: /Jo/ }));
+    expect(await screen.findByText("Tick Received once you see the money.")).toBeInTheDocument();
+    unmount();
+
+    state.gifts = [gift({ id: "a", giver_name: "Jo", amount_cents: 4000, source: "page", thanked: true, viewed_at: "2026-01-01T00:00:00Z" })];
+    renderSection();
+    expect(await screen.findByRole("button", { name: /Confirm 1 gift/ })).toBeInTheDocument();
+    const log = screen.getByRole("list", { name: "Gifts" });
+    expect(within(log).getByRole("button", { name: /Jo/ })).toHaveTextContent("To confirm");
+    fireEvent.click(within(log).getByRole("button", { name: /Jo/ }));
+    expect(await screen.findByText("Tick Received once you see the money.")).toBeInTheDocument();
+  });
+
+  it("drops the Received line once a page gift is received", async () => {
+    state.gifts = [gift({ id: "a", giver_name: "Jo", source: "page", received: true, viewed_at: "2026-01-01T00:00:00Z" })];
+    renderSection();
+    fireEvent.click(within(await screen.findByRole("list", { name: "Gifts" })).getByRole("button", { name: /Jo/ }));
+    await screen.findByRole("checkbox", { name: /Thanked/ });
+    expect(screen.queryByText("Tick Received once you see the money.")).not.toBeInTheDocument();
+  });
+});
+
+describe("Gift page setup", () => {
+  it("closes after the first save and points to Send an invite", async () => {
+    renderSection();
+    fireEvent.click(await screen.findByRole("button", { name: "Set up" }));
+    fireEvent.change(await screen.findByLabelText("Name on the page"), { target: { value: "Ada" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create gift page" }));
+    await waitFor(() => expect(state.rpcs).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByLabelText("Name on the page")).not.toBeInTheDocument());
+    expect(state.toast).toHaveBeenCalledWith({ title: "Your gift page is ready", description: "Tap Send an invite to share it." });
+    expect(await screen.findByRole("button", { name: /Send an invite/ })).toBeInTheDocument();
+  });
+
+  it("names the missing field, links the error to it and moves focus there", async () => {
+    renderSection();
+    fireEvent.click(await screen.findByRole("button", { name: "Set up" }));
+    const name = await screen.findByLabelText("Name on the page");
+    fireEvent.click(screen.getByRole("button", { name: "Create gift page" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Add a name for the page to finish.");
+    expect(name).toHaveAttribute("aria-invalid", "true");
+    expect(name).toHaveAccessibleDescription(/Add the name relatives will see\./);
+    await waitFor(() => expect(name).toHaveFocus());
+    expect(state.rpcs).toEqual([]);
+  });
+
+  it("labels each way's field and points at the one that needs a fix", async () => {
+    renderSection();
+    fireEvent.click(await screen.findByRole("button", { name: "Set up" }));
+    fireEvent.change(await screen.findByLabelText("Name on the page"), { target: { value: "Ada" } });
+    fireEvent.click(screen.getByRole("switch", { name: "Venmo" }));
+    const venmo = screen.getByLabelText("Venmo username");
+    fireEvent.click(screen.getByRole("button", { name: "Create gift page" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Check your Venmo details to finish.");
+    expect(venmo).toHaveAttribute("aria-invalid", "true");
+    expect(venmo).toHaveAccessibleDescription();
+    await waitFor(() => expect(venmo).toHaveFocus());
+  });
+
+  it("asks for the 529 plan name when the gift code is fine", async () => {
+    renderSection();
+    fireEvent.click(await screen.findByRole("button", { name: "Set up" }));
+    fireEvent.change(await screen.findByLabelText("Name on the page"), { target: { value: "Ada" } });
+    fireEvent.click(screen.getByRole("switch", { name: "529 gift code" }));
+    fireEvent.change(screen.getByLabelText("Gift code"), { target: { value: "AB12-CD" } });
+    const plan = screen.getByLabelText("Plan name");
+    fireEvent.click(screen.getByRole("button", { name: "Create gift page" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Add your 529 plan name to finish.");
+    expect(plan).toHaveAttribute("aria-invalid", "true");
+    await waitFor(() => expect(plan).toHaveFocus());
+  });
+});
+
+describe("adding a gift", () => {
+  it("shows a fixed $ and explains a bad amount at the field", async () => {
+    renderSection();
+    fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+    fireEvent.change(await screen.findByLabelText("From"), { target: { value: "Rose" } });
+    const amount = screen.getByLabelText("Amount (optional)");
+    expect(amount.parentElement).toHaveTextContent("$");
+    fireEvent.change(amount, { target: { value: "abc" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add gift" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Check the amount to save.");
+    expect(amount).toHaveAttribute("aria-invalid", "true");
+    expect(amount).toHaveAccessibleDescription("Enter an amount like 50 or 25.50.");
+    await waitFor(() => expect(amount).toHaveFocus());
+    expect(state.inserts).toEqual([]);
   });
 });
 
@@ -299,6 +452,8 @@ describe("To do", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Confirm 2 gifts/ }));
     expect(await screen.findByText("To confirm (2)")).toBeInTheDocument();
+    expect(screen.getByText("Showing 2 gifts: to confirm.")).toHaveAttribute("role", "status");
+    await waitFor(() => expect(screen.getByRole("heading", { name: "All gifts" })).toHaveFocus());
     const log = screen.getByRole("list", { name: "Gifts" });
     expect(within(log).getAllByRole("button").map((b) => b.textContent)).toEqual([
       expect.stringContaining("Rose"),
@@ -343,6 +498,15 @@ describe("Events", () => {
     expect(screen.getByRole("button", { name: "Birthday" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.change(screen.getByLabelText("Date (optional)"), { target: { value: "2027-03-14" } });
     expect(name.value).toBe("Ada's 1st birthday");
+
+    const goal = screen.getByLabelText("Goal (optional)");
+    expect(goal.parentElement).toHaveTextContent("$");
+    fireEvent.change(goal, { target: { value: "lots" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save event" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Check the goal to save.");
+    expect(goal).toHaveAccessibleDescription("Enter an amount like 50 or 25.50.");
+    await waitFor(() => expect(goal).toHaveFocus());
+    expect(state.inserts).toEqual([]);
 
     const progress = screen.getByRole("switch", { name: /Show progress to family/ });
     expect(progress).toBeDisabled();
@@ -428,11 +592,15 @@ describe("Events", () => {
     state.events = [event({ id: "e1", name: "Ada's party", occasion: "baby_shower", event_date: "2027-03-14" })];
     renderSection();
     fireEvent.click(await screen.findByRole("button", { name: "Share Ada's party" }));
-    expect(await screen.findByLabelText("Event name (optional)")).toHaveValue("Ada's party");
-    expect(screen.getByLabelText("Date (optional)")).toHaveValue("2027-03-14");
-    expect(screen.getByRole("button", { name: "Baby shower" })).toHaveAttribute("aria-pressed", "true");
+    expect(await screen.findByText("To change these, edit the event.")).toBeInTheDocument();
+    expect(within(screen.getByRole("dialog")).getByText("Mar 14, 2027")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Event name (optional)")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Date (optional)")).not.toBeInTheDocument();
+    expect((screen.getByLabelText("Message") as HTMLTextAreaElement).value).toMatch(/^You're invited to Ada's party on Sunday, March 14!/);
+    expect(screen.queryByRole("group", { name: "Occasion" })).not.toBeInTheDocument();
     const email = screen.getByRole("link", { name: /Email/ });
     expect(email.getAttribute("href")).toContain(encodeURIComponent(`/gift/${"t".repeat(43)}?e=e1&for=baby_shower`));
+    expect(email.getAttribute("href")).toContain(`subject=${encodeURIComponent("Ada's party")}&`);
   });
 
   it("keeps events readable after Flare+ lapses, with delete but no changes", async () => {

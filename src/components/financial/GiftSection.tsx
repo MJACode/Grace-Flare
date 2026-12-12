@@ -13,6 +13,7 @@ import { GiftDetailSheet } from "@/components/financial/GiftDetailSheet";
 import { GiftLog } from "@/components/financial/GiftLog";
 import { GiftPageSheet } from "@/components/financial/GiftPageSheet";
 import { InviteComposer } from "@/components/financial/InviteComposer";
+import { useAuth } from "@/hooks/useAuth";
 import { useChildOwnerPremium } from "@/hooks/usePremium";
 import { useGiftEvents } from "@/hooks/useGiftEvents";
 import { useGiftPage, type GiftPage } from "@/hooks/useGiftPage";
@@ -58,6 +59,7 @@ export function GiftSection({ child, contributionUrl }: GiftSectionProps) {
   const giftPage = useGiftPage(child.id);
   const giftEvents = useGiftEvents(child.id);
   const { isChildOwnerPremium: hasPlus, isLoading: plusLoading } = useChildOwnerPremium(child.id);
+  const { user } = useAuth();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [pageSheetOpen, setPageSheetOpen] = useState(false);
   // "page" = the general invite; an event id = that event's invite.
@@ -70,6 +72,7 @@ export function GiftSection({ child, contributionUrl }: GiftSectionProps) {
   const [filter, setFilter] = useState<GiftToDoKind | null>(null);
   const [showAll, setShowAll] = useState(false);
   const logRef = useRef<HTMLDivElement>(null);
+  const logHeadingRef = useRef<HTMLHeadingElement>(null);
 
   const today = todayKey();
   const selected = gifts.gifts.find((g) => g.id === selectedId) ?? null;
@@ -104,15 +107,21 @@ export function GiftSection({ child, contributionUrl }: GiftSectionProps) {
 
   const selectToDo = (kind: GiftToDoKind) => {
     setFilter(kind);
-    window.setTimeout(() => logRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" }), 0);
+    window.setTimeout(() => {
+      logHeadingRef.current?.focus({ preventScroll: true });
+      logRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    }, 0);
   };
 
   if (gifts.isLoading || giftPage.isLoading || giftEvents.isLoading || plusLoading) {
     return (
-      <section className="space-y-3" aria-busy>
-        <h2 className="font-display font-bold text-lg">Gifts for {firstName}</h2>
-        <Skeleton className="h-24 rounded-2xl" />
-      </section>
+      <>
+        <section className="space-y-3" aria-busy>
+          <h2 className="font-display font-bold text-lg">Gifts for {firstName}</h2>
+          <Skeleton className="h-24 rounded-2xl" />
+        </section>
+        <p className="sr-only" role="status">Loading gifts…</p>
+      </>
     );
   }
 
@@ -142,7 +151,23 @@ export function GiftSection({ child, contributionUrl }: GiftSectionProps) {
 
   const hasData = gifts.gifts.length > 0 || !!giftPage.page || giftEvents.events.length > 0;
 
-  // Free family with nothing saved: one card that explains gifting.
+  // Free family with nothing saved: one card that explains gifting. Only the
+  // parent who added the child can turn it on, so only they get the Flare+ link.
+  if (!hasPlus && !hasData && user && user.id !== child.parent_id) {
+    return (
+      <section className="space-y-3">
+        <h2 className="font-display font-bold text-lg">Gifts for {firstName}</h2>
+        <Card className="border-0">
+          <CardContent className="p-4">
+            <p className="text-sm">
+              Gifts for {firstName} are part of Flare+. They turn on when the parent who added {firstName} has Flare+.
+            </p>
+          </CardContent>
+        </Card>
+      </section>
+    );
+  }
+
   if (!hasPlus && !hasData) {
     return (
       <section className="space-y-3">
@@ -175,7 +200,7 @@ export function GiftSection({ child, contributionUrl }: GiftSectionProps) {
               <p className="text-sm text-muted-foreground">{formatCents(summary.pendingCents)} waiting for you to confirm</p>
             )}
             {summary.unmovedCents > 0 && (
-              <p className="text-sm text-muted-foreground">{formatCents(summary.unmovedCents)} not moved to an account yet</p>
+              <p className="text-sm text-muted-foreground">{formatCents(summary.unmovedCents)} ready to move to an account</p>
             )}
           </CardContent>
         </Card>
@@ -234,7 +259,9 @@ export function GiftSection({ child, contributionUrl }: GiftSectionProps) {
 
       <div ref={logRef} className="space-y-3 scroll-mt-4">
         <div className="flex items-center justify-between gap-3">
-          <h3 className="font-display font-bold text-base">All gifts</h3>
+          <h3 ref={logHeadingRef} tabIndex={-1} className="font-display font-bold text-base focus:outline-none">
+            All gifts
+          </h3>
           {hasPlus && (
             <Button variant="outline" size="sm" className="touch-target shrink-0" onClick={() => setAddOpen(true)}>
               <Plus className="w-4 h-4 mr-1" /> Add
@@ -242,6 +269,11 @@ export function GiftSection({ child, contributionUrl }: GiftSectionProps) {
           )}
         </div>
 
+        <p className="sr-only" role="status">
+          {filter
+            ? `Showing ${filtered.length} ${filtered.length === 1 ? "gift" : "gifts"}: ${FILTER_LABELS[filter].toLowerCase()}.`
+            : ""}
+        </p>
         {filter && (
           <div className="flex items-center justify-between gap-2 rounded-xl bg-muted pl-3">
             <p className="text-sm font-semibold">

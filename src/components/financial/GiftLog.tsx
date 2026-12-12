@@ -1,7 +1,7 @@
-import { format } from "date-fns";
 import { Check, ChevronRight, Video } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { formatCents, isNewGift, videoState, type Gift } from "@/lib/gifts";
+import { formatCents, isAwaitingConfirm, isNewGift, videoState, type Gift } from "@/lib/gifts";
+import { formatGiftDay } from "@/lib/giftEvents";
 
 interface GiftLogProps {
   gifts: readonly Gift[];
@@ -14,10 +14,10 @@ interface GiftLogProps {
 function statusLine(gift: Gift): string {
   if (gift.moved) return "Moved";
   // A giver tapped "I sent it"; only the parent can say the money arrived.
-  if (!gift.received && gift.source === "page") return "To confirm";
+  if (isAwaitingConfirm(gift)) return "To confirm";
   if (gift.thanked) return "Thanked";
   if (gift.received) return "Received";
-  return "Not received yet";
+  return "Expected";
 }
 
 export function GiftRow({ gift, onOpen, eventName }: { gift: Gift; onOpen: (gift: Gift) => void; eventName?: string }) {
@@ -35,20 +35,18 @@ export function GiftRow({ gift, onOpen, eventName }: { gift: Gift; onOpen: (gift
           <p className="text-sm font-semibold flex items-center gap-2 min-w-0">
             <span className="truncate">{gift.giver_name}</span>
             {fresh && (
-              <span className="shrink-0 rounded-full bg-accent/15 px-2 py-0.5 text-xs font-semibold text-accent">New</span>
+              <span className="shrink-0 rounded-full bg-accent px-2 py-0.5 text-xs font-semibold text-accent-foreground">New</span>
             )}
             {hasVideo && <Video className="w-4 h-4 shrink-0 text-muted-foreground" aria-label="Has a video" />}
           </p>
           <p className="text-xs text-muted-foreground truncate">
-            {format(new Date(gift.created_at), "MMM d")} ·{" "}
+            {formatGiftDay(gift.created_at)} ·{" "}
             {eventName && <>{eventName} · </>}
-            <span
-              className={cn(
-                gift.moved && "text-finance font-semibold",
-                status === "To confirm" && "text-accent font-semibold",
+            <span className={cn((gift.moved || status === "To confirm") && "text-foreground font-semibold")}>
+              {gift.moved && <Check className="inline w-3 h-3 mr-0.5 text-finance" aria-hidden />}
+              {status === "To confirm" && (
+                <span className="inline-block w-2 h-2 mr-1 rounded-full bg-accent align-baseline" aria-hidden />
               )}
-            >
-              {gift.moved && <Check className="inline w-3 h-3 mr-0.5" />}
               {status}
             </span>
           </p>

@@ -1,7 +1,7 @@
 // Invite composer for a Baby Future Fund gift page (spec 003, User Story 6).
 // The parent picks an occasion, edits a starting message, optionally adds an
-// event name and date, a photo and a card design, and sends it from their own
-// phone. Nothing here is saved or uploaded (FR-020, FR-022). GiftSection mounts
+// event name and date (a saved event's own occasion, name and date are fixed),
+// a photo and a card design, and sends it from their own phone. Nothing here is saved or uploaded (FR-020, FR-022). GiftSection mounts
 // this only while the sheet is open, so the photo, message and event details
 // are dropped (and the photo's pixels released) when it closes.
 
@@ -14,13 +14,14 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/hooks/use-toast";
 import { OCCASION_LABELS, type GiftOccasion } from "@/lib/gifts";
-import { eventOccasion, type GiftEvent } from "@/lib/giftEvents";
+import { eventOccasion, formatEventDay, type GiftEvent } from "@/lib/giftEvents";
 import {
   INVITE_OCCASIONS,
   MAX_EVENT_NAME,
   MAX_INVITE_MESSAGE,
   inviteMailto,
   inviteShareText,
+  inviteSubject,
   inviteTemplate,
   inviteUrl,
 } from "@/lib/giftInvites";
@@ -42,7 +43,7 @@ interface InviteComposerProps {
   /** The gift page's display name (what relatives already see) and link. */
   displayName: string;
   pageUrl: string;
-  /** A saved event to invite to: starts from its occasion, name and date, and links to it. */
+  /** A saved event to invite to: uses its occasion, name and date, and links to it. */
   event?: Pick<GiftEvent, "id" | "occasion" | "name" | "event_date"> | null;
 }
 
@@ -63,13 +64,14 @@ function shareErrorMessage(err: unknown): string {
 }
 
 export function InviteComposer({ open, onOpenChange, displayName, pageUrl, event }: InviteComposerProps) {
-  const [occasion, setOccasion] = useState<GiftOccasion>(() => (event ? eventOccasion(event) : "birthday"));
+  const [picked, setPicked] = useState<GiftOccasion>("just_because");
+  const occasion = event ? eventOccasion(event) : picked;
   const [eventName, setEventName] = useState(event?.name ?? "");
   const [eventDate, setEventDate] = useState(event?.event_date ?? "");
   const [message, setMessage] = useState(() =>
     inviteTemplate({
       name: displayName,
-      occasion: event ? eventOccasion(event) : "birthday",
+      occasion,
       eventName: event?.name,
       eventDate: event?.event_date ?? undefined,
     }),
@@ -178,7 +180,7 @@ export function InviteComposer({ open, onOpenChange, displayName, pageUrl, event
   };
 
   const text = inviteShareText(message, url);
-  const title = `A gift for ${displayName}`;
+  const title = inviteSubject({ name: displayName, eventName });
   const tooLong = message.length > MAX_INVITE_MESSAGE;
   const cardPending = !!design && (photoLoading || rendering || (!card && !cardError));
 
@@ -225,40 +227,52 @@ export function InviteComposer({ open, onOpenChange, displayName, pageUrl, event
         </SheetHeader>
 
         <div className="mt-5 space-y-5">
-          <fieldset className="space-y-2">
-            <legend className="text-sm font-semibold mb-2">Occasion</legend>
-            <div className="flex flex-wrap gap-2">
-              {INVITE_OCCASIONS.map((o) => (
-                <Button
-                  key={o}
-                  type="button"
-                  variant={occasion === o ? "default" : "outline"}
-                  className="touch-target rounded-full"
-                  aria-pressed={occasion === o}
-                  onClick={() => setOccasion(o)}
-                >
-                  {OCCASION_LABELS[o]}
-                </Button>
-              ))}
-            </div>
-          </fieldset>
+          {!event && (
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-semibold mb-2">Occasion</legend>
+              <div className="flex flex-wrap gap-2">
+                {INVITE_OCCASIONS.map((o) => (
+                  <Button
+                    key={o}
+                    type="button"
+                    variant={occasion === o ? "default" : "outline"}
+                    className="touch-target rounded-full"
+                    aria-pressed={occasion === o}
+                    onClick={() => setPicked(o)}
+                  >
+                    {OCCASION_LABELS[o]}
+                  </Button>
+                ))}
+              </div>
+            </fieldset>
+          )}
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="invite-event">Event name (optional)</Label>
-              <Input
-                id="invite-event"
-                value={eventName}
-                maxLength={MAX_EVENT_NAME}
-                placeholder={`${displayName}'s birthday party`}
-                onChange={(e) => setEventName(e.target.value)}
-              />
+          {event ? (
+            <div className="rounded-xl bg-muted p-3 space-y-0.5">
+              <p className="text-sm font-semibold break-words">{event.name}</p>
+              {formatEventDay(event.event_date) && (
+                <p className="text-sm text-muted-foreground">{formatEventDay(event.event_date)}</p>
+              )}
+              <p className="text-xs text-muted-foreground">To change these, edit the event.</p>
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="invite-date">Date (optional)</Label>
-              <Input id="invite-date" type="date" value={eventDate} onChange={(e) => setEventDate(e.target.value)} />
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="invite-event">Event name (optional)</Label>
+                <Input
+                  id="invite-event"
+                  value={eventName}
+                  maxLength={MAX_EVENT_NAME}
+                  placeholder={`${displayName}'s birthday party`}
+                  onChange={(e) => setEventName(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="invite-date">Date (optional)</Label>
+                <Input id="invite-date" type="date" value={eventDate} onChange={(e) => setEventDate(e.target.value)} />
+              </div>
             </div>
-          </div>
+          )}
 
           <div className="space-y-1.5">
             <div className="flex items-baseline justify-between">
@@ -287,7 +301,7 @@ export function InviteComposer({ open, onOpenChange, displayName, pageUrl, event
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="touch-target text-xs"
+                  className="touch-target text-sm"
                   onClick={() => setEdited(false)}
                 >
                   Use suggested message
@@ -398,11 +412,16 @@ export function InviteComposer({ open, onOpenChange, displayName, pageUrl, event
                 </Button>
               )}
             </div>
-            {copiedNote && (
-              <p className="text-sm text-muted-foreground flex items-start gap-1.5" aria-live="polite">
-                <Check className="w-4 h-4 mt-0.5 text-primary shrink-0" /> {copiedNote}
-              </p>
-            )}
+            <p
+              className={copiedNote ? "text-sm text-muted-foreground flex items-start gap-1.5" : "sr-only"}
+              aria-live="polite"
+            >
+              {copiedNote && (
+                <>
+                  <Check className="w-4 h-4 mt-0.5 text-primary shrink-0" aria-hidden /> {copiedNote}
+                </>
+              )}
+            </p>
             <p className="text-xs text-muted-foreground">
               {event
                 ? `The link opens your gift page for ${event.name}, so gifts from it are grouped with this event.`

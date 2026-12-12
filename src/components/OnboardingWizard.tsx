@@ -109,7 +109,7 @@ const INTEREST_OPTIONS: { id: PrimaryInterest; label: string; preview: string }[
   { id: "speech", label: "Speech and language",
     preview: "The Word Journal tracks language development from first words to sentences." },
   { id: "financial", label: "Baby Future Fund",
-    preview: "Answer two quick questions and see which accounts to open for your baby — and how to open them." },
+    preview: "Answer four quick questions and see which accounts to look into for your baby, and how to open them." },
 ];
 
 const INTEREST_CTA: Record<PrimaryInterest, { label: string; route: string }> = {

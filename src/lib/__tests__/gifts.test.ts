@@ -1,4 +1,16 @@
-import { formatCents, isNewGift, parseDollars, STALE_PENDING_MS, summarizeGifts, videoState, type Gift } from "@/lib/gifts";
+import {
+  formatCents,
+  GIFT_TODO_MATCH,
+  giftStatusPatch,
+  giftToDoCounts,
+  isAwaitingConfirm,
+  isNewGift,
+  parseDollars,
+  STALE_PENDING_MS,
+  summarizeGifts,
+  videoState,
+  type Gift,
+} from "@/lib/gifts";
 import {
   GIFT_WAY_HINTS,
   GIFT_WAY_LABELS,
@@ -70,6 +82,21 @@ describe("summarizeGifts", () => {
     expect(s.yearTotalCents).toBe(10000);
   });
 
+  it("keeps a page gift To confirm until it's marked Received, thanked or not", () => {
+    const thanked = gift({ id: "n", source: "page", amount_cents: 4000, thanked: true });
+    const waiting = gift({ id: "w", source: "page", amount_cents: 2500 });
+    expect(isAwaitingConfirm(thanked)).toBe(true);
+    expect(isAwaitingConfirm(waiting)).toBe(true);
+    expect(isAwaitingConfirm(gift({ source: "page", received: true }))).toBe(false);
+    expect(isAwaitingConfirm(gift({ source: "manual" }))).toBe(false);
+    const s = summarizeGifts([thanked, waiting], now);
+    expect(s.pendingCents).toBe(6500);
+    expect(s.yearTotalCents).toBe(0);
+    expect(s.unmovedCents).toBe(0);
+    expect(giftToDoCounts([thanked, waiting], s.unmovedCents)).toEqual({ confirm: 2, thank: 0, moveCents: 0 });
+    expect(GIFT_TODO_MATCH.confirm(thanked)).toBe(true);
+  });
+
   it("counts only unopened page gifts as new", () => {
     const s = summarizeGifts(
       [
@@ -85,6 +112,25 @@ describe("summarizeGifts", () => {
 
   it("is all zeros with no gifts", () => {
     expect(summarizeGifts([], now)).toEqual({ yearTotalCents: 0, unmovedCents: 0, pendingCents: 0, newCount: 0, year: 2026 });
+  });
+});
+
+describe("giftStatusPatch", () => {
+  it("marks a gift received when it's marked moved, so the money counts", () => {
+    expect(giftStatusPatch(gift(), "moved", true)).toEqual({ moved: true, received: true });
+    expect(giftStatusPatch(gift({ received: true }), "moved", true)).toEqual({ moved: true });
+  });
+
+  it("clears moved when received is cleared", () => {
+    expect(giftStatusPatch(gift({ received: true, moved: true }), "received", false)).toEqual({ received: false, moved: false });
+    expect(giftStatusPatch(gift({ received: true }), "received", false)).toEqual({ received: false });
+  });
+
+  it("changes one box at a time otherwise", () => {
+    expect(giftStatusPatch(gift(), "received", true)).toEqual({ received: true });
+    expect(giftStatusPatch(gift({ received: true, moved: true }), "moved", false)).toEqual({ moved: false });
+    expect(giftStatusPatch(gift(), "thanked", true)).toEqual({ thanked: true });
+    expect(giftStatusPatch(gift({ thanked: true }), "thanked", false)).toEqual({ thanked: false });
   });
 });
 
