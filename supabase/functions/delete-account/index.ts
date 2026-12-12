@@ -11,12 +11,18 @@
 //   RPC (which is itself SECURITY DEFINER and uses `auth.uid()`) using a
 //   user-scoped client so the RPC sees the right uid.
 //
+// Sign in with Apple: before anything is deleted we revoke the user's Apple
+// link (POST appleid.apple.com/auth/revoke with the refresh token captured at
+// sign-in), as App Store Review Guideline 5.1.1(v) requires. This is best
+// effort and never blocks the deletion; see _shared/appleSiwa.ts.
+//
 // Required env vars (all set by Supabase by default):
 //   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_ANON_KEY
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { purgeUserStorage } from "../_shared/storagePurge.ts";
+import { revokeAppleLinkForUser, type SiwaStore } from "../_shared/appleSiwa.ts";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -72,7 +78,16 @@ serve(async (req) => {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
-  // Storage cleanup first. If a bucket fails we log and continue — the SQL
+  // Revoke the Sign in with Apple link first: the stored token is deleted with
+  // the auth user, so this is the only chance. Never throws; a missing token,
+  // missing secrets or an Apple error is logged and the deletion carries on.
+  const appleRevoke = await revokeAppleLinkForUser({
+    admin: admin as unknown as SiwaStore,
+    uid,
+    isAppleUser: userData.user.identities?.some((i) => i.provider === "apple") ?? false,
+  });
+
+  // Storage cleanup next. If a bucket fails we log and continue — the SQL
   // helper will still run and the orphaned files can be swept later. No
   // bucket is child-scoped (all keys are `{uid}/...`), so nothing here needs
   // the children rows the RPC is about to delete.
@@ -87,5 +102,5 @@ serve(async (req) => {
     );
   }
 
-  return jsonResponse({ ok: true, uid, storage: storageResults });
+  return jsonResponse({ ok: true, uid, storage: storageResults, appleRevoke });
 });

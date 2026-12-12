@@ -4187,3 +4187,17 @@ This is a pre-review by an AI assistant, not legal advice. A licensed attorney m
 3. Founder decision needed: a note that came with no money stays in To confirm, and the only ways to clear it are ticking Received or deleting it. Letting Thanked clear it would amend spec 003 decision 2026-12-10 #2, so it was left out of this batch. P3.
 4. Not checked on a phone: the camera-or-library picker on a browser that can't record in the page. P2.
 5. Backend, own PR: when the Storage purge fails for a bucket during account deletion, files stay under `{uid}/` with no job to remove them (A6). Add a retry or a sweep, or stop before the row delete as single-gift deletion does. Not caused by this change. P1.
+
+## 2026-12-11 — Sign in with Apple: revoke the Apple link when an account is deleted
+
+**Reviewer:** in-house (Claude, `backend` + `legal` pass pending). **Risk level:** Low. **Change:** deletion behavior; no Privacy Policy text edited yet.
+
+App Store Review Guideline 5.1.1(v) and Apple's account-deletion guidance require an app that offers Sign in with Apple to revoke the user's Apple token when the account is deleted. Deleting our rows alone leaves Grace Flare in the person's "Apps Using Apple ID" with an active link, which would make the Privacy Policy's deletion promise untrue for Apple users.
+
+**What changed:** at iOS Apple sign-in the app sends Apple's one-time authorization code to the new `apple-siwa-token` function, which exchanges it at Apple and stores the refresh token in `public.apple_siwa_tokens` (service role only, RLS on, no client policy, cascades with the auth user). `delete-account` and `inactive-account-purge` call Apple's revoke endpoint with that token before deleting the user. A missing token, missing secrets or an Apple error is logged and never blocks the deletion.
+
+**New data held:** an Apple refresh token per Apple user, until the account is deleted. It is a credential for revoking the link, not child data, and Apple is an identity provider, not a subprocessor.
+
+**Open for the legal pass:** (a) whether Privacy § 8 (deletion) should name the Apple link revocation, and § 3 the stored token; (b) Apple users who signed in on the web (OAuth) are not covered, only native iOS.
+
+**Code refs:** `supabase/functions/_shared/appleSiwa.ts`, `supabase/functions/apple-siwa-token/index.ts`, `supabase/functions/delete-account/index.ts`, `supabase/functions/inactive-account-purge/index.ts`, `supabase/migrations/20261211120000_apple_siwa_tokens.sql`, `src/lib/socialAuth.ts`.

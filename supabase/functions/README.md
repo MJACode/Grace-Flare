@@ -45,6 +45,15 @@ provided by the platform.
 | `APNS_KEY_ID` | check-notifications | 10-char Key ID of that key (Apple Developer → Keys) |
 | `APNS_TEAM_ID` | check-notifications | 10-char Apple Developer Team ID |
 | `APNS_TOPIC` | check-notifications | Optional. Defaults to `com.graceflare.app` |
+| `APPLE_SIWA_KEY_ID` | apple-siwa-token, delete-account, inactive-account-purge (`_shared/appleSiwa.ts`) | Key ID of a `.p8` key with **Sign in with Apple** enabled (Apple Developer → Keys). An existing APNs key can be reused only if that service is ticked on it. |
+| `APPLE_SIWA_PRIVATE_KEY` | same | Full contents of that `AuthKey_XXXXXXXXXX.p8` (PKCS#8 PEM). Real newlines or `\n` escapes both work. |
+| `APPLE_SIWA_TEAM_ID` | same | Optional. Falls back to `APNS_TEAM_ID` |
+| `APPLE_SIWA_CLIENT_ID` | same | Optional. The app's bundle id; defaults to `com.graceflare.app` |
+
+If `APPLE_SIWA_KEY_ID` / `APPLE_SIWA_PRIVATE_KEY` (or a team id) is missing,
+`apple-siwa-token` answers `{ stored: false, reason: "not_configured" }` and
+delete-account skips the Apple revoke (it logs `apple_revoke_not_configured`
+for a user who has a stored token) and deletes the account as usual.
 
 If any of `APNS_KEY` / `APNS_KEY_ID` / `APNS_TEAM_ID` is missing,
 check-notifications logs `push: APNS_* secrets not set, in-app only` and

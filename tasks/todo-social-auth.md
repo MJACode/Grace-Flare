@@ -34,6 +34,7 @@ Founder decisions (2026-12-10):
 ### Founder manual steps (I can't do these from here)
 - [ ] Google Cloud: OAuth client IDs (web + iOS), with the Supabase callback URL authorized.
 - [ ] Apple Developer: Services ID, Sign in with Apple key, the capability on the app ID, and the Resend domain registered in Private Email Relay.
+- [ ] Account deletion must revoke the Apple link (Guideline 5.1.1(v)): set Supabase function secrets `APPLE_SIWA_KEY_ID` and `APPLE_SIWA_PRIVATE_KEY` (the Sign in with Apple `.p8`; Team ID reuses `APNS_TEAM_ID`, client id defaults to `com.graceflare.app`). Do this BEFORE turning on `VITE_SOCIAL_AUTH_ENABLED` / `APPLE_SIGN_IN_ENABLED`. Code: `_shared/appleSiwa.ts`, `apple-siwa-token`, `delete-account`, `inactive-account-purge`. Web (OAuth) Apple sign-ups are not covered yet.
 - [ ] Supabase → Auth → Providers: enable Google and Apple, paste the IDs and secrets, and add the iOS client ID to the authorized client IDs.
 - [ ] Xcode: add the Sign in with Apple capability and the Google URL scheme in Info.plist.
 

@@ -21,6 +21,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { bearerMatchesSecret } from "../_shared/serviceRoleAuth.ts";
 import { purgeUserStorage } from "../_shared/storagePurge.ts";
+import { revokeAppleLinkForUser, type SiwaStore } from "../_shared/appleSiwa.ts";
 import { inactiveWarningEmailHtml } from "../_shared/emailTemplates.ts";
 
 const INACTIVE_THRESHOLD_DAYS = 730; // 24 months
@@ -201,6 +202,9 @@ serve(async (req) => {
       // deletes); see _shared/storagePurge.ts for the bucket list. A bucket
       // failure is logged there and does not block the DB purge.
       if (warnedAt && warnedAt < purgeCutoffIso) {
+        // Sign in with Apple: revoke the Apple link before the user row (and
+        // the stored token with it) is deleted. Best effort, never throws.
+        await revokeAppleLinkForUser({ admin: admin as unknown as SiwaStore, uid: c.id });
         await purgeUserStorage(admin.storage, c.id);
         const { error: purgeErr } = await admin.rpc("purge_inactive_account", {
           _target_uid: c.id,
