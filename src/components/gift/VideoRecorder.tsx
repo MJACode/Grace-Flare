@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Video, Upload, RotateCcw, Trash2, Square } from "lucide-react";
 import { MAX_GIFT_VIDEO_SECONDS } from "@/lib/giftPageApi";
-import { readVideoDuration, videoFileProblem } from "@/lib/giftVideoFile";
+import { formatTimeLeft, readVideoDuration, videoFileProblem } from "@/lib/giftVideoFile";
 
 export interface RecordedVideo {
   blob: Blob;
@@ -42,6 +42,7 @@ export function VideoRecorder({ value, onChange, disabled, onBusyChange }: Props
   const [mode, setMode] = useState<Mode>("idle");
   const [elapsed, setElapsed] = useState(0);
   const [problem, setProblem] = useState<string | null>(null);
+  const [stopped, setStopped] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const liveRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -140,6 +141,7 @@ export function VideoRecorder({ value, onChange, disabled, onBusyChange }: Props
     };
     rec.onstop = () => {
       recorderRef.current = null;
+      setStopped(true);
       const seconds = Math.min((Date.now() - started) / 1000, MAX_GIFT_VIDEO_SECONDS);
       stopStream();
       setMode("idle");
@@ -163,6 +165,7 @@ export function VideoRecorder({ value, onChange, disabled, onBusyChange }: Props
       return;
     }
     setElapsed(0);
+    setStopped(false);
     setMode("recording");
     timerRef.current = window.setInterval(() => {
       const s = Math.floor((Date.now() - started) / 1000);
@@ -187,7 +190,7 @@ export function VideoRecorder({ value, onChange, disabled, onBusyChange }: Props
     if (!file) return;
     setProblem(null);
     const seconds = await readVideoDuration(file);
-    const issue = videoFileProblem(file, seconds);
+    const issue = videoFileProblem(file, seconds, recordable);
     if (issue) {
       setProblem(issue);
       return;
@@ -196,16 +199,16 @@ export function VideoRecorder({ value, onChange, disabled, onBusyChange }: Props
   };
 
   const left = Math.max(0, MAX_GIFT_VIDEO_SECONDS - elapsed);
+  // Spoken only twice, so a screen reader doesn't talk over the message being recorded.
+  const spoken = mode === "recording" ? (left <= 10 ? "10 seconds left." : "") : stopped ? "Recording stopped." : "";
 
   return (
     <div className="space-y-3">
+      <p role="status" className="sr-only">{spoken}</p>
       <input
         ref={fileRef}
         type="file"
         accept="video/mp4,video/quicktime,video/webm"
-        // Only when in-page recording isn't available: `capture` opens the
-        // camera instead of the library, so "Choose a video" must not set it.
-        capture={recordable ? undefined : "user"}
         className="hidden"
         onChange={onFile}
         data-testid="gift-video-file"
@@ -234,8 +237,8 @@ export function VideoRecorder({ value, onChange, disabled, onBusyChange }: Props
           <div className="relative">
             <video ref={liveRef} muted playsInline className="w-full rounded-xl bg-foreground/90 aspect-video object-cover -scale-x-100" />
             {mode === "recording" && (
-              <span className="absolute top-2 right-2 rounded-full bg-background/90 px-2.5 py-1 text-xs font-semibold tabular-nums" aria-live="polite">
-                0:{String(left).padStart(2, "0")} left
+              <span className="absolute top-2 right-2 rounded-full bg-background/90 px-2.5 py-1 text-xs font-semibold tabular-nums">
+                {formatTimeLeft(left)} left
               </span>
             )}
           </div>
@@ -267,7 +270,7 @@ export function VideoRecorder({ value, onChange, disabled, onBusyChange }: Props
         </div>
       )}
 
-      <p className="text-xs text-muted-foreground">Up to {MAX_GIFT_VIDEO_SECONDS} seconds. Only the parents can watch it.</p>
+      <p className="text-xs text-muted-foreground">Up to {MAX_GIFT_VIDEO_SECONDS} seconds, so keep it short. Only the parents can watch it.</p>
       {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
     </div>
   );

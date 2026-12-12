@@ -301,6 +301,9 @@ describe("FinancialTab accounts", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(screen.getByText(/4 to 40 letters/)).toBeInTheDocument();
     expect(screen.getByText(/starting with https/)).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Check the gift code to save.");
+    expect(screen.getByLabelText("Gift code")).toHaveAccessibleDescription(/4 to 40 letters/);
+    await waitFor(() => expect(screen.getByLabelText("Gift code")).toHaveFocus());
     expect(db.writes.filter((w) => w.op === "update")).toHaveLength(0);
 
     fireEvent.change(screen.getByLabelText("Gift code"), { target: { value: "AB12-CD" } });

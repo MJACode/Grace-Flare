@@ -1,19 +1,21 @@
 import { Capacitor } from "@capacitor/core";
 import { Clipboard } from "@capacitor/clipboard";
 import { Share } from "@capacitor/share";
+import { inviteLinkLine, inviteSubject } from "@/lib/giftInvites";
 
 export type ShareGiftResult = "shared" | "copied" | "dismissed";
 
 export function buildGiftShareMessage(displayName: string, url: string): string {
-  return `If you'd like to give ${displayName} a gift for the future, here's how: ${url}`;
+  return `If you'd like to give ${displayName} a gift for the future, here's how. ${inviteLinkLine(displayName)} ${url}`;
 }
 
 /** Same fallbacks as shareInvite: native sheet, Web Share, then clipboard. */
 export async function shareGiftPage(displayName: string, url: string): Promise<ShareGiftResult> {
   const text = buildGiftShareMessage(displayName, url);
+  const title = inviteSubject({ name: displayName });
   if (Capacitor.isNativePlatform()) {
     try {
-      await Share.share({ title: `A gift for ${displayName}`, text, url, dialogTitle: "Share gift page" });
+      await Share.share({ title, text, url, dialogTitle: "Share gift page" });
       return "shared";
     } catch {
       return "dismissed";
@@ -21,7 +23,7 @@ export async function shareGiftPage(displayName: string, url: string): Promise<S
   }
   if (navigator.share) {
     try {
-      await navigator.share({ title: `A gift for ${displayName}`, text, url });
+      await navigator.share({ title, text, url });
       return "shared";
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return "dismissed";

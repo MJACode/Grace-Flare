@@ -1,2 +1,3 @@
 - 2026-12-10 — Overwrote tasks/todo.md with a heredoc `>` — always append (`>>`) or Read first; check `git diff --stat` after writing shared files.
 - 2026-12-11 — A QA subagent hung for 45 min on an mcp__Supabase__execute_sql call (the approval prompt can't reach the founder in a cloud session) — in cloud sessions, tell QA/review agents not to call Supabase MCP tools; verify schema from supabase/migrations instead.
+- 2026-12-11 — Asked to improve "future fund", worked on the retired standalone FutureFund repo instead of Baby Future Fund in Grace Flare — before any fund work, read docs/futurefund-foldin.md and confirm the surface is Grace Flare (/dashboard/financial, /gift/:token); the standalone repos are retired.

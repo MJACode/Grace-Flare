@@ -29,7 +29,7 @@ export function GoalRing({ pct, size = "sm" }: { pct: number; size?: "sm" | "lg"
       </svg>
       <span
         className={cn(
-          "absolute inset-0 flex items-center justify-center font-bold text-finance tabular-nums",
+          "absolute inset-0 flex items-center justify-center font-bold text-foreground tabular-nums",
           size === "lg" ? "text-lg" : "text-xs",
         )}
       >

@@ -64,6 +64,16 @@ export function cardFutureLine(name: string): string {
   return `Give to ${clean(name)}'s future`;
 }
 
+/** Says what the link is and where the money goes, so an unfamiliar link reads as safe. */
+export function inviteLinkLine(name: string): string {
+  return `The link opens ${clean(name)}'s gift page on Grace Flare. Gifts go straight to us, never through the app.`;
+}
+
+/** Email subject and share title: the event when there is one, so it leads with the invitation. */
+export function inviteSubject(d: Pick<InviteDetails, "name" | "eventName">): string {
+  return clean(d.eventName) || `A note from ${clean(d.name)}'s family`;
+}
+
 /**
  * The starting message for an occasion (fully editable). Warm and short, with
  * no suggested amounts and no pressure (Constitution I).
@@ -99,6 +109,7 @@ export function inviteTemplate(d: InviteDetails): string {
   return [
     opening,
     `Instead of more things, we're saving for ${name}'s future. If you'd like to give, the link below shows how, and you can leave a note or a short video for ${name} too.`,
+    inviteLinkLine(name),
     "No gift needed. Your love means the most.",
   ].join(" ");
 }

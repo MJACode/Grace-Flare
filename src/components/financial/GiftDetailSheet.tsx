@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { format } from "date-fns";
 import { Pencil, Trash2 } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import {
@@ -14,10 +13,20 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
 import { GiftVideoPlayer } from "@/components/financial/GiftVideoPlayer";
 import type { useGifts } from "@/hooks/useGifts";
-import { deleteGiftDescription, formatCents, isOccasion, OCCASION_LABELS, videoState, type Gift } from "@/lib/gifts";
+import {
+  deleteGiftDescription,
+  formatCents,
+  giftStatusPatch,
+  isAwaitingConfirm,
+  isOccasion,
+  OCCASION_LABELS,
+  videoState,
+  type Gift,
+} from "@/lib/gifts";
+import { formatGiftDay } from "@/lib/giftEvents";
 
 type GiftsApi = ReturnType<typeof useGifts>;
 
@@ -52,7 +61,7 @@ export function GiftDetailSheet({ gift, onOpenChange, api, canEdit, onEdit }: Gi
             {[
               gift.amount_cents != null ? formatCents(gift.amount_cents) : null,
               occasion,
-              format(new Date(gift.created_at), "MMM d, yyyy"),
+              formatGiftDay(gift.created_at),
             ]
               .filter(Boolean)
               .join(" · ")}
@@ -82,18 +91,27 @@ export function GiftDetailSheet({ gift, onOpenChange, api, canEdit, onEdit }: Gi
 
           <fieldset className="space-y-1" disabled={!canEdit || api.update.isPending}>
             <legend className="text-sm font-semibold mb-1">Track it</legend>
+            {canEdit && isAwaitingConfirm(gift) && (
+              <p className="text-sm text-muted-foreground pb-1">
+                Tick Received once you see the money.
+              </p>
+            )}
             {STATUS_FIELDS.map(({ key, label, hint }) => (
-              <div key={key} className="flex items-center gap-3 touch-target">
+              <label
+                key={key}
+                htmlFor={`gift-${key}`}
+                className={cn("flex items-center gap-3 touch-target text-sm", canEdit && !api.update.isPending && "cursor-pointer")}
+              >
                 <Checkbox
                   id={`gift-${key}`}
                   checked={gift[key]}
-                  onCheckedChange={(v) => api.update.mutate({ id: gift.id, patch: { [key]: v === true } })}
+                  onCheckedChange={(v) => api.update.mutate({ id: gift.id, patch: giftStatusPatch(gift, key, v === true) })}
                 />
-                <Label htmlFor={`gift-${key}`} className="text-sm">
+                <span>
                   <span className="font-semibold">{label}</span>
-                  <span className="text-muted-foreground font-normal"> · {hint}</span>
-                </Label>
-              </div>
+                  <span className="text-muted-foreground"> · {hint}</span>
+                </span>
+              </label>
             ))}
             {!canEdit && (
               <p className="text-xs text-muted-foreground">Changing gifts is part of Flare+. Your gifts are kept.</p>

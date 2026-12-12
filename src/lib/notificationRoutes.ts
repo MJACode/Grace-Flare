@@ -5,6 +5,7 @@ const TYPE_ROUTES: Record<string, string> = {
   finance_trump_claim: "/dashboard/financial",
   finance_529_newborn: "/dashboard/financial",
   finance_529_birthday: "/dashboard/financial",
+  gift_received: "/dashboard/financial",
   allergen_maintenance: FEEDING_ALLERGENS_PATH,
 };
 

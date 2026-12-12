@@ -75,12 +75,12 @@ export function AccountCard({
             <p className="font-semibold text-sm flex flex-wrap items-center gap-x-2">
               {option.name}
               {opened && (
-                <span className="inline-flex items-center gap-1 text-xs font-semibold text-finance">
-                  Opened <CheckCircle2 className="w-4 h-4" aria-hidden />
+                <span className="inline-flex items-center gap-1 text-xs font-semibold text-foreground">
+                  Opened <CheckCircle2 className="w-4 h-4 text-finance" aria-hidden />
                 </span>
               )}
             </p>
-            {highlight && <div className="text-sm font-semibold text-finance mt-0.5">{highlight}</div>}
+            {highlight && <div className="text-sm font-semibold text-foreground mt-0.5">{highlight}</div>}
             {reason && <p className="text-sm mt-0.5">{reason}</p>}
             <p className="text-xs text-muted-foreground mt-0.5">{option.summary}</p>
           </div>
@@ -168,10 +168,10 @@ export function AccountCard({
         )}
 
         <Collapsible open={explainerOpen} onOpenChange={setExplainerOpen}>
-          <CollapsibleTrigger className="flex items-center justify-between w-full touch-target text-sm font-semibold text-finance">
+          <CollapsibleTrigger className="flex items-center justify-between w-full touch-target text-sm font-semibold text-foreground">
             How it works
             <ChevronDown
-              className={cn("w-4 h-4 transition-transform duration-200", explainerOpen && "rotate-180")}
+              className={cn("w-4 h-4 text-finance transition-transform duration-200", explainerOpen && "rotate-180")}
             />
           </CollapsibleTrigger>
           <CollapsibleContent className="space-y-3 pt-1 text-sm">

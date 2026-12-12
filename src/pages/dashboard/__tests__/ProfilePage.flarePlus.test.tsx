@@ -151,3 +151,19 @@ describe("ProfilePage Flare+ row", () => {
     expect(flarePlusRow()).not.toBeInTheDocument();
   });
 });
+
+describe("ProfilePage delete account", () => {
+  it("names the gift page, gifts, messages and videos, and says to save videos first", () => {
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: /Privacy & account/ }));
+    expect(screen.getByText(/including Baby Future Fund gifts and videos/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Delete Account/ }));
+    const dialog = screen.getByRole("alertdialog");
+    expect(dialog).toHaveTextContent("For each child you added");
+    expect(dialog).toHaveTextContent("Baby Future Fund gift page, gifts, messages and videos");
+    expect(dialog).toHaveTextContent("Any saved chat history goes too.");
+    expect(dialog).toHaveTextContent("Save any gift videos to your phone first.");
+    expect(screen.getByRole("button", { name: "Yes, delete everything" })).toBeInTheDocument();
+  });
+});

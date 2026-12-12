@@ -18,11 +18,12 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { Check, Copy, ExternalLink, Gift, Heart, Loader2 } from "lucide-react";
+import { DollarInput } from "@/components/financial/DollarInput";
 import { VideoRecorder, type RecordedVideo } from "@/components/gift/VideoRecorder";
 import { formatCents, OCCASION_LABELS, parseDollars, type GiftOccasion } from "@/lib/gifts";
 import type { GiftWay } from "@/lib/giftWays";
 import { formatZelle, payHref, payNote } from "@/lib/giftPayLinks";
-import { formatEventDate } from "@/lib/giftInvites";
+import { formatEventWeekday } from "@/lib/giftEvents";
 import {
   GiftPageError,
   MAX_GIFT_MESSAGE,
@@ -62,6 +63,17 @@ function usePrivatePageMeta() {
     tags.forEach((t) => document.head.appendChild(t));
     return () => tags.forEach((t) => t.remove());
   }, []);
+}
+
+/** Names the tab for the gift while the page is mounted, then puts the app's title back. */
+function usePageTitle(title: string) {
+  useEffect(() => {
+    const before = document.title;
+    document.title = title;
+    return () => {
+      document.title = before;
+    };
+  }, [title]);
 }
 
 interface PayContext {
@@ -165,15 +177,24 @@ function StepHeading({ n, id, children }: { n?: number; id: string; children: Re
 function WaysToGive({ ways, cents, note, step }: { ways: GiftWay[]; step?: number } & PayContext) {
   return (
     <section aria-labelledby="ways-heading" className="space-y-3">
-      <StepHeading n={step} id="ways-heading">{step ? "Send it" : "Ways to give"}</StepHeading>
+      <div className="space-y-1">
+        <StepHeading n={step} id="ways-heading">{step ? "Send it" : "Ways to give"}</StepHeading>
+        {step != null && (
+          <p className="text-sm text-muted-foreground">
+            After you send, come back to this page to add your name and a note.
+          </p>
+        )}
+      </div>
       <ul className="space-y-2">
         {(ways.length ? ways : [{ type: "ask" } as GiftWay]).map((w) => (
           <WayToGive key={w.type} way={w} cents={cents} note={note} />
         ))}
       </ul>
-      <p className="text-xs text-muted-foreground">
-        You give directly through these options. Grace Flare never handles the money.
-      </p>
+      {step == null && (
+        <p className="text-xs text-muted-foreground">
+          You give directly through these options. Grace Flare never handles the money.
+        </p>
+      )}
     </section>
   );
 }
@@ -212,6 +233,7 @@ export default function GiftPage() {
   const [sent, setSent] = useState<Sent | null>(null);
   const [recorderBusy, setRecorderBusy] = useState(false);
   const thanksRef = useRef<HTMLHeadingElement>(null);
+  usePageTitle(load.kind === "open" ? `A gift for ${load.page.display_name}` : "Gift page");
 
   useEffect(() => {
     if (sent) thanksRef.current?.focus();
@@ -221,7 +243,10 @@ export default function GiftPage() {
     setLoad({ kind: "loading" });
     try {
       const res = await loadGiftPage(token, linkEventId);
-      if (res.kind === "open" && res.page.event && !presetOccasion) setOccasion(res.page.event.occasion);
+      // An open event's link hides the occasion chips, so the event's own occasion is the one saved.
+      if (res.kind === "open" && res.page.event && (res.page.event.is_open || !presetOccasion)) {
+        setOccasion(res.page.event.occasion);
+      }
       setLoad(res.kind === "open" ? { kind: "open", page: res.page } : { kind: "closed" });
     } catch (e) {
       setLoad({ kind: "error", message: describeGiftPageError(e) });
@@ -231,6 +256,26 @@ export default function GiftPage() {
   useEffect(() => {
     fetchPage();
   }, [fetchPage]);
+
+  const setAmountError = (message: string | undefined) =>
+    setErrors((prev) => {
+      if (prev.amount_cents === message) return prev;
+      const next = { ...prev };
+      if (message) next.amount_cents = message;
+      else delete next.amount_cents;
+      return next;
+    });
+
+  // The amount is checked when the field is left, so the message never flashes mid-typing.
+  const checkAmount = () => {
+    const parsed = parseDollars(amount);
+    setAmountError("error" in parsed ? parsed.error : undefined);
+  };
+
+  const changeAmount = (next: string) => {
+    setAmount(next);
+    if (errors.amount_cents && !("error" in parseDollars(next))) setAmountError(undefined);
+  };
 
   const validate = (): { errors: FieldErrors; cents: number | null } => {
     const e: FieldErrors = {};
@@ -415,12 +460,16 @@ export default function GiftPage() {
           <>
             <h1 className="font-display text-2xl font-bold">{page.event.name}</h1>
             <p className="text-sm text-muted-foreground">
-              {[`A gift for ${page.display_name}`, formatEventDate(page.event.event_date ?? undefined)].filter(Boolean).join(" · ")}
+              {[`A gift for ${page.display_name}`, formatEventWeekday(page.event.event_date)].filter(Boolean).join(" · ")}
             </p>
           </>
         ) : (
           <h1 className="font-display text-2xl font-bold">A gift for {page.display_name}</h1>
         )}
+        <p className="text-sm text-muted-foreground">
+          {page.display_name}'s family set up this page for gifts toward {page.display_name}'s future. You give straight
+          to them with the options below. Grace Flare never handles the money.
+        </p>
         {page.event?.progress && (
           <div className="space-y-1.5 pt-1">
             <p className="text-sm font-semibold tabular-nums">
@@ -453,29 +502,32 @@ export default function GiftPage() {
           <div className="flex flex-wrap gap-2" role="group" aria-label="Quick amounts">
             {AMOUNT_CHIPS.map((d) => (
               <Button key={d} type="button" variant={amount === String(d) ? "default" : "outline"}
-                className="touch-target rounded-full" aria-pressed={amount === String(d)} onClick={() => setAmount(String(d))}>
+                className="touch-target rounded-full" aria-pressed={amount === String(d)} onClick={() => changeAmount(String(d))}>
                 ${d}
               </Button>
             ))}
           </div>
-          <Label htmlFor="gift-amount" className="sr-only">Other amount</Label>
-          <Input id="gift-amount" inputMode="decimal" placeholder="Other amount" value={amount}
-            aria-invalid={!!errors.amount_cents} aria-describedby={describedBy("amount_cents")} onChange={(e) => setAmount(e.target.value)} />
+          <Label htmlFor="gift-amount" className="block pt-1.5">Amount</Label>
+          <DollarInput id="gift-amount" placeholder="0" value={amount}
+            aria-invalid={!!errors.amount_cents} aria-describedby={describedBy("amount_cents")}
+            onChange={(e) => changeAmount(e.target.value)} onBlur={checkAmount} />
           {errors.amount_cents && <p id="amount_cents-error" className="text-sm text-destructive">{errors.amount_cents}</p>}
         </div>
 
-        <fieldset className="space-y-1.5">
-          <legend className="text-sm font-medium mb-1.5">Occasion (optional)</legend>
-          <div className="flex flex-wrap gap-2">
-            {OCCASIONS.map((o) => (
-              <Button key={o} type="button" variant={occasion === o ? "default" : "outline"}
-                className="touch-target rounded-full" aria-pressed={occasion === o}
-                onClick={() => setOccasion(occasion === o ? null : o)}>
-                {OCCASION_LABELS[o]}
-              </Button>
-            ))}
-          </div>
-        </fieldset>
+        {!page.event?.is_open && (
+          <fieldset className="space-y-1.5">
+            <legend className="text-sm font-medium mb-1.5">Occasion (optional)</legend>
+            <div className="flex flex-wrap gap-2">
+              {OCCASIONS.map((o) => (
+                <Button key={o} type="button" variant={occasion === o ? "default" : "outline"}
+                  className="touch-target rounded-full" aria-pressed={occasion === o}
+                  onClick={() => setOccasion(occasion === o ? null : o)}>
+                  {OCCASION_LABELS[o]}
+                </Button>
+              ))}
+            </div>
+          </fieldset>
+        )}
       </section>
 
       <WaysToGive ways={page.ways} step={2} {...pay} />

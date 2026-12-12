@@ -561,7 +561,7 @@ export default function ProfilePage() {
             <CardContent className="p-4 space-y-3">
               <p className="text-xs font-semibold text-destructive uppercase tracking-wide">Danger Zone</p>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Permanently delete your account and all tracking data for all children. This cannot be undone.
+                Permanently delete your account and everything saved for the children you added, including Baby Future Fund gifts and videos. This can't be undone.
               </p>
               <AlertDialog>
                 <AlertDialogTrigger asChild>
@@ -573,7 +573,7 @@ export default function ProfilePage() {
                   <AlertDialogHeader>
                     <AlertDialogTitle>Delete your account?</AlertDialogTitle>
                     <AlertDialogDescription>
-                      This will permanently delete your account and all associated data — children, logs, milestones, chat history, and everything else. This action cannot be undone.
+                      This permanently deletes your account and everything in it. For each child you added, that covers their profile, logs, milestones, and their Baby Future Fund gift page, gifts, messages and videos. Any saved chat history goes too. Save any gift videos to your phone first. This can't be undone.
                     </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>

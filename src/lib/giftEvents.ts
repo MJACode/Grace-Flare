@@ -2,11 +2,11 @@
 // an occasion, a name, an optional date, goal and account. Shared as
 // /gift/<token>?e=<event id>. Photos and invite text are never stored.
 
-import { addDays, differenceInCalendarYears, format, parseISO } from "date-fns";
+import { addDays, differenceInCalendarYears, format, isValid, parseISO } from "date-fns";
 import type { Tables } from "@/integrations/supabase/types";
 import { isAccountKey, type AccountKey } from "@/lib/accountOptions";
 import { MAX_EVENT_NAME } from "@/lib/giftInvites";
-import { formatCents, isOccasion, type Gift, type GiftOccasion } from "@/lib/gifts";
+import { formatCents, isAwaitingConfirm, isOccasion, type Gift, type GiftOccasion } from "@/lib/gifts";
 
 export { MAX_EVENT_NAME };
 
@@ -73,7 +73,7 @@ export function eventProgress(event: Pick<GiftEvent, "id" | "goal_cents">, gifts
     if (g.event_id !== event.id) continue;
     count += 1;
     if (g.received) receivedCents += g.amount_cents ?? 0;
-    else if (g.source === "page" && !g.moved) pendingCents += g.amount_cents ?? 0;
+    else if (isAwaitingConfirm(g)) pendingCents += g.amount_cents ?? 0;
   }
   const goalCents = event.goal_cents && event.goal_cents > 0 ? event.goal_cents : null;
   const pct = goalCents ? Math.min(100, Math.floor((receivedCents / goalCents) * 100)) : null;
@@ -125,6 +125,21 @@ export function suggestEventName(
 /** "Mar 14, 2027", read as a local date. */
 export function formatEventDay(dateKey: string | null): string | null {
   return dateKey && DATE_RE.test(dateKey) ? format(parseISO(dateKey), "MMM d, yyyy") : null;
+}
+
+/** "Sunday, March 14" this year, "Sunday, March 14, 2027" in any other year. Read as a local date. */
+export function formatEventWeekday(dateKey: string | null | undefined, now: Date = new Date()): string | null {
+  if (!dateKey || !DATE_RE.test(dateKey)) return null;
+  const day = parseISO(dateKey);
+  if (!isValid(day)) return null;
+  return format(day, day.getFullYear() === now.getFullYear() ? "EEEE, MMMM d" : "EEEE, MMMM d, yyyy");
+}
+
+/** A gift's day from its timestamp, in local time: "Dec 3" this year, "Dec 3, 2025" in any other year. */
+export function formatGiftDay(timestamp: string | Date, now: Date = new Date()): string {
+  const day = typeof timestamp === "string" ? parseISO(timestamp) : timestamp;
+  if (!isValid(day)) return "";
+  return format(day, day.getFullYear() === now.getFullYear() ? "MMM d" : "MMM d, yyyy");
 }
 
 export function eventOccasion(event: Pick<GiftEvent, "occasion">): GiftOccasion {

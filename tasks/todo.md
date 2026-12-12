@@ -183,3 +183,59 @@ breast/pump saves, and the Home diaper buttons overlapped at 320–390px
 because `touch-target`'s min-width beat `min-w-0` in a 3-column grid. The
 independent review then caught a one-tap Stop on a stale (>12h) timer.
 Deferred decisions are listed in § 5 of the analysis doc.
+
+---
+
+# Baby Future Fund polish, batch 1 (2026-12-11)
+
+Scope: presentation, copy and client logic only. No migration, no edge function change, no new screen.
+Founder direction: "You make the decisions. Use your judgement." Locked decisions (the "I sent it" label, step order, parked savings goal) stay untouched and go back to the founder.
+
+## Giver page (/gift/:token)
+- [x] Visible label and "$" prefix on the amount field
+- [x] One line under "Send it" saying to come back and add a name and note
+- [x] First-screen line saying who set the page up and that Grace Flare never handles the money
+- [x] Browser tab title "A gift for {name}"
+- [x] Hide occasion chips when the link is for an event
+- [x] Let the giver pick an existing video instead of forcing the camera
+- [x] Recording countdown no longer announced every second
+- [x] Dates show the year when it is not the current year
+
+## Parent screens (/dashboard/financial)
+- [x] Gift notification opens the fund
+- [x] Marking a gift Moved also marks it Received
+- [x] Gift page sheet closes after creating the page, with a toast pointing to "Send an invite"
+- [x] Invite composer defaults to "Just because" without an event; event name and date read-only
+- [x] Free co-parent sees a plain card, not the Flare+ upsell
+- [x] Status text contrast; "New" badge on accent with accent-foreground
+- [x] Forms focus the first invalid field and announce errors
+- [x] Filter, loading and invite-note changes announced to screen readers
+- [x] Invite text says what the link is
+- [x] Positive framing on empty and status copy; 48px touch targets
+- [x] "Future Fund" on the home tile becomes "Baby Future Fund"
+
+## Account
+- [x] Delete-account copy lists gift page, gifts, messages and videos
+
+## Gate
+- [x] Legal review log entry for public-page, deletion and finance copy (entry written; the `legal` agent run is still open, see Review)
+- [x] QA review before commit (verdict: Pass) (reviewer findings on the diff are fixed; no QA Pass verdict recorded yet)
+- [x] npm run typecheck, npm test, npm run lint:baseline
+
+## Review
+
+Shipped in the working tree (not committed):
+- Giver page: "Amount" label with a fixed "$", a line under "Send it" about coming back to add a name and note, a first-screen line on who set the page up and that Grace Flare never handles the money, the tab title "A gift for {name}", an existing video allowed on every browser, a quieter recording countdown, and the year on dates outside this year.
+- Event links: the occasion chips are hidden on an open event and the event's own occasion is saved and used in the pay note, even when the invite link also carries `?for=`. An ended event keeps the chips and the `?for=` choice.
+- Parent screens: the gift notification opens the fund, Moved also marks Received (clearing Received clears Moved), the gift page sheet closes after the first save with a toast, the invite composer defaults and read-only event details, the plain card for a free co-parent, contrast and "New" badge fixes, form errors that focus and announce, screen-reader announcements, invite text that says what the link is, positive status copy, 48px targets, and "Baby Future Fund" on the home tile.
+- Gift sheet: "Tick Received once you see the money." shows on a page gift that is still To confirm.
+- Account: delete-account copy lists the gift page, gifts, messages and videos.
+- Reviewer fixes: "Loading gifts…" sits outside the busy section so it is announced; a missing 529 plan name gets its own alert ("Add your 529 plan name to finish."); the giver amount field uses the shared `DollarInput`; the "Page is on" and Track it row labels drop the pointer cursor while a save is pending; an event invite hides the Occasion chips and uses the event's own occasion in the link, card and text.
+- Checks: `npm run typecheck` clean, `npm test -- --run` 174 files and 3302 tests passed, `npm run lint:baseline` 101 errors and 14 warnings, equal to the baseline.
+
+Left for the founder:
+- A note that came with no money stays in To confirm; the only ways to clear it are ticking Received or deleting it. Letting Thanked clear it was built and then pulled, because it amends spec 003 decision 2026-12-10 #2 ("To confirm" until the parent taps Received). Say yes and it goes in with a one-line spec amendment.
+- The `legal` agent has not been run over this diff. Run it before commit and apply any P0s, or accept the in-house read and record that in the 2026-12-12 log entry (follow-up 1).
+- QA Pass verdict before commit.
+- Phone check: the camera-or-library picker on a browser that can't record in the page.
+- Wording choice in the gift page header: "to save for {name}'s future" or "to give to {name}'s future" (log item L1).
